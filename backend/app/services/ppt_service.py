@@ -722,6 +722,7 @@ def generate_pptx(
 
     # Save
     filename = f"worship_{uuid.uuid4().hex[:8]}.pptx"
+    settings.OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
     output_path = settings.OUTPUT_DIR / filename
     prs.save(str(output_path))
 
