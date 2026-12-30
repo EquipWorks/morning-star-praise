@@ -62,7 +62,7 @@ If Windows blocks `msp.exe`, use `uv run --project backend python -m app.cli ser
 
 Your browser opens [localhost:8000](http://localhost:8000). The app opens in Chinese: choose **EN** at the bottom of the page. The first start needs the internet to install what it needs and build the pages; later starts take a few seconds. Press `Ctrl+C` to stop. To start the app again, run the same command.
 
-**That is all you need for lyrics, Word files, and PowerPoint slides.** No account, API key, or database is needed. Everything below is optional.
+**That is all you need for lyrics, Word files, and PowerPoint slides.** No account, API key, or database is needed. Everything below is optional. Download finished files right away: [the app deletes old ones when it starts](#copyright-and-privacy).
 
 ## Add what you need
 
@@ -118,9 +118,12 @@ Only the Songs Library needs one.
 
 4. Restart the app. It creates the tables itself.
 
-If the app cannot read the database, it keeps all old results instead of cleaning them up, because saved songs may need them. `msp doctor` tells you. If you do not use the Songs Library, you can remove the `DATABASE_URL` line, and the usual cleanup starts again.
+If the app cannot read the database, it keeps all old results instead of cleaning them up, because saved songs may need them. `msp doctor` tells you. If you do not use the Songs Library, you can turn the cleanup on again:
 
-**Before you remove that line, copy the files you want to keep from `backend/output` to another folder.** The next start deletes finished files older than one hour there, including those saved in the Songs Library, unless a video draft uses them. They cannot be recovered.
+1. **Copy the files you want to keep from `backend/output` to another folder.**
+2. Remove the `DATABASE_URL` line from `backend/.env` and restart the app.
+
+That start deletes finished files older than one hour there, including those saved in the Songs Library, unless a video draft uses them. They cannot be recovered.
 
 ### Which models fit your computer
 
@@ -137,7 +140,7 @@ If the app cannot read the database, it keeps all old results instead of cleanin
 So a computer sold with 24 GB gets the 9B model, and one with 32 GB gets Qwen3.8. The limits are a little lower because computers often report less memory than they were sold with.
 
 - For sheet music in two languages, use the 9B model or a larger one.
-- **On a 32 GB computer without a strong graphics card, Qwen3.8 is accurate but slow:** more than a minute for two verses, and three to four minutes for a page. If that is too slow, download `qwen3.5:9b` and choose it in Settings.
+- **On a 32 GB computer without a strong graphics card, Qwen3.8 is accurate but slow:** more than a minute for two verses, and three to four minutes for a page. Close other large programs first. If it is still too slow, download `qwen3.5:9b` and choose it in Settings.
 - With 8 GB, the 2B model translates poorly. Close other programs and try the 4B model (choose it in Settings), translate by hand, or use a cloud model.
 - Speech, score, and image models can need more memory than a small computer has. Choose smaller ones when needed.
 
@@ -146,10 +149,10 @@ So a computer sold with 24 GB gets the 9B model, and one with 32 GB gets Qwen3.8
 ## Updating
 
 1. Get the new code: run `git pull`, or download and unzip the new ZIP.
-2. A new ZIP gives you a new folder. Copy these from the old one if they exist: `backend/.env`, `backend/output`, `backend/agent_output`, `backend/uploads`, and your own backgrounds, the files starting with `custom_` in `backend/data/backgrounds/defaults`. They keep working, but the names and tags you gave them are not copied. In `backend/output`, only files used by the Songs Library or a video draft stay: **save the others somewhere else.**
+2. A new ZIP gives you a new folder. Copy these from the old one if they exist: `backend/.env`, `backend/output`, `backend/agent_output`, `backend/uploads`, and your own backgrounds, the files starting with `custom_` in `backend/data/backgrounds/defaults`. They keep working, but the names and tags you gave them are not copied. When the new app starts, it deletes files in `backend/output` older than one hour, unless the Songs Library or a video draft uses them: **save the others somewhere else first.**
 3. Run your `uv sync` commands from the table again. If you make videos, also run `npm ci --prefix remotion` again. `msp serve` updates everything else itself.
 4. If you used the app at `localhost:5173` before and now start it with `msp serve`, it opens at `localhost:8000`, and the browser keeps your settings separately for each address. **Choose your models and defaults again in Settings.** To see the old ones, or use the old address from now on, start the app with `uv run --project backend msp serve --port 5173`. An unfinished draft is only in the browser tab where you made it, so finish it before you update. With the Mac service or `praise.sh`, the address stays the same.
-5. If `DATABASE_URL` is in your `backend/.env`, install the Songs Library part, or remove the line if you do not use it; [save your files first](#database). Otherwise old results are never cleaned up.
+5. If `DATABASE_URL` is in your `backend/.env`, old results are cleaned up only when the app can read the Songs Library. Install the Songs Library part. If you do not use it, [save your files first](#database), then remove the line.
 
 ## Other ways to run it
 
@@ -248,9 +251,9 @@ When Gemini is your vision provider, it also widens uploaded backgrounds that ar
 | Whisper `small` | 19 s | 0.7 GB |
 | Whisper `medium` | 74 s | 2.5 GB |
 
-- \* The computer was busy with other work during both processor tests of 9B and 27B, so these times may be somewhat high.
+- \* The computer was busy with other work during both processor tests of 9B and 27B, so these times may be somewhat high. For 2B and 4B we did not record whether it was busy.
 - † Measured before we changed the app to ask for both languages. We have not timed it again on the graphics card.
-- Each time is from one run and leaves out loading the model, which takes from seconds to half a minute the first time.
+- Each time is from one run and leaves out loading the model, which took 8 to 35 seconds with 9B.
 - The 4B translation time and memory come from a build of the same size from Hugging Face. We did not measure Qwen4's speed or memory; its limit comes from the download size.
 
 ### Download size
@@ -327,8 +330,8 @@ Keep `.env` out of version control. API keys never belong in commits, browser st
 
 - You are responsible for permission to project or share copyrighted lyrics, sheet music, recordings, and the media you make from them.
 - Uploaded files, results, and drafts stay on your computer. The app sends text and images out only when a cloud model you chose works on them. [An AI agent you use](#local-or-cloud-models) may send what it reads to its own provider.
-- **Download finished files right away.** Each time the app starts, it deletes results and uploads older than one hour, except those in the Songs Library or in a video draft. Backgrounds taken from a PowerPoint file and score crops stay while there is any video draft. Backgrounds you added to the library always stay. Files made with `msp slides` or by an agent are kept.
-- **Clear current content** empties the page. On the Video page it also deletes the analysis files and videos that the Songs Library does not use; if the library cannot be read, they stay. On the other pages, finished PowerPoint files stay until the cleanup at startup.
+- **Download finished files right away.** Each time the app starts, it deletes results and uploads older than one hour, except those in the Songs Library or in a video draft. Backgrounds taken from a PowerPoint file and score crops stay while there is any video draft. Backgrounds you uploaded to the background collection always stay. Files made with `msp slides` or by an agent are kept.
+- **Clear current content** empties the page. On the Video page it also deletes the analysis files and videos that the Songs Library does not use; if the library cannot be read, they stay. A score you added is deleted too, unless a saved song uses it. On the other pages, finished PowerPoint files stay until the cleanup at startup.
 - [Remotion](https://www.remotion.dev/docs/license), which makes the videos, has its own license. It is free for individuals, non-profits, and for-profit organizations with up to three employees; larger ones need a paid license.
 
 ## What we tested
@@ -339,10 +342,11 @@ We have not tried:
 
 - the app by hand on a Mac, including the service script, or videos on Linux
 - any cloud model
-- finding the timing of Chinese singing, also not with Whisper `small`, the default below 12 GB of memory
+- finding the timing of Chinese singing, including with Whisper `small`, the default below 12 GB of memory
 - real scanned scores, and Rebuild with `homr`
 - reading lyrics from the pictures of a YouTube video from start to finish
-- saving a real video in the Songs Library.
+- saving a real video in the Songs Library
+- the install commands for ffmpeg and poppler, and the database steps above.
 
 On Linux, Chinese text in videos may need a Chinese font such as Noto Sans CJK.
 
