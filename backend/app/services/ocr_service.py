@@ -128,11 +128,29 @@ Output format — output ONLY this JSON object, no markdown fences, no prose:
 
 Rules:
 - One "line" = one staff system's worth of lyrics for that verse.
+- If the lyrics are printed in both Chinese and English, on alternating rows or in separate blocks, extract BOTH completely: in each verse, put every Chinese line first and its matching English line right after it, as the next entry. Copy only what is printed; NEVER translate.
 - IGNORE musical notation, chord symbols (Am/G/C/D7 etc.), clefs, time/key signatures, measure numbers, dynamics.
 - If no verse numbering is visible, put all lyrics into a single verse (number 1).
 - Preserve original CJK characters exactly; do NOT add pinyin or romanization.
 - Exclude the song title, composer credits, copyright lines, and psalm citations.
-- "language" is your best guess at the dominant lyric language (use "zh-hans" for simplified, "zh-hant" for traditional, "en" for English-only)."""
+- "language" is "zh-hans" for simplified Chinese, "zh-hant" for traditional, "en" if there is no Chinese. It does not limit which lyrics you extract."""
+
+
+def _pair_translations(lines: list[str]) -> list[str]:
+    """Join each Chinese line with the English line printed for it.
+
+    One entry becomes one slide and one staff system, so a pair must stay
+    together. Anything that does not pair up exactly is left for a person.
+    """
+    chinese = [contains_chinese(line) for line in lines]
+    half = len(lines) // 2
+    if chinese == [True, False] * half:
+        pairs = zip(lines[::2], lines[1::2])
+    elif half and chinese == [True] * half + [False] * half:
+        pairs = zip(lines[:half], lines[half:])
+    else:
+        return lines
+    return [f"{zh}\n{en}" for zh, en in pairs]
 
 
 def _parse_structured_lyrics(raw: str) -> dict | None:
@@ -171,7 +189,10 @@ def _parse_structured_lyrics(raw: str) -> dict | None:
         lines_clean = [str(ln).strip() for ln in lines if str(ln).strip()]
         if not lines_clean:
             continue
-        clean.append({"number": int(v.get("number") or (i + 1)), "lines": lines_clean})
+        clean.append({
+            "number": int(v.get("number") or (i + 1)),
+            "lines": _pair_translations(lines_clean),
+        })
     if not clean:
         return None
     lang = data.get("language") if isinstance(data.get("language"), str) else None

@@ -279,18 +279,18 @@ export default function OcrPage() {
     }
   };
 
-  // Filter a structured verses list against the language mode — one line
-  // at a time, drop lines that don't match. Empty verses are dropped too.
+  // Filter a structured verses list against the language mode. An entry can
+  // hold a Chinese line and its English line, separated by a line break: keep
+  // the matching half. Empty entries and verses are dropped.
   const filterVerses = (
     verses: StructuredVerse[], mode: LangFilter,
   ): StructuredVerse[] => {
     if (mode === 'both') return verses;
-    const hasCJK = (s: string) => /[\u4e00-\u9fff]/.test(s);
-    const hasLatin = (s: string) => /[A-Za-z0-9]/.test(s);
-    const keep = (line: string) =>
-      mode === 'zh' ? hasCJK(line) : (hasLatin(line) && !hasCJK(line));
     return verses
-      .map((v) => ({ number: v.number, lines: v.lines.filter(keep) }))
+      .map((v) => ({
+        number: v.number,
+        lines: v.lines.map((entry) => applyLangFilter(entry, mode)).filter(Boolean),
+      }))
       .filter((v) => v.lines.length > 0);
   };
 
