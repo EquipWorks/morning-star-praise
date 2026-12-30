@@ -94,7 +94,8 @@ def test_only_the_page_without_verses_falls_back_to_text(monkeypatch, tmp_path):
     assert result["structured"]["verses"] == [
         {"number": 1, "lines": EN}, {"number": 2, "lines": [EN[1]]},
         {"number": 3, "lines": [ZH[0]]}, {"number": 4, "lines": ZH}]
-    assert EN[1] in result["lyrics"]
+    # The video page splits this text: a label would become part of a slide.
+    assert result["lyrics"] == "\n\n".join(["\n".join(EN), EN[1], ZH[0], "\n".join(ZH)])
     assert result["plain_pages"] == [2]
 
 
@@ -158,6 +159,14 @@ def test_words_beside_good_verses_are_named_to_check(monkeypatch, tmp_path, answ
 
 
 @pytest.mark.parametrize("fence", ["{}", "```json\n{}\n```"])
+def test_words_before_the_answer_are_named_to_check(monkeypatch, tmp_path, fence):
+    good = fence.format(_verses((1, EN)))
+    assert _read_picture(monkeypatch, tmp_path, "Chorus:\nThird line\n\n" + good)["plain_pages"] == [1]
+    for lead_in in ("Here is the JSON:\n", "JSON\n"):
+        assert "plain_pages" not in _read_picture(monkeypatch, tmp_path, lead_in + good)
+
+
+@pytest.mark.parametrize("fence", ["{}", "```json\n{}\n```"])
 def test_words_after_the_answer_are_named_to_check(monkeypatch, tmp_path, fence):
     result = _read_picture(monkeypatch, tmp_path, fence.format(_verses((1, EN))) + "\n\nChorus:\nThird line")
     assert result["structured"]["verses"] == [{"number": 1, "lines": EN}]
@@ -165,6 +174,19 @@ def test_words_after_the_answer_are_named_to_check(monkeypatch, tmp_path, fence)
     empty = _read_picture(monkeypatch, tmp_path, fence.format(_verses()) + "\nThis page has no lyrics.")
     assert empty["lyrics"] == ""
     assert "plain_pages" not in _read_picture(monkeypatch, tmp_path, fence.format(_verses((1, EN))))
+
+
+@pytest.mark.parametrize("name", ["stanza", "section", "type", "label"])
+@pytest.mark.parametrize("words", ["Third line", ["Third line"], [["Third line"]], "奇異恩典何等甘甜"])
+def test_a_verse_under_the_name_for_its_kind_is_kept(monkeypatch, tmp_path, name, words):
+    answer = json.dumps({"verses": [{"number": 1, "lines": EN}, {"number": 2, name: words}]})
+    result = _read_picture(monkeypatch, tmp_path, answer)
+    assert len(result["structured"]["verses"]) == 2 and result["plain_pages"] == [1]
+    beside = json.dumps({"verses": [{"number": 1, "lines": EN}], name: words})
+    assert _read_picture(monkeypatch, tmp_path, beside)["plain_pages"] == [1]
+    for kind in ("Chorus", "Verse 2", "2", 2, "副歌"):
+        good = json.dumps({"verses": [{"number": 1, "lines": EN, name: kind}]})
+        assert "plain_pages" not in _read_picture(monkeypatch, tmp_path, good)
 
 
 def test_a_bare_list_of_verses_is_read(monkeypatch, tmp_path):

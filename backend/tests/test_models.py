@@ -578,3 +578,16 @@ def test_an_address_without_http_is_explained(monkeypatch):
     monkeypatch.setattr(settings, "OLLAMA_BASE_URL", "127.0.0.1:11434/v1")
     with pytest.raises(llm_service.LLMError, match="should look like"):
         llm_service.ask_ollama("/api/tags")
+
+
+def test_a_failing_server_is_not_called_a_missing_ability(monkeypatch):
+    openai = pytest.importorskip("openai")
+    import httpx
+
+    def fail(request):
+        response = httpx.Response(500, request=httpx.Request("POST", "http://x"))
+        raise openai.InternalServerError("out of memory", response=response, body=None)
+
+    _fake_openai(monkeypatch, fail)
+    with pytest.raises(llm_service.ServerProblemError, match="out of memory"):
+        llm_service._openai_compat_vision("ollama", b"x", "image/png", "p", "m")

@@ -655,7 +655,7 @@ def _openai_compat_client(provider: str):
 
 
 def _openai_compat_chat(provider: str, model: str, content) -> str:
-    from openai import AuthenticationError, NotFoundError, PermissionDeniedError
+    from openai import AuthenticationError, InternalServerError, NotFoundError, PermissionDeniedError
 
     try:
         return _openai_compat_reply(provider, model, content)
@@ -667,6 +667,10 @@ def _openai_compat_chat(provider: str, model: str, content) -> str:
         if not login:  # for example an online model without an Ollama account
             raise ServerProblemError(f"Ollama does not allow the model {model}: {exc.message}") from exc
         raise ServerProblemError(_login_refused(base)) from exc
+    except InternalServerError as exc:
+        if provider != "ollama":
+            raise
+        raise ServerProblemError(f"Ollama could not answer with the model {model}: {exc.message}") from exc
     except NotFoundError as exc:
         if provider != "ollama":
             raise
