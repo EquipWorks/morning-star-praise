@@ -145,6 +145,6 @@ We may ask for changes. That's not personal — it's the same standard maintaine
 - Commit message 用英文,present tense (`feat: ...`, `fix: ...`, `chore: ...`)
 - 新源文件首行加 SPDX header (`# SPDX-License-Identifier: GPL-3.0-or-later`)
 - 不要 commit `.env` 或任何 API key;模板写在 `backend/.env.example`
-- 安全漏洞请私下邮件给维护者,不要开公开 issue
+- 安全漏洞请用 [GitHub 的私密报告表单](https://github.com/EquipWorks/morning-star-praise/security/advisories/new)私下报告,不要开公开 issue
 
 感谢你的贡献!🌟
