@@ -86,8 +86,12 @@ def test_a_page_without_verses_is_not_left_out_of_the_slides(monkeypatch, tmp_pa
     assert result["plain_pages"] == [2]
 
 
-def test_a_page_of_music_without_words_changes_nothing(monkeypatch, tmp_path):
-    result = _read_pages(monkeypatch, tmp_path, _verses((1, [EN[0]])), _verses(), _verses((1, [EN[1]])))
+@pytest.mark.parametrize("empty", [
+    _verses(), _verses((1, [])), _verses(("Chorus", ["", " "])),
+    '{"language": "en", "verses": null}', '{"language": "en"}',
+])
+def test_a_page_of_music_without_words_changes_nothing(monkeypatch, tmp_path, empty):
+    result = _read_pages(monkeypatch, tmp_path, _verses((1, [EN[0]])), empty, _verses((1, [EN[1]])))
     assert [v["lines"] for v in result["structured"]["verses"]] == [[EN[0]], [EN[1]]]
     assert result["empty_pages"] == [2]
     assert "plain_pages" not in result and "{" not in result["lyrics"]

@@ -278,6 +278,10 @@ export default function WorshipVideoPage() {
         return;
       }
       const result = await extractLyricsFromFile(lyricsFile);
+      if (!result.lyrics.trim() && result.backgrounds.length === 0) {
+        setError(UI_TEXT[uiLanguage].ocr.noLyrics); // keep the lyrics already there
+        return;
+      }
       setLyrics(result.lyrics);
       if (result.title && !title) setTitle(result.title);
       if (result.composer && !composer) setComposer(result.composer);

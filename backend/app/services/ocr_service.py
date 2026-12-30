@@ -171,9 +171,9 @@ def _parse_structured_lyrics(raw: str) -> dict | None:
         data = json.loads(stripped)
     except Exception:
         return None
-    verses = data.get("verses") if isinstance(data, dict) else None
-    if verses == []:  # a page of music without words
+    if isinstance(data, dict) and not _has_words(data):  # a page of music without words
         return {"verses": [], "language": None}
+    verses = data.get("verses") if isinstance(data, dict) else None
     if not isinstance(verses, list):
         return None
     clean: list[dict] = []
@@ -198,6 +198,15 @@ def _parse_structured_lyrics(raw: str) -> dict | None:
         return None
     lang = data.get("language") if isinstance(data.get("language"), str) else None
     return {"verses": clean, "language": lang}
+
+
+def _has_words(value) -> bool:
+    """The answer holds any text besides the language and the verse numbers."""
+    if isinstance(value, dict):
+        return any(_has_words(v) for k, v in value.items() if k not in ("language", "number"))
+    if isinstance(value, list):
+        return any(_has_words(v) for v in value)
+    return isinstance(value, str) and bool(value.strip())
 
 
 def _flatten_verses_to_lyrics(verses: list[dict]) -> str:
