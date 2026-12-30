@@ -20,6 +20,7 @@ class Settings:
     BACKGROUNDS_DIR = BASE_DIR / "data" / "backgrounds" / "defaults"
     UPLOADS_DIR = BASE_DIR / "uploads"
     OUTPUT_DIR = BASE_DIR / "output"
+    AGENT_OUTPUT_DIR = BASE_DIR / "agent_output"  # kept until the user deletes it
     VIDEO_WORK_DIR = BASE_DIR / "uploads" / "video_jobs"
     EXTRACTED_BG_DIR = BASE_DIR / "uploads" / "extracted_bgs"
 

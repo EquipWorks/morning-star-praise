@@ -7,6 +7,7 @@ the command line and the MCP server share one path.
 """
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -64,6 +65,11 @@ def deck_from_docx(path: Path, *, reviewed: bool = False) -> Deck:
         lyrics=imported.primary_lyrics,
         translation=imported.secondary_lyrics,
     )
+
+
+def file_stem(title: str) -> str:
+    """``title`` as a file name that every operating system accepts."""
+    return re.sub(r'[<>:"/\\|?*\x00-\x1f]+', "_", title)[:80].strip(" .") or "slides"
 
 
 def split_slides(deck: Deck) -> list[SlideData]:

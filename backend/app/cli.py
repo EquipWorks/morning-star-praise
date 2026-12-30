@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import re
 import shutil
 import subprocess
 import sys
@@ -57,8 +56,7 @@ def cmd_slides(args: argparse.Namespace) -> int:
     if args.dry_run:
         slides, output = deck_service.split_slides(deck), None
     else:
-        default_name = re.sub(r'[<>:"/\\|?*\x00-\x1f]+', "_", deck.title).strip(" .") or "slides"
-        output = Path(args.output or f"{default_name}.pptx").resolve()
+        output = Path(args.output or f"{deck_service.file_stem(deck.title)}.pptx").resolve()
         if output.exists() and not args.force:
             raise deck_service.DeckError(f"{output} already exists; add --force to replace it")
         filename, slides = deck_service.save_deck(deck)
@@ -148,6 +146,16 @@ def cmd_serve(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_mcp(args: argparse.Namespace) -> int:
+    from app import optional
+
+    optional.require("mcp")
+    from app.mcp_server import mcp
+
+    mcp.run("stdio")
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="msp", description="Morning Star Praise")
     commands = parser.add_subparsers(dest="command", required=True)
@@ -184,6 +192,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--json", action="store_true")
     add("doctor", cmd_doctor, "Show which features work here and how to add the rest").add_argument(
         "--json", action="store_true")
+    add("mcp", cmd_mcp, "Let an AI agent on this computer make slides (MCP over stdio)")
     return parser
 
 

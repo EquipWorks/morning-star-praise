@@ -23,6 +23,7 @@ remotion/out/
 
 # Runtime output (generated videos / PPTs / uploads / extracted bgs)
 backend/output/
+backend/agent_output/
 backend/uploads/
 backend/data/video_work/
 backend/data/extracted-bgs/

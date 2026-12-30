@@ -25,6 +25,7 @@ EXTRAS: dict[str, tuple[str, ...]] = {
     "youtube": ("yt_dlp", "youtube_transcript_api", "numpy", "cv2"),
     "llm": ("openai", "anthropic", "google.genai"),
     "library": ("psycopg",),
+    "mcp": ("mcp",),
 }
 MIN_NODE_FOR_YOUTUBE = 22
 

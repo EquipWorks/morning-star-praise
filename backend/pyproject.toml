@@ -31,7 +31,9 @@ youtube = ["yt-dlp[default]==2026.12.12", "youtube-transcript-api==1.2.6", "nump
 # openai also talks to Ollama, MiniMax, Qwen and GLM.
 llm = ["openai>=3.76,<4", "anthropic>=2.25,<3", "google-genai==1.14.0"]
 library = ["psycopg[binary]==3.2.9"]
-all = ["morning-star-praise[video,sheet,sheet-omr,youtube,llm,library]"]
+# Lets an AI agent on this computer make slides: "msp mcp", see AGENTS.md.
+mcp = ["mcp>=2.4,<3"]
+all = ["morning-star-praise[video,sheet,sheet-omr,youtube,llm,library,mcp]"]
 
 [dependency-groups]
 dev = ["pytest==9.2.0", "httpx2>=2.10"]
