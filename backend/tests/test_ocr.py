@@ -99,6 +99,18 @@ def test_only_the_page_without_verses_falls_back_to_text(monkeypatch, tmp_path):
     assert result["plain_pages"] == [2]
 
 
+@pytest.mark.parametrize("lines, expected", [
+    (["奇異恩典何等甘甜", "我罪已得赦免", "前我失喪今被尋回"],) * 2,
+    (["奇異恩典", "Amazing grace", "我罪已得赦免", "That saved a wretch"],
+     ["奇異恩典\nAmazing grace", "我罪已得赦免\nThat saved a wretch"]),
+])
+def test_a_text_page_among_verses_keeps_its_line_breaks(monkeypatch, tmp_path, lines, expected):
+    result = _read_pages(monkeypatch, tmp_path, _verses((1, EN)), "\n".join(lines))
+    assert result["structured"]["verses"][1]["lines"] == expected
+    assert set(_read_picture(monkeypatch, tmp_path, "\n".join(lines))) == {
+        "lyrics", "language", "pages", "plain_pages"}
+
+
 def test_pages_that_are_all_text_are_split_as_text(monkeypatch, tmp_path):
     result = _read_pages(monkeypatch, tmp_path, EN[0], EN[1])
     assert "structured" not in result  # the page then splits the whole text
@@ -162,6 +174,7 @@ def test_words_beside_good_verses_are_named_to_check(monkeypatch, tmp_path, answ
 def test_words_before_the_answer_are_named_to_check(monkeypatch, tmp_path, fence):
     good = fence.format(_verses((1, EN)))
     assert _read_picture(monkeypatch, tmp_path, "Chorus:\nThird line\n\n" + good)["plain_pages"] == [1]
+    assert _read_picture(monkeypatch, tmp_path, "Holy, holy:\n" + good)["plain_pages"] == [1]
     for lead_in in ("Here is the JSON:\n", "JSON\n"):
         assert "plain_pages" not in _read_picture(monkeypatch, tmp_path, lead_in + good)
 
@@ -176,7 +189,7 @@ def test_words_after_the_answer_are_named_to_check(monkeypatch, tmp_path, fence)
     assert "plain_pages" not in _read_picture(monkeypatch, tmp_path, fence.format(_verses((1, EN))))
 
 
-@pytest.mark.parametrize("name", ["stanza", "section", "type", "label"])
+@pytest.mark.parametrize("name", ["stanza", "section", "type", "label", "voice"])
 @pytest.mark.parametrize("words", ["Third line", ["Third line"], [["Third line"]], "奇異恩典何等甘甜",
                                    ["哈利路亞", "讚美上主"], ["Hallelujah", "Hosanna"], "Hallelujah"])
 def test_a_verse_under_the_name_for_its_kind_is_kept(monkeypatch, tmp_path, name, words):
@@ -187,7 +200,7 @@ def test_a_verse_under_the_name_for_its_kind_is_kept(monkeypatch, tmp_path, name
     assert _read_picture(monkeypatch, tmp_path, beside)["plain_pages"] == [1]
     alone = _read_picture(monkeypatch, tmp_path, json.dumps({"verses": [{"number": 1, name: words}]}))
     assert alone["lyrics"] and alone["plain_pages"] == [1]
-    for kind in ("Chorus", "Verse 2", "2", 2, "副歌"):
+    for kind in ("Chorus", "Verse 2", "2", 2, "副歌", "第一節"):
         good = json.dumps({"verses": [{"number": 1, "lines": EN, name: kind}]})
         assert "plain_pages" not in _read_picture(monkeypatch, tmp_path, good)
 

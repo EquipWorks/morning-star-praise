@@ -57,7 +57,7 @@ _PHRASE_TERMINATORS = set(".,!?;:…。，、！？；：")
 
 _LABEL_RE = re.compile(
     r"^\s*(?:verse|chorus|bridge|refrain|pre[\s-]?chorus|intro|outro|interlude|"
-    r"副歌|主歌|間奏|前奏|尾奏|第[一二三四五六七八九十\d]+段)"
+    r"副歌|主歌|間奏|前奏|尾奏|第[一二三四五六七八九十\d]+[段節节])"
     r"(?:\s*\d+)?\s*[:：]?\s*$",
     re.IGNORECASE,
 )
@@ -154,20 +154,20 @@ def _pair_translations(lines: list[str]) -> list[str]:
 # Names under which a model describes the page or a verse. Text under any other
 # name may be lyrics, so it is never dropped without telling the user.
 _DESCRIPTIONS = frozenset("""
-    language number versenumber hymnnumber title titleen titlezh songtitle subtitle
+    language versenumber hymnnumber title titleen titlezh songtitle subtitle
     composer author lyricist arranger translator lyricsby musicby tune hymnal publisher credit credits copyright license ccli
     key keysignature time timesignature meter tempo tempomarking style genre chord chords
     source reference scripture scripturereference page pagenumber pagetype id
-    instrument instruments dynamics voice voices year
+    instrument instruments dynamics year
 """.split())
 # These say what a verse is, but a model may also put its lines there.
-_VERSE_NAMES = frozenset("label name type kind section versetype verselabel stanza".split())
+_VERSE_NAMES = frozenset("number label name type kind section versetype verselabel stanza voice voices".split())
 # Remarks make no slides, but beside lyrics a person should look at them.
 _REMARKS = frozenset("note notes comment comments description message reason".split())
 
 
 _KINDS = frozenset("""
-    cover title song hymn lyrics music instrumental stanza coda tag ending vamp
+    cover title song hymn lyrics lyric line text music soprano alto tenor bass instrumental stanza coda tag ending vamp
     封面 歌曲 詩歌 诗歌 歌詞 歌词 主歌 橋段 桥段 結尾 结尾
 """.split())
 
@@ -232,7 +232,7 @@ def _parse_structured_lyrics(raw: str) -> dict | None:
         # Text around the JSON could be more lyrics, but not "Here is the JSON:".
         before = stripped[:brace.start()].strip("` \r\n").removesuffix("json").strip("` \r\n")
         around = bool(stripped[brace.end():].strip("` \r\n")) or (
-            "\n" in before or not before.endswith((":", "：", "JSON")) and bool(before))
+            bool(before) and ("\n" in before or not re.search(r"json|here|以下|如下", before.lower())))
         stripped = brace.group(0)
     try:
         data = json.loads(stripped)
@@ -289,9 +289,10 @@ def _flatten_verses_to_lyrics(verses: list[dict]) -> str:
 def extract_lyrics_from_image(image_path: Path, session_id: str = "") -> dict:
     """Extract lyrics from a sheet music image via the configured vision LLM.
 
-    Returns {lyrics, language, structured?, check?} — ``structured`` is a
+    Returns {lyrics, language, structured?, check?, lines?} — ``structured`` is a
     ``{verses: [{number, lines}]}`` dict when the LLM returned parseable JSON.
     ``check`` is there when a person must compare the result with the score.
+    ``lines`` is the text of an answer without verses, as the model broke it.
     """
     from app.services import llm_service
 
@@ -320,7 +321,8 @@ def extract_lyrics_from_image(image_path: Path, session_id: str = "") -> dict:
     lyrics = structured["text"] if structured else _merge_wrapped_lines(text)
     language = "zh-hans" if contains_chinese(lyrics) else "en"
     result = {"lyrics": lyrics, "language": language}
-    return {**result, "check": True} if lyrics.strip() else result
+    source = structured["text"] if structured else text
+    return {**result, "check": True, "lines": source} if lyrics.strip() else result
 
 
 def extract_lyrics_from_file(file_path: Path, session_id: str = "") -> dict:
@@ -330,6 +332,7 @@ def extract_lyrics_from_file(file_path: Path, session_id: str = "") -> dict:
             return _extract_lyrics_from_pages(_pdf_to_images(file_path, Path(folder)), session_id)
     result = extract_lyrics_from_image(file_path, session_id=session_id)
     result["pages"] = 1
+    result.pop("lines", None)
     if result.pop("check", False):
         result["plain_pages"] = [1]
     return result
@@ -365,7 +368,7 @@ def _extract_lyrics_from_pages(page_images: list[Path], session_id: str) -> dict
         page_struct = (result.get("structured") or {}).get("verses") or []
         any_structured = any_structured or bool(page_struct)
         any_text = any_text or not page_struct
-        page_struct = page_struct or _text_to_verses(result["lyrics"])
+        page_struct = page_struct or _text_to_verses(result.get("lines") or result["lyrics"])
         offset = merged_verses[-1]["number"] if merged_verses else 0
         for i, v in enumerate(page_struct, start=1):
             merged_verses.append({"number": offset + i, "lines": list(v["lines"])})
