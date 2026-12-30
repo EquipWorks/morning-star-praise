@@ -36,6 +36,8 @@ npm run build                           # remotion bundle
 
 The base install only makes slides. Heavy packages are extras in `backend/pyproject.toml`, imported inside the functions that need them; `app/optional.py` maps each extra to its modules, and `require("video")` turns a missing one into a 501 that names the install command. Never import an extra's package at module level, or the base install stops starting.
 
+Python: `requires-python` allows 3.13 and 3.14, and `backend/.python-version` makes uv choose 3.14. Without that file uv may take any 3.13 it finds first. A different Python makes uv rebuild `backend/.venv` without the extras. When you raise a version, check that every package has wheels for both Pythons on every system: `uv lock` also accepts a package that has none for one of them. Then use the part once, because a package can install and still not work with another one. Intel Macs and macOS 13 have no `onnxruntime` for 3.14; `[tool.uv]` and `optional.install_command` deal with that. Some optional packages need macOS 14, and `cryptography` (AI and MCP parts) has no Intel Mac wheel.
+
 `msp serve` builds `frontend/dist` and FastAPI serves it, so users need one process and one port. Vite on :5173 is for development only. Pages are served from the 404 handler, not from a catch-all route, which would hide unknown API addresses.
 
 ### The Remotion composition is shared between three contexts

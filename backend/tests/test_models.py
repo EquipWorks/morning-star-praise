@@ -290,6 +290,7 @@ def test_login_in_the_ollama_address_is_a_header_for_models_too(monkeypatch, cap
     class Server(BaseHTTPRequestHandler):
         def do_POST(self):
             seen.append((self.path, self.headers.get_all("Authorization")))
+            self.rfile.read(int(self.headers["Content-Length"]))  # else Windows may reset the connection
             self.send_error(404)
 
         def log_message(self, *args):

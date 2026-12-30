@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Leo Song
+import wave
 from pathlib import Path
 
 import pytest
@@ -182,3 +183,13 @@ def test_srt_uses_sung_times_not_early_display_times(tmp_path: Path):
     text = output.read_text(encoding="utf-8")
     assert "00:00:03,000 --> 00:00:05,000" in text
     assert "00:00:02,500" not in text
+
+
+def test_recording_can_be_opened(tmp_path):
+    """faster-whisper opens it with av, whose newer versions may not fit."""
+    audio = pytest.importorskip("faster_whisper.audio")
+    recording = tmp_path / "song.wav"
+    with wave.open(str(recording), "wb") as f:
+        f.setparams((1, 2, 8000, 0, "NONE", ""))
+        f.writeframes(b"\0\0" * 8000)
+    assert len(audio.decode_audio(str(recording))) == pytest.approx(16000, abs=100)

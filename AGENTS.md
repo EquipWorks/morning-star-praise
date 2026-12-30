@@ -12,7 +12,7 @@ Morning Star Praise turns bilingual lyrics, Word files, sheet music and recordin
 
 ## Use it
 
-Run everything from the repository root. [uv](https://docs.astral.sh/uv/) installs Python and the base packages the first time.
+Run everything from the repository root. [uv](https://docs.astral.sh/uv/) installs Python 3.14 and the base packages the first time. Python 3.13 also works.
 
 ```bash
 uv run --project backend msp doctor --json            # what is ready here, and how to add the rest

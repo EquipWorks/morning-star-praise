@@ -10,9 +10,10 @@ cd "$ROOT"
 
 PYTHON_BIN="$ROOT/backend/.venv/bin/python"
 if [[ ! -x "$PYTHON_BIN" ]]; then
-  echo "→ backend virtual environment not found; create backend/.venv first"
+  echo "→ backend/.venv not found; run first: uv sync --project backend --extra all"
   exit 1
 fi
+(cd "$ROOT/backend" && "$PYTHON_BIN" -c "import app") || exit 1  # says what to do if Python is too old
 
 LOG_DIR="$ROOT/.dev-logs"
 mkdir -p "$LOG_DIR"
