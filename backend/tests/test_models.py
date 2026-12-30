@@ -29,7 +29,10 @@ def ollama(monkeypatch):
     (0, "qwen3.5:2b", "medium"),  # size unknown
     (7.8, "qwen3.5:2b", "small"),
     (15.4, "qwen3.5:4b", "medium"),
-    (31.2, "qwen3.5:9b", "medium"),
+    (23.4, "qwen3.5:9b", "medium"),
+    (29.3, "qwen3.8:27b", "medium"),  # sold as 32 GB, some kept by the graphics chip
+    (31.2, "qwen3.8:27b", "medium"),
+    (47, "qwen3.8:27b", "medium"),
     (63.4, "qwen4:35b-a3b", "medium"),
 ])
 def test_defaults_follow_memory(monkeypatch, memory, model, whisper):
@@ -60,9 +63,21 @@ def test_small_model_does_not_displace_the_earlier_default(ollama):
     assert llm_service.active_text_model("ollama") == "gemma4:e4b"
 
 
+def test_downloaded_models_keep_working_on_a_32_gb_computer(ollama):
+    ollama(32, ["qwen3.5:9b"])
+    assert llm_service.active_vision_model("ollama") == "qwen3.5:9b"
+
+
+def test_strong_model_beats_the_earlier_default(ollama):
+    ollama(64, ["qwen3.8:27b", "gemma4:e4b"])
+    assert llm_service.active_text_model("ollama") == "qwen3.8:27b"
+
+
 def test_recognizes_a_model_pulled_without_a_size(ollama):
     ollama(64, ["qwen4:latest"])
     assert llm_service.active_vision_model("ollama") == "qwen4:latest"
+    ollama(32, ["qwen3.8:latest"])
+    assert llm_service.active_vision_model("ollama") == "qwen3.8:latest"
 
 
 def test_never_picks_a_model_too_big_for_the_computer(ollama):

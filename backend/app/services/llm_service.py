@@ -173,7 +173,11 @@ _EARLIER_OLLAMA_DEFAULTS = {
 
 
 # "ollama pull qwen4" without a size installs the same model under this name.
-_OLLAMA_LATEST = {"qwen4:35b-a3b": "qwen4:latest", "qwen3.5:9b": "qwen3.5:latest"}
+_OLLAMA_LATEST = {
+    "qwen4:35b-a3b": "qwen4:latest",
+    "qwen3.8:27b": "qwen3.8:latest",
+    "qwen3.5:9b": "qwen3.5:latest",
+}
 
 _INSTALLED_TTL_SEC = 30
 _installed_cache: tuple[float, set[str]] | None = None
@@ -216,8 +220,11 @@ def _default_ollama_model(
         return configured
     if installed is None:
         installed = _installed_ollama_models()
-    best, *smaller = fitting_ollama_models()
-    for name in (best, *_EARLIER_OLLAMA_DEFAULTS[kind], *smaller):
+    # The small Qwen3.5 models come after the earlier defaults: they would be a
+    # step down for someone who already has one of those.
+    fitting = fitting_ollama_models()
+    strong = [m for m in fitting if m == fitting[0] or not m.startswith("qwen3.5:")]
+    for name in (*strong, *_EARLIER_OLLAMA_DEFAULTS[kind], *fitting):
         for tag in (name, _OLLAMA_LATEST.get(name)):
             if tag in installed:
                 return tag
