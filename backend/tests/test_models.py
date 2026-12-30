@@ -130,6 +130,15 @@ def test_local_models_skip_thinking_and_cloud_requests_are_unchanged(monkeypatch
     assert "reasoning_effort" not in calls[1]
 
 
+def test_slow_local_models_get_time_and_are_not_asked_twice(monkeypatch):
+    pytest.importorskip("openai")
+    monkeypatch.setattr(settings, "OPENAI_API_KEY", "test-key")
+    local = llm_service._openai_compat_client("ollama")
+    cloud = llm_service._openai_compat_client("openai")
+    assert (local.timeout, local.max_retries) == (3600, 0)
+    assert cloud.max_retries > 0
+
+
 def test_model_without_thinking_levels_still_answers(monkeypatch):
     openai = pytest.importorskip("openai")
     import httpx

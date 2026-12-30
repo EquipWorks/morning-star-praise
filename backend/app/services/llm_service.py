@@ -449,7 +449,11 @@ def _openai_compat_client(provider: str):
     if provider != "ollama" and not api_key:
         raise LLMError(f"{provider.upper()}_API_KEY is not set but LLM provider is {provider}")
     base_url = _OPENAI_COMPAT_BASE_URLS[provider]
-    return OpenAI(api_key=api_key or "placeholder", base_url=base_url)
+    if provider == "ollama":
+        # A large model without a graphics card can need more than the usual ten
+        # minutes for a page, and a retry would start the same work again.
+        return OpenAI(api_key=api_key, base_url=base_url, max_retries=0, timeout=3600)
+    return OpenAI(api_key=api_key, base_url=base_url)
 
 
 def _openai_compat_chat(provider: str, model: str, content) -> str:

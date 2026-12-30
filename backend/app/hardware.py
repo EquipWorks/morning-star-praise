@@ -14,8 +14,9 @@ from functools import lru_cache
 # (minimum memory in GB, Ollama model), largest first. Every one of these reads
 # images as well as text, so one download covers translation and OCR. Qwen4 and
 # Qwen3.8 each come in one size on Ollama (about 37 and 18 GB); only Qwen3.5 has
-# small ones. Qwen3.8 took 17.8 GB when measured, and about 8 GB more should stay
-# free for the system, a browser and this app: too much for 24 GB, fine for 32.
+# small ones. Qwen3.8 peaked at 19.1 GB on the processor and 17.8 GB on a graphics
+# card when measured, and about 8 GB more should stay free for the system, a
+# browser and this app: too much for 24 GB, enough with 32.
 # Computers can report less than they were sold with (32 GB as 31 or even 29),
 # so each limit sits below the size it is meant for.
 OLLAMA_MODELS: tuple[tuple[float, str], ...] = (
