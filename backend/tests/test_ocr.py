@@ -67,8 +67,8 @@ def test_two_pdfs_read_at_once_keep_their_own_pages(monkeypatch, tmp_path):
 
 
 @pytest.mark.parametrize("answers, message", [
-    (["恩典", None], None),
-    ([None, "NONE"], "no such model"),  # one unreadable picture does not lose the others
+    (["恩典", None], None),  # one unreadable picture does not lose the others
+    ([None, "NONE"], "no such model"),
     ([None, None, None, None], "no such model"),
     (["NONE", "NONE"], "Only Chinese is read"),
 ])

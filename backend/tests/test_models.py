@@ -264,6 +264,23 @@ def test_ollama_not_running_is_explained(ollama, monkeypatch):
         llm_service.active_vision_model("ollama")
 
 
+def test_setup_report_waits_once_for_a_missing_ollama(monkeypatch):
+    asked = []
+
+    def refuse(*args, **kwargs):
+        asked.append(1)
+        raise ConnectionRefusedError
+
+    monkeypatch.setattr(llm_service.urllib.request, "urlopen", refuse)
+    for timeout in (1, 1, 1):
+        with pytest.raises(llm_service.LLMError, match="not answering"):
+            llm_service._installed_ollama_models(timeout=timeout)
+    assert len(asked) == 1
+    with pytest.raises(llm_service.LLMError):
+        llm_service._installed_ollama_models()  # real work always asks again
+    assert len(asked) == 2
+
+
 def _fake_openai(monkeypatch, reply):
     calls = []
 

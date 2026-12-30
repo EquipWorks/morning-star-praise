@@ -109,6 +109,11 @@ def test_an_installed_model_can_be_chosen_for_video_pictures(monkeypatch):
     features = _features()
     assert features["youtube-frames"]["to_fix"] == [optional.CHOOSE_MODEL]
     assert features["llm"] == {"feature": "llm", "ready": True, "to_fix": [optional.CHOOSE_MODEL]}
+    monkeypatch.setattr(settings, "LLM_TEXT_PROVIDER", "gemini")  # as msp doctor sees a new setup
+    monkeypatch.setattr(settings, "GOOGLE_API_KEY", "")
+    assert _features()["llm"]["to_fix"] == [optional.CHOOSE_MODEL]
+    monkeypatch.setattr(settings, "GOOGLE_API_KEY", "test-key")
+    assert _features()["llm"]["to_fix"] == []
     r = client.post("/api/youtube/extract-frames", json={"url": "https://youtu.be/Jbe7OruLk8I"})
     assert r.status_code == 503 and "qwen3.5:9b (recommended from" in r.json()["detail"]
     chosen = {"X-LLM-Vision-Provider": "ollama", "X-LLM-Vision-Model": "qwen3.5:9b"}

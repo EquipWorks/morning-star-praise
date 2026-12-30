@@ -187,7 +187,9 @@ _OLLAMA_LATEST = {
 
 ModelKind = Literal["text", "vision"]
 _INSTALLED_TTL_SEC = 30
+_NO_ANSWER_TTL_SEC = 5
 _installed_cache: tuple[float, set[str]] | None = None
+_no_answer: tuple[float, str] | None = None
 
 
 def _ollama_address() -> tuple[str, dict[str, str]]:
@@ -233,10 +235,17 @@ def ask_ollama(path: str, payload: dict | None = None, timeout: float = 5) -> di
 
 def _installed_ollama_models(timeout: float = 5) -> set[str]:
     """Cached for a moment: reading a video asks a model about every frame."""
-    global _installed_cache
+    global _installed_cache, _no_answer
     if _installed_cache and time.monotonic() - _installed_cache[0] < _INSTALLED_TTL_SEC:
         return _installed_cache[1]
-    names = {m["name"] for m in ask_ollama("/api/tags", timeout=timeout).get("models", [])}
+    # A quick look for the setup report happens several times in a row.
+    if timeout <= 1 and _no_answer and time.monotonic() - _no_answer[0] < _NO_ANSWER_TTL_SEC:
+        raise LLMError(_no_answer[1])
+    try:
+        names = {m["name"] for m in ask_ollama("/api/tags", timeout=timeout).get("models", [])}
+    except LLMError as exc:
+        _no_answer = (time.monotonic(), str(exc))
+        raise
     remember_installed(names)
     return names
 
@@ -257,8 +266,9 @@ def is_any_provider_usable() -> bool:
 
 
 def has_other_local_models(kind: ModelKind) -> bool:
-    """Ollama is chosen and has models, but not the one that would be used."""
-    if (active_text_provider() if kind == "text" else active_vision_provider()) != "ollama":
+    """Ollama would do the work and has models, but not the one that would be used."""
+    provider = active_text_provider() if kind == "text" else active_vision_provider()
+    if not provider or (provider != "ollama" and _provider_api_key(provider)):
         return False
     try:
         installed = _installed_ollama_models(timeout=1)
