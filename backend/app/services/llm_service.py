@@ -256,6 +256,21 @@ def is_any_provider_usable() -> bool:
         return False
 
 
+def has_other_local_models(kind: ModelKind) -> bool:
+    """Ollama is chosen and has models, but not the one that would be used."""
+    if (active_text_provider() if kind == "text" else active_vision_provider()) != "ollama":
+        return False
+    try:
+        installed = _installed_ollama_models(timeout=1)
+    except LLMError:
+        return False
+    try:
+        model = active_text_model("ollama") if kind == "text" else active_vision_model("ollama")
+    except LLMError:
+        return bool(installed)
+    return bool(installed) and (model if ":" in model else f"{model}:latest") not in installed
+
+
 def is_vision_ready() -> bool:
     """The provider chosen for images has its key, or its local model."""
     provider = active_vision_provider()

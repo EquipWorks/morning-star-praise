@@ -14,6 +14,7 @@ import {
   type LLMSettings,
 } from '../hooks/useLLMSettings';
 import {
+  forgetCapabilities,
   getOllamaModels,
   type LLMProviderInfo,
   type LLMStatusResponse,
@@ -53,7 +54,11 @@ export default function TemplatesPage() {
   const [uiLanguage] = useUILanguage();
   const t = UI_TEXT[uiLanguage].templates;
   const { template, save: saveTemplate, reset: resetTemplate } = useTemplateDefaultsEditor();
-  const { settings: llmSettings, save: saveLLM, reset: resetLLM } = useLLMSettingsEditor();
+  const { settings: llmSettings, save, reset: resetLLM } = useLLMSettingsEditor();
+  const saveLLM = (next: LLMSettings) => {
+    save(next);
+    forgetCapabilities();
+  };
 
   // One-shot draft seeding — re-syncing on reader updates would stomp the
   // user's in-progress edits every time a sibling tab fires a storage event.
@@ -67,7 +72,7 @@ export default function TemplatesPage() {
       .then(setOllama)
       .catch(() => setOllama(null))
       // After the list, so the other pages also learn about a new model.
-      .then(refreshLLMStatus)
+      .then(() => { forgetCapabilities(); return refreshLLMStatus(); })
       .then(setStatus)
       .catch(() => setStatus(null));
   };
@@ -83,6 +88,7 @@ export default function TemplatesPage() {
     if (!window.confirm(t.resetConfirm)) return;
     resetTemplate();
     resetLLM();
+    forgetCapabilities();
     setTemplateDraft(FACTORY_TEMPLATE_DEFAULTS);
     setLLMDraft(DEFAULT_LLM_SETTINGS);
   };

@@ -71,6 +71,7 @@ def test_video_pictures_need_more_than_subtitles(monkeypatch, node, ffmpeg, visi
     monkeypatch.setattr(optional.shutil, "which", lambda name: name if ffmpeg else None)
     monkeypatch.setattr(optional, "_module_available", lambda name: name != "paddleocr")
     monkeypatch.setattr(llm_service, "is_vision_ready", lambda: vision)
+    monkeypatch.setattr(llm_service, "has_other_local_models", lambda kind: False)
     features = _features()
     assert features["youtube"]["ready"] is True
     assert features["youtube-frames"]["to_fix"] == missing
@@ -94,6 +95,25 @@ def test_image_model_is_ready(monkeypatch, provider, key, installed, ready):
     monkeypatch.setattr(settings, "LLM_VISION_MODEL", "my-model")
     monkeypatch.setattr(llm_service, "_installed_ollama_models", lambda timeout: set(installed))
     assert llm_service.is_vision_ready() is ready
+
+
+def test_an_installed_model_can_be_chosen_for_video_pictures(monkeypatch):
+    monkeypatch.setattr(optional, "is_installed", lambda extra: True)
+    monkeypatch.setattr(optional, "node_version", lambda: (24, 0))
+    monkeypatch.setattr(optional.shutil, "which", lambda name: name)
+    monkeypatch.setattr(optional, "_module_available", lambda name: False)
+    monkeypatch.setattr(settings, "LLM_TEXT_PROVIDER", "ollama")
+    monkeypatch.setattr(settings, "LLM_VISION_PROVIDER", "ollama")
+    monkeypatch.setattr(llm_service.hardware, "memory_gb", lambda: 8)
+    monkeypatch.setattr(llm_service, "_installed_ollama_models", lambda timeout=5: {"qwen3.5:9b"})
+    features = _features()
+    assert features["youtube-frames"]["to_fix"] == [optional.CHOOSE_MODEL]
+    assert features["llm"] == {"feature": "llm", "ready": True, "to_fix": [optional.CHOOSE_MODEL]}
+    r = client.post("/api/youtube/extract-frames", json={"url": "https://youtu.be/Jbe7OruLk8I"})
+    assert r.status_code == 503 and "qwen3.5:9b (recommended from" in r.json()["detail"]
+    chosen = {"X-LLM-Vision-Provider": "ollama", "X-LLM-Vision-Model": "qwen3.5:9b"}
+    after = client.get("/api/capabilities", headers=chosen).json()["features"]
+    assert next(f for f in after if f["feature"] == "youtube-frames")["ready"] is True
 
 
 def test_unreadable_library_is_explained_and_can_be_switched_off(monkeypatch):
@@ -360,7 +380,7 @@ def test_video_and_subtitles_always_share_a_name(tmp_path):
 def test_every_step_that_is_not_a_command_is_translated():
     text = (settings.FRONTEND_DIR / "src/hooks/useLanguage.ts").read_text(encoding="utf-8")
     for step in (optional.INSTALL_NODE, optional.INSTALL_FFMPEG, optional.INSTALL_POPPLER,
-                 optional.CHOOSE_AI, optional.SET_DATABASE, optional.START_DATABASE,
+                 optional.CHOOSE_AI, optional.CHOOSE_MODEL, optional.SET_DATABASE, optional.START_DATABASE,
                  optional.RESUME_CLEANUP):
         assert text.count(f"'{step}':") == 2
 

@@ -99,6 +99,7 @@ INSTALL_NODE = "Install Node.js 22.12 or newer"
 INSTALL_FFMPEG = "Install ffmpeg"
 INSTALL_POPPLER = "Install poppler to open PDF scores"
 CHOOSE_AI = "Install Ollama and download a model, or add an API key to backend/.env"
+CHOOSE_MODEL = "Choose one of your local models in Settings, or download the one recommended there"
 SET_DATABASE = "Set DATABASE_URL in backend/.env"
 START_DATABASE = "Start the database that DATABASE_URL in backend/.env points to"
 RESUME_CLEANUP = (
@@ -118,7 +119,7 @@ def _feature(
 
 def frame_reading_steps(check_services: bool = True) -> list[str]:
     """What is still missing to read lyrics from the pictures of a YouTube video."""
-    from app.services.llm_service import is_vision_ready
+    from app.services.llm_service import has_other_local_models, is_vision_ready
 
     steps = [] if is_installed("youtube") else [install_command("youtube")]
     if node_version() < MIN_NODE:
@@ -129,7 +130,7 @@ def frame_reading_steps(check_services: bool = True) -> list[str]:
         if not is_installed("llm"):
             steps.append(install_command("llm"))
         if check_services and not is_vision_ready():
-            steps.append(CHOOSE_AI)
+            steps.append(CHOOSE_MODEL if has_other_local_models("vision") else CHOOSE_AI)
     return steps
 
 
@@ -150,7 +151,7 @@ def report(check_services: bool = True) -> list[dict]:
 
     Without ``check_services`` it looks only at what is installed here, not at
     API keys, Ollama or the database."""
-    from app.services.llm_service import is_any_provider_usable
+    from app.services.llm_service import has_other_local_models, is_any_provider_usable
 
     video = [INSTALL_NODE] if node_version() < MIN_NODE else []
     if not npm_packages_current(settings.REMOTION_PROJECT_DIR):
@@ -164,7 +165,8 @@ def report(check_services: bool = True) -> list[dict]:
         _feature("youtube", "youtube"),
         _feature("youtube-frames", None, frame_reading_steps(check_services)),
         _feature("llm", "llm",
-                 [] if not check_services or is_any_provider_usable() else [CHOOSE_AI]),
+                 [] if not check_services or is_any_provider_usable() else [CHOOSE_AI],
+                 [CHOOSE_MODEL] if check_services and has_other_local_models("text") else []),
         _feature("library", "library", _library_steps(check_services)),
         _feature("mcp", "mcp"),
     ]

@@ -224,7 +224,7 @@ def extract_frames_from_video(
     logger.info(f"Phase 2 local filter: {len(key_frames)} -> {len(filtered_frames)} frames")
 
     # OCR pass: extract text + estimate font size from bounding boxes
-    frame_texts, frame_font_sizes = _ocr_frames_with_size(filtered_frames, session_id)
+    frame_texts, frame_font_sizes, unread = _ocr_frames_with_size(filtered_frames, session_id)
 
     # Find clean background frames (no/minimal text) near each lyrics frame
     bg_map = _find_background_frames(filtered_frames, frame_files, work_dir=work_dir, session_id=session_id)
@@ -280,6 +280,7 @@ def extract_frames_from_video(
         'title': title,
         'frames': output_frames,
         'work_dir': work_dir.name,
+        'unread': unread,
     }
 
 
@@ -506,10 +507,10 @@ def _find_background_frames(
     return result
 
 
-def _ocr_frames_with_size(frames: list[Path], session_id: str = "") -> tuple[dict[str, str], dict[str, int]]:
+def _ocr_frames_with_size(frames: list[Path], session_id: str = "") -> tuple[dict[str, str], dict[str, int], int]:
     """OCR frames preserving line structure, and estimate font size.
 
-    Returns (texts_dict, font_size_dict).
+    Returns (texts_dict, font_size_dict, number of frames that could not be read).
     texts_dict values preserve the original line breaks from the video.
     font_size is estimated to match the video's text proportions.
     """
@@ -605,6 +606,7 @@ def _ocr_frames_with_size(frames: list[Path], session_id: str = "") -> tuple[dic
                 text = ocr_image(frame_path, session_id=session_id)
             except Exception as exc:
                 failures += 1
+                reason = exc
                 logger.warning("Could not read %s: %s", frame_path.name, exc)
                 if failures >= 3 and not texts:  # the model does not work at all
                     raise ValueError(f"The pictures of this video could not be read: {exc}") from exc
@@ -614,13 +616,15 @@ def _ocr_frames_with_size(frames: list[Path], session_id: str = "") -> tuple[dic
         if estimated_size:
             font_sizes[str(frame_path)] = estimated_size
 
+    if not texts and failures:
+        raise ValueError(f"The pictures of this video could not be read: {reason}")
     if not texts:
         raise ValueError(
-            "No lyrics were found in the pictures of this video. Try the subtitles, "
-            "or choose another image model in Settings."
+            "No Chinese lyrics were found in the pictures of this video. Only Chinese is read "
+            "from pictures. Try the subtitles, or choose another image model in Settings."
         )
     logger.info(f"OCR: {len(texts)}/{len(frames)} texts, {len(font_sizes)} with size estimates")
-    return texts, font_sizes
+    return texts, font_sizes, failures
 
 
 def _ocr_frames(frames: list[Path], session_id: str = "") -> dict[str, str]:

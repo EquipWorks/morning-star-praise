@@ -105,6 +105,7 @@ type TextDict = {
     urlPlaceholder: string;
     extract: string;
     extracting: string;
+    unreadFrames: string;
     modeLyrics: string;
     modeFrames: string;
     modeLyricsTime: string;
@@ -464,6 +465,7 @@ export const UI_TEXT: Record<UILanguage, TextDict> = {
       urlPlaceholder: 'https://youtube.com/watch?v=...',
       extract: '提取',
       extracting: '提取中…',
+      unreadFrames: '有 {n} 张图片没有读出来，它们的文字是空的。请核对后再制作幻灯片。',
       modeLyrics: '字幕模式',
       modeFrames: '截图模式',
       modeLyricsTime: '约 5 秒',
@@ -659,6 +661,7 @@ export const UI_TEXT: Record<UILanguage, TextDict> = {
         'Install ffmpeg': '安装 ffmpeg',
         'Install poppler to open PDF scores': '安装 poppler，用于打开 PDF 乐谱',
         'Install Ollama and download a model, or add an API key to backend/.env': '安装 Ollama 并下载一个模型，或在 backend/.env 里填写 API key',
+        'Choose one of your local models in Settings, or download the one recommended there': '在设置里选择一个已安装的本地模型，或下载那里推荐的模型',
         'Set DATABASE_URL in backend/.env': '在 backend/.env 里设置 DATABASE_URL',
         'Start the database that DATABASE_URL in backend/.env points to': '启动 backend/.env 里 DATABASE_URL 指向的数据库',
         'Old results are kept until the Songs Library can be read. If you do not use it, remove DATABASE_URL from backend/.env': '在能读取诗歌库之前，旧结果会一直保留，不会自动清理。如果你不用诗歌库，请从 backend/.env 里删掉 DATABASE_URL',
@@ -761,6 +764,7 @@ export const UI_TEXT: Record<UILanguage, TextDict> = {
       urlPlaceholder: 'https://youtube.com/watch?v=...',
       extract: 'Extract',
       extracting: 'Extracting...',
+      unreadFrames: 'The text of {n} pictures could not be read and is empty. Please check before you make the slides.',
       modeLyrics: 'Subtitle Mode',
       modeFrames: 'Screenshot Mode',
       modeLyricsTime: '~5 seconds',
@@ -959,6 +963,7 @@ export const UI_TEXT: Record<UILanguage, TextDict> = {
         'Install ffmpeg': 'Install ffmpeg',
         'Install poppler to open PDF scores': 'Install poppler to open PDF scores',
         'Install Ollama and download a model, or add an API key to backend/.env': 'Install Ollama and download a model, or add an API key to backend/.env',
+        'Choose one of your local models in Settings, or download the one recommended there': 'Choose one of your local models in Settings, or download the one recommended there',
         'Set DATABASE_URL in backend/.env': 'Set DATABASE_URL in backend/.env',
         'Start the database that DATABASE_URL in backend/.env points to': 'Start the database that DATABASE_URL in backend/.env points to',
         'Old results are kept until the Songs Library can be read. If you do not use it, remove DATABASE_URL from backend/.env': 'Old results are kept until the Songs Library can be read. If you do not use it, remove DATABASE_URL from backend/.env',

@@ -331,6 +331,8 @@ export interface YouTubeFramesResponse {
   title: string;
   frames: FrameInfo[];
   work_dir: string;
+  /** Pictures the image model failed on. */
+  unread: number;
 }
 
 export async function extractYouTubeLyrics(
@@ -811,7 +813,8 @@ export interface FeatureStatus {
 
 let _capabilities: Promise<FeatureStatus[]> | null = null;
 
-/** Optional parts only change when the server restarts, so ask once. */
+/** Optional parts only change when the server restarts, and the model when
+ *  Settings are saved, so ask once until then. */
 export function getCapabilities(): Promise<FeatureStatus[]> {
   _capabilities ??= api
     .get<{ features: FeatureStatus[] }>('/capabilities')
@@ -821,4 +824,8 @@ export function getCapabilities(): Promise<FeatureStatus[]> {
       throw error;
     });
   return _capabilities;
+}
+
+export function forgetCapabilities(): void {
+  _capabilities = null;
 }

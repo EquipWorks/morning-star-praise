@@ -81,7 +81,7 @@ uv run --project backend msp serve
 | 歌词视频 | `uv sync --project backend --inexact --extra video`<br>`npm ci --prefix remotion` | |
 | 乐谱截图 | `uv sync --project backend --inexact --extra sheet` | [poppler](#ffmpeg-和-poppler)，用于 PDF 乐谱 |
 | 较难识别的扫描谱 | `uv sync --project backend --inexact --extra sheet-omr` | |
-| YouTube 歌词 | `uv sync --project backend --inexact --extra youtube` | 读字幕不需要别的。从视频画面读歌词，还需要 Node.js、[ffmpeg](#ffmpeg-和-poppler) 和下面的 AI 一项 |
+| YouTube 歌词 | `uv sync --project backend --inexact --extra youtube` | 读字幕不需要别的。从视频画面读中文歌词，还需要 Node.js、[ffmpeg](#ffmpeg-和-poppler) 和下面的 AI 一项 |
 | 翻译和识别图片 | `uv sync --project backend --inexact --extra llm` | [Ollama 或 API key](#设置-ai-模型)。识别 PDF 还需要“乐谱截图”和 poppler |
 | 诗歌库 | `uv sync --project backend --inexact --extra library` | [PostgreSQL 数据库](#数据库) |
 

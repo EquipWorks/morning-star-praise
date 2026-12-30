@@ -81,7 +81,7 @@ Each part is optional. Stop the app, run the command in the same folder, and sta
 | Lyric videos | `uv sync --project backend --inexact --extra video`<br>`npm ci --prefix remotion` | |
 | Sheet music cropping | `uv sync --project backend --inexact --extra sheet` | [poppler](#ffmpeg-and-poppler), for PDF scores |
 | Harder scans | `uv sync --project backend --inexact --extra sheet-omr` | |
-| YouTube lyrics | `uv sync --project backend --inexact --extra youtube` | Nothing for subtitles. To read lyrics from the video picture: Node.js, [ffmpeg](#ffmpeg-and-poppler), and the AI part below |
+| YouTube lyrics | `uv sync --project backend --inexact --extra youtube` | Nothing for subtitles. To read Chinese lyrics from the video picture: Node.js, [ffmpeg](#ffmpeg-and-poppler), and the AI part below |
 | Translation and reading images | `uv sync --project backend --inexact --extra llm` | [Ollama or an API key](#set-up-an-ai-model). To read PDFs, also the sheet music part and poppler |
 | Songs Library | `uv sync --project backend --inexact --extra library` | [A PostgreSQL database](#database) |
 

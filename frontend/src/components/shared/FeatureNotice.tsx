@@ -18,7 +18,7 @@ export default function FeatureNotice({ path }: { path: string }) {
   const [features, setFeatures] = useState<FeatureStatus[]>([]);
   useEffect(() => {
     getCapabilities().then(setFeatures).catch(() => {});
-  }, []);
+  }, [path]);
 
   const needed = PAGE_FEATURES[path] ?? [];
   const missing = features.filter((f) => needed.includes(f.feature) && !f.ready);
