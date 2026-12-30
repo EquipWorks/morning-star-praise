@@ -8,6 +8,10 @@ const api = axios.create({
   baseURL: '/api',
 });
 
+// A large local model without a graphics card can take minutes for one page.
+// Matches the limit in backend/app/services/llm_service.py.
+const AI_TIMEOUT_MS = 3_600_000;
+
 export function getApiErrorDetail(error: unknown): string | undefined {
   if (!axios.isAxiosError<{ detail?: unknown }>(error)) {
     return undefined;
@@ -266,7 +270,7 @@ export async function analyzeSheet(
   form.append('num_chunks', String(numChunks));
   form.append('mode', mode);
   const { data } = await api.post<SheetAnalyzeResponse>('/sheet/analyze', form, {
-    timeout: 600_000,
+    timeout: AI_TIMEOUT_MS,
   });
   return data;
 }
@@ -386,7 +390,6 @@ export async function getUsage(sessionId: string): Promise<UsageSummary> {
   return data;
 }
 
-// Translation — Gemini can take ~10-30s on long prompts, but must not hang forever
 export async function translateLyrics(
   text: string,
   target: 'en' | 'zh-hans' | 'zh-hant' = 'en',
@@ -397,7 +400,7 @@ export async function translateLyrics(
   const { data } = await api.post<{ text: string }>(
     '/lyrics/translate',
     { text, target, title, composer, session_id: sessionId },
-    { timeout: 90_000 }
+    { timeout: AI_TIMEOUT_MS }
   );
   return data.text;
 }
