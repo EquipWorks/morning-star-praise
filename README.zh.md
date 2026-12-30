@@ -153,6 +153,7 @@ uv run --project backend msp doctor
 3. 把上表里你用到的 `uv sync` 命令再运行一次。如果你制作视频，也再运行一次 `npm ci --prefix remotion`。其余部分由 `msp serve` 自动更新。
 4. 如果你以前在 `localhost:5173` 使用，现在改用 `msp serve`，地址就是 `localhost:8000`，而浏览器按地址分别保存设置。**请在设置里重新选择模型和默认值。** 想看看旧设置，或以后继续用旧地址，请用 `uv run --project backend msp serve --port 5173` 启动。没做完的草稿只保存在当时的那个浏览器标签页里，请先做完再更新。继续使用 Mac 服务或 `praise.sh` 的话，地址不变。
 5. 如果 `backend/.env` 里有 `DATABASE_URL`，程序要能读到诗歌库才会清理旧成品。请安装“诗歌库”组件；不用诗歌库的话，请[先保存文件](#数据库)，再删掉这一行。
+6. 没有选定云端服务时，翻译现在使用本地模型。如果你以前没有选择就在用 Gemini，请在设置的“文本 provider”里选它。
 
 ## 其他运行方式
 
