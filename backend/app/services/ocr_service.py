@@ -157,7 +157,8 @@ _DESCRIPTIONS = frozenset("""
     language number versenumber hymnnumber title titleen titlezh songtitle subtitle
     composer author lyricist arranger translator lyricsby musicby tune hymnal publisher credit credits copyright license ccli
     key keysignature time timesignature meter tempo tempomarking style genre chord chords
-    source reference scripture scripturereference page pagenumber id
+    source reference scripture scripturereference page pagenumber pagetype id
+    instrument instruments dynamics voice voices year
 """.split())
 # These say what a verse is, but a model may also put its lines there.
 _VERSE_NAMES = frozenset("label name type kind section versetype verselabel stanza".split())
@@ -165,11 +166,17 @@ _VERSE_NAMES = frozenset("label name type kind section versetype verselabel stan
 _REMARKS = frozenset("note notes comment comments description message reason".split())
 
 
+_KINDS = frozenset("""
+    cover title song hymn lyrics music instrumental stanza coda tag ending vamp
+    封面 歌曲 詩歌 诗歌 歌詞 歌词 主歌 橋段 桥段 結尾 结尾
+""".split())
+
+
 def _names_a_verse(value) -> bool:
-    """True for "Chorus", "Verse 2" or a number, false for something to sing."""
-    text = str(value).strip()
-    return bool(_LABEL_RE.match(text)) or (
-        len(text.split()) < 2 and not (contains_chinese(text) and len(text) > 4))
+    """True for "Chorus", "Verse 2" or a number. Anything else may be sung, even
+    one word: a wrong guess only costs a look at the score."""
+    text = str(value).strip().lower()
+    return not text or text.isdecimal() or text in _KINDS or bool(_LABEL_RE.match(text))
 
 
 def _words(value, *, remarks: bool = False) -> list[str]:

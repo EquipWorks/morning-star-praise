@@ -177,13 +177,16 @@ def test_words_after_the_answer_are_named_to_check(monkeypatch, tmp_path, fence)
 
 
 @pytest.mark.parametrize("name", ["stanza", "section", "type", "label"])
-@pytest.mark.parametrize("words", ["Third line", ["Third line"], [["Third line"]], "奇異恩典何等甘甜"])
+@pytest.mark.parametrize("words", ["Third line", ["Third line"], [["Third line"]], "奇異恩典何等甘甜",
+                                   ["哈利路亞", "讚美上主"], ["Hallelujah", "Hosanna"], "Hallelujah"])
 def test_a_verse_under_the_name_for_its_kind_is_kept(monkeypatch, tmp_path, name, words):
     answer = json.dumps({"verses": [{"number": 1, "lines": EN}, {"number": 2, name: words}]})
     result = _read_picture(monkeypatch, tmp_path, answer)
     assert len(result["structured"]["verses"]) == 2 and result["plain_pages"] == [1]
     beside = json.dumps({"verses": [{"number": 1, "lines": EN}], name: words})
     assert _read_picture(monkeypatch, tmp_path, beside)["plain_pages"] == [1]
+    alone = _read_picture(monkeypatch, tmp_path, json.dumps({"verses": [{"number": 1, name: words}]}))
+    assert alone["lyrics"] and alone["plain_pages"] == [1]
     for kind in ("Chorus", "Verse 2", "2", 2, "副歌"):
         good = json.dumps({"verses": [{"number": 1, "lines": EN, name: kind}]})
         assert "plain_pages" not in _read_picture(monkeypatch, tmp_path, good)
