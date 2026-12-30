@@ -9,6 +9,7 @@ import logging
 from PIL import Image, ImageFilter
 
 from app.config import settings
+from app.services import llm_service
 
 logger = logging.getLogger(__name__)
 
@@ -48,13 +49,13 @@ def _smart_fill_to_16_9(img: Image.Image) -> Image.Image:
 def scale_to_16_9_gemini(img: Image.Image) -> Image.Image:
     """Use Gemini to generate a 16:9 version of the image.
 
-    Falls back to smart-fill if Gemini fails or no API key.
+    Fills the sides on this computer when Gemini fails or is not the chosen
+    provider for images.
     """
     if _is_16_9(img):
         return img.resize((TARGET_W, TARGET_H), Image.LANCZOS)
 
-    if not settings.GOOGLE_API_KEY:
-        logger.info("No GOOGLE_API_KEY, using smart-fill fallback")
+    if not llm_service.may_edit_images_with_gemini():
         return _smart_fill_to_16_9(img)
 
     try:

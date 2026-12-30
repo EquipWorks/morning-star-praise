@@ -222,6 +222,28 @@ export interface SheetAnalyzeResponse {
   crops: SheetCrop[];
 }
 
+export async function uploadBackground(file: File, tags: string): Promise<BackgroundInfo> {
+  const formData = new FormData();
+  formData.append('file', file);
+  if (tags) formData.append('tags', tags);
+  const { data } = await api.post<BackgroundInfo>('/backgrounds/upload', formData);
+  return data;
+}
+
+export interface OcrExtractResponse {
+  lyrics: string;
+  language: string;
+  pages: number;
+  structured?: { verses: { number: number; lines: string[] }[] };
+}
+
+export async function extractLyricsFromScore(file: File): Promise<OcrExtractResponse> {
+  const formData = new FormData();
+  formData.append('file', file);
+  const { data } = await api.post<OcrExtractResponse>('/ocr/extract', formData);
+  return data;
+}
+
 export async function uploadSheet(file: File): Promise<{ session_id: string; filename: string }> {
   const form = new FormData();
   form.append('file', file);

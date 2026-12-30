@@ -20,4 +20,13 @@ export default defineConfig([
       globals: globals.browser,
     },
   },
+  {
+    // Only the shared client sends the AI provider chosen in Settings. A plain
+    // axios call would let backend/.env decide where the user's file goes.
+    files: ['src/**/*.{ts,tsx}'],
+    ignores: ['src/api/client.ts'],
+    rules: {
+      'no-restricted-imports': ['error', { name: 'axios', message: 'Use src/api/client.ts.' }],
+    },
+  },
 ])

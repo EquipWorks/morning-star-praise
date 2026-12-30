@@ -400,12 +400,13 @@ def _inpaint_text_local(image_path: Path, output_path: Path) -> bool:
 
 
 def _inpaint_text_gemini(image_path: Path, output_path: Path, session_id: str = "") -> bool:
-    """Remove text from image using Gemini (API cost)."""
+    """Remove text from image using Gemini (API cost), if chosen for images."""
     try:
         import base64
         import io
         from app.config import settings
-        if not settings.GOOGLE_API_KEY:
+        from app.services import llm_service
+        if not llm_service.may_edit_images_with_gemini():
             return False
 
         from google import genai
@@ -459,7 +460,7 @@ def _find_background_frames(
     1. Nearby clean frame (within ±5 frames, no text)
     2. Any clean frame from the entire video
     3. Local inpainting (OpenCV, remove text from the lyrics frame itself)
-    4. Gemini inpainting (API fallback)
+    4. Gemini inpainting (only when Gemini is the chosen image provider)
     """
     # Score all frames
     frame_scores = {str(fp): _score_frame_text(fp) for fp in all_frames}

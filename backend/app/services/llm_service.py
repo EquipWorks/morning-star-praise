@@ -102,6 +102,12 @@ def active_vision_provider() -> str:
     return _vision_provider_cv.get() or settings.LLM_VISION_PROVIDER
 
 
+def may_edit_images_with_gemini() -> bool:
+    """Gemini may extend a background or remove text from a frame only when the
+    user chose it for images. A key alone is not consent to send pictures out."""
+    return active_vision_provider() == "gemini" and bool(settings.GOOGLE_API_KEY)
+
+
 def active_text_model(provider: str) -> str:
     return _text_model_cv.get() or settings.LLM_TEXT_MODEL or (
         _default_ollama_model("text") if provider == "ollama" else DEFAULT_TEXT_MODELS.get(provider, "")

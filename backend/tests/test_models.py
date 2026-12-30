@@ -3,13 +3,18 @@
 """Which model is used when, without contacting any provider."""
 import io
 import json
-from types import SimpleNamespace
+import sys
+from types import ModuleType, SimpleNamespace
 
 import pytest
+from fastapi.testclient import TestClient
+from PIL import Image
 
 from app import hardware
 from app.config import settings
-from app.services import llm_service, usage_tracker
+from app.main import app
+from app.routers import backgrounds
+from app.services import llm_service, usage_tracker, youtube_service
 
 
 @pytest.fixture
@@ -151,3 +156,62 @@ def test_no_default_is_a_model_its_vendor_has_withdrawn():
 def test_cost_uses_the_price_of_the_model_that_answered():
     call = usage_tracker.LLMCall("ocr", "gemini-3.5-flash-lite", 1_000_000, 1_000_000)
     assert call.cost == pytest.approx(2.80)
+
+
+@pytest.fixture
+def gemini_calls(monkeypatch):
+    """A Gemini key is set; count the requests that would leave this computer."""
+    calls = []
+
+    def generate_content(**kwargs):
+        calls.append(kwargs)
+        raise RuntimeError("no network in tests")
+
+    genai = ModuleType("google.genai")
+    genai.Client = lambda **_: SimpleNamespace(
+        models=SimpleNamespace(generate_content=generate_content))
+    genai.types = SimpleNamespace(GenerateContentConfig=lambda **_: None)
+    google = ModuleType("google")
+    google.genai = genai
+    monkeypatch.setitem(sys.modules, "google", google)
+    monkeypatch.setitem(sys.modules, "google.genai", genai)
+    monkeypatch.setattr(settings, "GOOGLE_API_KEY", "test-key")
+    return calls
+
+
+@pytest.mark.parametrize("env, chosen, sent", [
+    ("gemini", "ollama", 0),  # Settings beat backend/.env
+    ("ollama", None, 0),
+    ("ollama", "openai", 0),
+    ("ollama", "gemini", 1),
+    ("gemini", None, 1),
+])
+def test_background_goes_to_gemini_only_when_chosen(
+    gemini_calls, monkeypatch, tmp_path, env, chosen, sent,
+):
+    monkeypatch.setattr(settings, "LLM_VISION_PROVIDER", env)
+    monkeypatch.setattr(settings, "BACKGROUNDS_DIR", tmp_path)
+    monkeypatch.setattr(backgrounds, "upsert_metadata", lambda *a, **k: None)
+    monkeypatch.setattr(backgrounds, "list_default_backgrounds", lambda: [])
+    square = io.BytesIO()
+    Image.new("RGB", (40, 40), "navy").save(square, "PNG")
+    response = TestClient(app).post(
+        "/api/backgrounds/upload",
+        files={"file": ("square.png", square.getvalue(), "image/png")},
+        headers={"X-LLM-Vision-Provider": chosen} if chosen else {},
+    )
+    assert response.status_code == 200
+    with Image.open(next(tmp_path.glob("*.jpg"))) as saved:
+        assert saved.size == (1920, 1080)  # filled here when Gemini is not used
+    assert len(gemini_calls) == sent
+
+
+@pytest.mark.parametrize("provider, sent", [("ollama", 0), ("gemini", 1)])
+def test_video_frame_goes_to_gemini_only_when_chosen(
+    gemini_calls, monkeypatch, tmp_path, provider, sent,
+):
+    monkeypatch.setattr(settings, "LLM_VISION_PROVIDER", provider)
+    frame = tmp_path / "frame.jpg"
+    Image.new("RGB", (16, 9)).save(frame)
+    assert not youtube_service._inpaint_text_gemini(frame, tmp_path / "clean.jpg")
+    assert len(gemini_calls) == sent

@@ -19,12 +19,12 @@ import {
   uploadSheet,
   analyzeSheet,
   deleteSheet,
+  extractLyricsFromScore,
   getApiErrorDetail,
   type SheetCrop,
   type SheetMode,
 } from '../api/client';
 import type { SlideData } from '../types';
-import axios from 'axios';
 
 const SHEET_MODE_OPTIONS: { value: SheetMode; label: string; hint: string }[] = [
   { value: 'rebuild',   label: '扒谱',      hint: 'homr → Verovio 干净排版，本地横线检测裁切（耗时最长）' },
@@ -219,20 +219,12 @@ export default function OcrPage() {
     }
 
     try {
-      const formData = new FormData();
-      formData.append('file', file);
       // OCR extract + sheet upload run in parallel: OCR pulls lyrics while
       // the sheet upload primes the OMR pipeline for the same file.
-      const [ocrResult, sheetUploadResult] = await Promise.all([
-        axios.post<{
-          lyrics: string;
-          language: string;
-          pages: number;
-          structured?: { verses: StructuredVerse[] };
-        }>('/api/ocr/extract', formData),
+      const [data, sheetUploadResult] = await Promise.all([
+        extractLyricsFromScore(file),
         uploadSheet(file).catch(() => null),
       ]);
-      const data = ocrResult.data;
       setRawLyrics(data.lyrics);
       const filtered = applyLangFilter(data.lyrics, langFilter);
       setLyrics(filtered);
