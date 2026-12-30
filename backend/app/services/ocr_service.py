@@ -1,17 +1,11 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Leo Song
-import base64
 import re
+import tempfile
 from pathlib import Path
 
-from app.optional import require
+from app.optional import MissingExtraError, require
 from app.services.chinese_service import contains_chinese, is_cjk_char
-
-
-def _image_to_base64(image_path: Path) -> str:
-    """Convert image to base64 string."""
-    with open(image_path, "rb") as f:
-        return base64.b64encode(f.read()).decode("utf-8")
 
 
 def _get_mime_type(path: Path) -> str:
@@ -26,8 +20,8 @@ def _get_mime_type(path: Path) -> str:
     }.get(suffix, "image/jpeg")
 
 
-def _pdf_to_images(pdf_path: Path) -> list[Path]:
-    """Convert PDF pages to images using pdf2image (poppler)."""
+def _pdf_to_images(pdf_path: Path, folder: Path) -> list[Path]:
+    """Save each PDF page as an image in ``folder``, using pdf2image (poppler)."""
     require("sheet")
     from pdf2image import convert_from_path
 
@@ -48,7 +42,7 @@ def _pdf_to_images(pdf_path: Path) -> list[Path]:
 
     output_paths = []
     for i, img in enumerate(images):
-        out_path = pdf_path.parent / f"page_{i+1}.jpg"
+        out_path = folder / f"page_{i+1}.jpg"
         img.save(str(out_path), "JPEG", quality=85)
         output_paths.append(out_path)
     return output_paths
@@ -247,40 +241,42 @@ def extract_lyrics_from_image(image_path: Path, session_id: str = "") -> dict:
 
 def extract_lyrics_from_file(file_path: Path, session_id: str = "") -> dict:
     if file_path.suffix.lower() == ".pdf":
-        page_images = _pdf_to_images(file_path)
-        all_lyrics = []
-        language = "en"
-        merged_verses: list[dict] = []
+        # A folder of its own, so two PDFs read at once cannot swap pages.
+        with tempfile.TemporaryDirectory() as folder:
+            return _extract_lyrics_from_pages(_pdf_to_images(file_path, Path(folder)), session_id)
+    result = extract_lyrics_from_image(file_path, session_id=session_id)
+    result["pages"] = 1
+    return result
 
-        for idx, page_path in enumerate(page_images, start=1):
-            try:
-                result = extract_lyrics_from_image(page_path, session_id=session_id)
-            except Exception as exc:
-                raise RuntimeError(
-                    f"Page {idx} of {len(page_images)} failed: {exc}"
-                ) from exc
-            finally:
-                page_path.unlink(missing_ok=True)
-            all_lyrics.append(result["lyrics"])
-            if result["language"].startswith("zh"):
-                language = result["language"]
-            # Concat verse lists across pages. Renumber so verse-1 on page 2
-            # becomes the next available number instead of colliding with
-            # page-1's verse 1.
-            page_struct = (result.get("structured") or {}).get("verses") or []
-            offset = merged_verses[-1]["number"] if merged_verses else 0
-            for i, v in enumerate(page_struct, start=1):
-                merged_verses.append({"number": offset + i, "lines": list(v["lines"])})
 
-        payload = {
-            "lyrics": "\n\n".join(all_lyrics),
-            "language": language,
-            "pages": len(page_images),
-        }
-        if merged_verses:
-            payload["structured"] = {"verses": merged_verses}
-        return payload
-    else:
-        result = extract_lyrics_from_image(file_path, session_id=session_id)
-        result["pages"] = 1
-        return result
+def _extract_lyrics_from_pages(page_images: list[Path], session_id: str) -> dict:
+    all_lyrics = []
+    language = "en"
+    merged_verses: list[dict] = []
+
+    for idx, page_path in enumerate(page_images, start=1):
+        try:
+            result = extract_lyrics_from_image(page_path, session_id=session_id)
+        except MissingExtraError:
+            raise  # says what to install
+        except Exception as exc:
+            raise RuntimeError(f"Page {idx} of {len(page_images)} failed: {exc}") from exc
+        all_lyrics.append(result["lyrics"])
+        if result["language"].startswith("zh"):
+            language = result["language"]
+        # Concat verse lists across pages. Renumber so verse-1 on page 2
+        # becomes the next available number instead of colliding with
+        # page-1's verse 1.
+        page_struct = (result.get("structured") or {}).get("verses") or []
+        offset = merged_verses[-1]["number"] if merged_verses else 0
+        for i, v in enumerate(page_struct, start=1):
+            merged_verses.append({"number": offset + i, "lines": list(v["lines"])})
+
+    payload = {
+        "lyrics": "\n\n".join(all_lyrics),
+        "language": language,
+        "pages": len(page_images),
+    }
+    if merged_verses:
+        payload["structured"] = {"verses": merged_verses}
+    return payload
