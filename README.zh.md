@@ -49,7 +49,7 @@
 
 支持 Windows、macOS 和 Linux（[测试范围](#测试范围)）。先安装两样东西：
 
-- [uv](https://docs.astral.sh/uv/getting-started/installation/)，它会自动准备合适的 Python
+- [uv](https://docs.astral.sh/uv/getting-started/installation/)，它会自动准备合适的 Python（3.14）：电脑上没有时，uv 会下载自己的一份，不会改动你原有的 Python
 - [Node.js](https://nodejs.org) 22.12 或更新版本
 
 然后[下载 ZIP](https://github.com/EquipWorks/morning-star-praise/archive/refs/heads/main.zip) 并解压，或运行 `git clone https://github.com/EquipWorks/morning-star-praise.git`。打开能看到 `backend` 的那一层文件夹（解压后可能要再往里进一层），在里面打开一个新的终端，运行：
@@ -77,7 +77,7 @@ uv run --project backend msp serve
 | 翻译和识别图片 | `uv sync --project backend --inexact --extra llm` | [Ollama 或 API key](#设置-ai-模型)。识别 PDF 还需要“乐谱截图”和 poppler |
 | 诗歌库 | `uv sync --project backend --inexact --extra library` | [PostgreSQL 数据库](#数据库) |
 
-如果 PowerShell 提示禁止运行脚本，请把 `npm` 换成 `npm.cmd`。`--extra all` 会一次装好所有 Python 组件。想知道这台电脑上哪些部分已经就绪、其他部分还缺什么，运行：
+如果 PowerShell 提示禁止运行脚本，请把 `npm` 换成 `npm.cmd`。`--extra all` 会一次装好所有 Python 组件。在 Intel 处理器的 Mac 上，“较难识别的扫描谱”只能用 Python 3.13：请改为运行下面 `msp doctor` 显示的命令，想用 `--extra all` 时也一样。想知道这台电脑上哪些部分已经就绪、其他部分还缺什么，运行：
 
 ```bash
 uv run --project backend msp doctor
@@ -150,7 +150,10 @@ uv run --project backend msp doctor
 
 1. 取得新代码：运行 `git pull`，或下载新的 ZIP 并解压。
 2. 新的 ZIP 会得到一个新文件夹。请从旧文件夹复制这些内容（如果有）：`backend/.env`、`backend/output`、`backend/agent_output`、`backend/uploads`，以及你自己上传的背景，也就是 `backend/data/backgrounds/defaults` 里以 `custom_` 开头的文件。背景可以照常使用，但你取的名称和标签不会一起复制。新程序启动时，会删除 `backend/output` 里一小时以前的成品，只留下诗歌库和视频草稿用到的，**其他请先另存到别处。**
-3. 把上表里你用到的 `uv sync` 命令再运行一次。如果你制作视频，也再运行一次 `npm ci --prefix remotion`。其余部分由 `msp serve` 自动更新。
+3. 先停止程序，再把上表里你用到的 `uv sync` 命令运行一次。如果你制作视频，也再运行一次 `npm ci --prefix remotion`。其余部分由 `msp serve` 自动更新。
+   - **现在需要 Python 3.13 或更新的版本，默认使用 3.14。** uv 会自动处理：需要时下载 Python 3.14，并重新建立 `backend/.venv` 文件夹。可选组件原本装在这个文件夹里，所以要等你重新运行 `uv sync` 命令后才能再用。“较难识别的扫描谱”还会重新下载模型文件。你自己的文件和设置不受影响。
+   - 如果你使用 `praise.sh`，请运行 `uv sync --project backend --extra all`。如果你使用 Mac 服务，请先停止它，运行你用到的 `uv sync` 命令（只做幻灯片时运行 `uv sync --project backend`），再运行它的 `restart`。
+   - 想改用 Python 3.13，请在运行 `uv sync` 命令之前先运行 `uv python pin --project backend 3.13`。
 4. 如果你以前在 `localhost:5173` 使用，现在改用 `msp serve`，地址就是 `localhost:8000`，而浏览器按地址分别保存设置。**请在设置里重新选择模型和默认值。** 想看看旧设置，或以后继续用旧地址，请用 `uv run --project backend msp serve --port 5173` 启动。没做完的草稿只保存在当时的那个浏览器标签页里，请先做完再更新。继续使用 Mac 服务或 `praise.sh` 的话，地址不变。
 5. 如果 `backend/.env` 里有 `DATABASE_URL`，程序要能读到诗歌库才会清理旧成品。请安装“诗歌库”组件；不用诗歌库的话，请[先保存文件](#数据库)，再删掉这一行。
 6. **`backend/.env` 里没有填任何 API key 的话，可以跳过这一步**（旧示例文件里的 `your-gemini-key` 不算）。只填了 key，程序不会再因此把内容发给云端服务商：
@@ -166,7 +169,7 @@ uv run --project backend msp doctor
 - **在局域网使用：** 程序没有登录功能，所以默认只有本机能访问。要让其他设备使用，请在 `backend/.env` 里设置 `BACKEND_HOST=0.0.0.0`，并且只在你信任的网络里这样做。
 - **分开运行开发服务器（macOS 或 Linux）：** 按 [`CONTRIBUTING.md`](CONTRIBUTING.md) 准备好后，运行 `./praise.sh`。
 - **在 Mac 上作为服务运行：** 做好同样的准备后，运行 `./scripts/morning-star-service.sh install`，登录后会自动启动。这个脚本还支持 `status`、`restart`、`logs`、`stop`、`start` 和 `uninstall`。
-- **更新以前用 pip 安装的版本：** 在 `backend/` 里启用原来的环境，再运行一次 `pip install -r requirements.txt`，仍然会安装全部功能。
+- **更新以前用 pip 安装的版本：** 在 `backend/` 里启用原来的环境，再运行一次 `pip install -r requirements.txt`，仍然会安装全部功能。如果 `python --version` 显示的版本低于 3.13，请先安装 Python 3.14，并用它新建一个环境。
 
 ## 让你自己的 AI agent 来操作
 
@@ -304,7 +307,7 @@ Claude Code、Codex 等 agent 可以替你制作幻灯片，也可以按你们�
 
 | 部分 | 技术 |
 |---|---|
-| 后端 | FastAPI、Python 3.11 到 3.13、`faster-whisper`、`python-pptx`、`python-docx`、`yt-dlp` |
+| 后端 | FastAPI、Python 3.14（也支持 3.13）、`faster-whisper`、`python-pptx`、`python-docx`、`yt-dlp` |
 | 前端 | React 19、Vite、TypeScript、Tailwind CSS v4 |
 | 视频 | Remotion 4，命令行生成、浏览器播放器和 Remotion Studio 共用同一个组件 |
 | 存储 | 草稿与成品存为文件，浏览器使用 `sessionStorage` 和 `localStorage`，诗歌库可选用 PostgreSQL |
@@ -342,7 +345,7 @@ Claude Code、Codex 等 agent 可以替你制作幻灯片，也可以按你们�
 
 ## 测试范围
 
-自动检查在 Windows、macOS 和 Linux 上测试只做幻灯片的安装，全部功能只在 Linux 上一起测试。我们在 Windows 上动手做过幻灯片和一段短视频，也在 Linux 上从头安装过只做幻灯片的版本。我们也把幻灯片存进了真实的 PostgreSQL 诗歌库，并重新打开过。
+自动检查在 Windows、macOS 和 Linux 上测试只做幻灯片的安装，全部功能只在 Linux 上一起测试，分别使用 Python 3.13 和 3.14。我们在 Windows 上动手做过幻灯片和一段短视频，也在 Linux 上从头安装过只做幻灯片的版本。我们也把幻灯片存进了真实的 PostgreSQL 诗歌库，并重新打开过。
 
 还没有试过的：
 

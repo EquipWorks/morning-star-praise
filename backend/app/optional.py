@@ -9,6 +9,7 @@ so all three always agree.
 """
 from __future__ import annotations
 
+import platform
 import re
 import shutil
 import subprocess
@@ -24,7 +25,7 @@ from app.config import settings
 EXTRAS: dict[str, tuple[str, ...]] = {
     "video": ("faster_whisper",),
     "sheet": ("cv2", "numpy", "pdf2image"),
-    "sheet-omr": ("oemer", "cv2", "numpy", "pdf2image"),
+    "sheet-omr": ("oemer", "onnxruntime", "cv2", "numpy", "pdf2image"),
     "youtube": ("yt_dlp", "youtube_transcript_api", "numpy", "cv2"),
     "llm": ("openai", "anthropic", "google.genai"),
     "library": ("psycopg",),
@@ -45,7 +46,15 @@ class MissingExtraError(RuntimeError):
 
 
 def install_command(extra: str) -> str:
-    return f"uv sync --project backend --inexact --extra {extra}"
+    sync = "uv sync --project backend --inexact"
+    if (extra == "sheet-omr" and sys.platform == "darwin" and platform.machine() == "x86_64"
+            and sys.version_info >= (3, 14)):
+        # onnxruntime has no build for this combination. Another Python means a new
+        # environment, so name the parts that are there now as well.
+        keep = [e for e in EXTRAS if e != extra and is_installed(e)]
+        return "uv python pin --project backend 3.13 && " + sync + "".join(
+            f" --extra {e}" for e in [*keep, extra])
+    return f"{sync} --extra {extra}"
 
 
 def _module_available(name: str) -> bool:
