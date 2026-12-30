@@ -127,11 +127,11 @@ export interface SongFields {
 }
 
 /** The empty fields of a page that the Word draft can fill: none when the page
- *  already has the lyrics of another song. */
+ *  already has the title or lyrics of another song. */
 export function fieldsFromWordDraft(page: SongFields, draft: SongFields): Partial<SongFields> {
   const same = (name: 'title' | 'lyrics') => page[name].trim() === draft[name].trim();
   const sameSong = page.title.trim() ? same('title') : same('lyrics');
-  if (page.lyrics.trim() && !sameSong) return {};
+  if ((page.title.trim() || page.lyrics.trim()) && !sameSong) return {};
   const names = (Object.keys(page) as (keyof SongFields)[]).filter((name) => !page[name]?.trim());
   return Object.fromEntries(names.map((name) => [name, draft[name] ?? '']));
 }

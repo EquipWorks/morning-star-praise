@@ -57,6 +57,9 @@ for (const page of ['lyrics', 'worship-video'] as const) {
     assert.equal(hasUnsavedWork(page, storage), true);
     restorePageSnapshot(page, { title: 'Saved', lyrics: 'Saved words' }, storage);
     assert.equal(hasUnsavedWork(page, storage), false); // still in the library
+    storage.setItem(`${p}maxLines`, '6');
+    storage.setItem(`${p}wordDraftSignature`, '"seen"');
+    assert.equal(hasUnsavedWork(page, storage), false); // not the person's work
     storage.setItem(`${p}lyrics`, '"Saved words, corrected"');
     assert.equal(hasUnsavedWork(page, storage), true);
   });
@@ -92,4 +95,5 @@ test('a Word draft fills an empty page or its own song, never another one', () =
   for (const title of ['Amazing Grace', '']) {
     assert.deepEqual(fieldsFromWordDraft({ ...empty, title, lyrics: 'Amazing grace' }, draft), {});
   }
+  assert.deepEqual(fieldsFromWordDraft({ ...empty, title: 'Amazing Grace' }, draft), {});
 });

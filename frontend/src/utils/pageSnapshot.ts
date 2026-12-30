@@ -59,18 +59,24 @@ export function takePageSnapshot(
   return snapshot;
 }
 
+/** The filled work fields as text, '' when there are none. */
+function workOf(page: SourcePage, storage: Storage): string {
+  const snapshot = takePageSnapshot(page, storage);
+  const filled = WORK.filter((name) => {
+    const value = snapshot[name];
+    if (typeof value === 'string') return value.trim() !== '';
+    return Array.isArray(value) ? value.length > 0 : Boolean(value);
+  });
+  return filled.length ? JSON.stringify(filled.map((name) => [name, snapshot[name]])) : '';
+}
+
 /** The page holds work that opening another song would lose. A song opened from
  *  the library and not changed since is still in the library. */
 export function hasUnsavedWork(
   page: SourcePage, storage: Storage = window.sessionStorage,
 ): boolean {
-  const snapshot = takePageSnapshot(page, storage);
-  const filled = WORK.some((name) => {
-    const value = snapshot[name];
-    if (typeof value === 'string') return value.trim() !== '';
-    return Array.isArray(value) ? value.length > 0 : Boolean(value);
-  });
-  return filled && JSON.stringify(snapshot) !== storage.getItem(openedKey(page));
+  const work = workOf(page, storage);
+  return work !== '' && work !== storage.getItem(openedKey(page));
 }
 
 /** Put a saved song where the page reads it when it opens. Whatever the song
@@ -88,7 +94,7 @@ export function restorePageSnapshot(
   // Counts as seen, or the page would fill the empty fields from it.
   storage.setItem(
     `${PREFIX[page]}wordDraftSignature`, JSON.stringify(currentWordDraftSignature(storage)));
-  storage.setItem(openedKey(page), JSON.stringify(takePageSnapshot(page, storage)));
+  storage.setItem(openedKey(page), workOf(page, storage));
 }
 
 export interface SavedVideo {
