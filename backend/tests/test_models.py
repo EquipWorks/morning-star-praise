@@ -20,6 +20,7 @@ def ollama(monkeypatch):
         monkeypatch.setattr(settings, "OLLAMA_TEXT_MODEL", "")
         monkeypatch.setattr(settings, "OLLAMA_VISION_MODEL", "")
         body = json.dumps({"models": [{"name": n} for n in installed]}).encode()
+        monkeypatch.setattr(llm_service, "_installed_cache", None)
         monkeypatch.setattr(llm_service.urllib.request, "urlopen", lambda *a, **k: io.BytesIO(body))
     return setup
 
@@ -52,6 +53,16 @@ def test_uses_an_installed_model(ollama, installed, text, vision):
     assert llm_service.active_text_model("ollama") == text
     assert llm_service.active_vision_model("ollama") == vision
     assert llm_service.provider_defaults("ollama") == (text, vision)
+
+
+def test_small_model_does_not_displace_the_earlier_default(ollama):
+    ollama(32, ["qwen3.5:2b", "gemma4:e4b"])
+    assert llm_service.active_text_model("ollama") == "gemma4:e4b"
+
+
+def test_recognizes_a_model_pulled_without_a_size(ollama):
+    ollama(64, ["qwen4:latest"])
+    assert llm_service.active_vision_model("ollama") == "qwen4:latest"
 
 
 def test_never_picks_a_model_too_big_for_the_computer(ollama):

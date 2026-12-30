@@ -41,8 +41,8 @@ const PROVIDER_MODEL_SUGGESTIONS: {
     vision: ['gpt-6-luna'],
   },
   anthropic: {
-    text: ['claude-haiku-4-5-20251001', 'claude-haiku-5-5', 'claude-sonnet-5-6', 'claude-opus-5-6'],
-    vision: ['claude-sonnet-4-6', 'claude-sonnet-5-6', 'claude-opus-5-6', 'claude-haiku-5-5'],
+    text: ['claude-haiku-5-5', 'claude-sonnet-5-6', 'claude-opus-5-6'],
+    vision: ['claude-sonnet-5-6', 'claude-opus-5-6', 'claude-haiku-5-5'],
   },
   qwen: { text: ['qwen3.7-plus', 'qwen4-max'], vision: ['qwen3.7-plus'] },
   glm: { text: ['glm-4.7-flash', 'glm-4.7'], vision: ['glm-4.6v-flash'] },

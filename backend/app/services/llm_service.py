@@ -34,6 +34,7 @@ import contextvars
 import json
 import logging
 import re
+import time
 import urllib.request
 from typing import Literal
 
@@ -120,7 +121,7 @@ def active_vision_model(provider: str) -> str:
 
 DEFAULT_TEXT_MODELS = {
     "openai": "gpt-6-luna",
-    "anthropic": "claude-haiku-4-5-20251001",
+    "anthropic": "claude-haiku-5-5",
     "gemini": "gemini-3.5-flash-lite",
     "minimax": "MiniMax-M3",
     "qwen": "qwen3.7-plus",
@@ -130,7 +131,7 @@ DEFAULT_TEXT_MODELS = {
 
 DEFAULT_VISION_MODELS = {
     "openai": "gpt-6-luna",
-    "anthropic": "claude-sonnet-4-6",
+    "anthropic": "claude-sonnet-5-6",
     "gemini": "gemini-3.8-flash",
     "minimax": "MiniMax-M3",
     "qwen": "qwen3.7-plus",
@@ -171,16 +172,39 @@ _EARLIER_OLLAMA_DEFAULTS = {
 }
 
 
+# "ollama pull qwen4" without a size installs the same model under this name.
+_OLLAMA_LATEST = {"qwen4:35b-a3b": "qwen4:latest", "qwen3.5:9b": "qwen3.5:latest"}
+
+_INSTALLED_TTL_SEC = 30
+_installed_cache: tuple[float, set[str]] | None = None
+
+
 def _installed_ollama_models(timeout: float = 5) -> set[str]:
+    """Cached for a moment: reading a video asks a model about every frame."""
+    global _installed_cache
+    if _installed_cache and time.monotonic() - _installed_cache[0] < _INSTALLED_TTL_SEC:
+        return _installed_cache[1]
     base = settings.OLLAMA_BASE_URL.rstrip("/").removesuffix("/v1")
     try:
         with urllib.request.urlopen(f"{base}/api/tags", timeout=timeout) as response:
-            return {m["name"] for m in json.load(response).get("models", [])}
+            names = {m["name"] for m in json.load(response).get("models", [])}
     except (OSError, ValueError) as exc:
         raise LLMError(
             f"Ollama is not answering at {base}. Install it from https://ollama.com and "
             "start it, or choose a cloud provider on the Settings page."
         ) from exc
+    _installed_cache = (time.monotonic(), names)
+    return names
+
+
+def is_any_provider_usable() -> bool:
+    """An API key is set, or Ollama is running with at least one model."""
+    if any(_provider_api_key(p) for p in DEFAULT_TEXT_MODELS if p != "ollama"):
+        return True
+    try:
+        return bool(_installed_ollama_models(timeout=1))
+    except LLMError:
+        return False
 
 
 def _default_ollama_model(
@@ -192,9 +216,11 @@ def _default_ollama_model(
         return configured
     if installed is None:
         installed = _installed_ollama_models()
-    for name in (*fitting_ollama_models(), *_EARLIER_OLLAMA_DEFAULTS[kind]):
-        if name in installed:
-            return name
+    best, *smaller = fitting_ollama_models()
+    for name in (best, *_EARLIER_OLLAMA_DEFAULTS[kind], *smaller):
+        for tag in (name, _OLLAMA_LATEST.get(name)):
+            if tag in installed:
+                return tag
     raise LLMError(
         f"No local model is ready. Run: ollama pull {recommended_ollama_model()}  "
         "(or pick one you already have on the Settings page)"
@@ -354,6 +380,12 @@ def _anthropic_client():
     return anthropic.Anthropic(api_key=settings.ANTHROPIC_API_KEY)
 
 
+def _anthropic_reply(msg) -> str:
+    if msg.stop_reason == "refusal":
+        raise LLMError("Claude declined this request. Try another model on the Settings page.")
+    return "".join(b.text for b in msg.content if getattr(b, "type", "") == "text").strip()
+
+
 def _anthropic_text(prompt: str, model: str) -> str:
     client = _anthropic_client()
     msg = client.messages.create(
@@ -361,7 +393,7 @@ def _anthropic_text(prompt: str, model: str) -> str:
         max_tokens=16000,
         messages=[{"role": "user", "content": prompt}],
     )
-    return "".join(b.text for b in msg.content if getattr(b, "type", "") == "text").strip()
+    return _anthropic_reply(msg)
 
 
 def _anthropic_vision(
@@ -388,7 +420,7 @@ def _anthropic_vision(
             }
         ],
     )
-    return "".join(b.text for b in msg.content if getattr(b, "type", "") == "text").strip()
+    return _anthropic_reply(msg)
 
 
 # --------------------------------------------------------------------------
