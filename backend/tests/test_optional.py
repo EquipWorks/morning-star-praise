@@ -1,10 +1,11 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Leo Song
-import asyncio
 import json
 import os
 import runpy
 import shutil
+import sys
+import tomllib
 from contextlib import contextmanager
 from pathlib import Path
 from types import SimpleNamespace
@@ -16,7 +17,7 @@ from app import cli, database, main, optional
 from app.config import settings
 from app.main import app
 from app.routers import library, sheet, videos, youtube
-from app.services import library_service, llm_service, ocr_service, ppt_service, video_service
+from app.services import library_service, llm_service, ocr_service, ppt_service, sheet_music_service, video_service
 
 client = TestClient(main.app)
 
@@ -33,10 +34,17 @@ def test_slides_are_ready_without_any_extra(no_extras):
     assert optional.install_command("video") in features["video"]["to_fix"]
 
 
-def test_harder_scans_also_need_the_sheet_part(monkeypatch):
-    monkeypatch.setattr(optional, "is_installed", lambda extra: extra != "sheet")
-    features = {f["feature"]: f for f in client.get("/api/capabilities").json()["features"]}
-    assert features["sheet-omr"]["to_fix"] == [optional.install_command("sheet")]
+def test_harder_scans_install_the_sheet_part_too():
+    project = tomllib.loads(Path(optional.__file__).parents[1].joinpath("pyproject.toml").read_text(encoding="utf-8"))
+    assert "morning-star-praise[sheet]" in project["project"]["optional-dependencies"]["sheet-omr"]
+    assert set(optional.EXTRAS["sheet"]) < set(optional.EXTRAS["sheet-omr"])
+
+
+def test_score_that_cannot_be_drawn_is_cropped_instead(monkeypatch, tmp_path):
+    """homr reads the score, but CairoSVG or the Cairo library is missing."""
+    monkeypatch.setitem(sys.modules, "cairosvg", None)
+    monkeypatch.setattr(sheet_music_service, "run_homr", lambda page, work: tmp_path / "score.musicxml")
+    assert sheet_music_service.render_clean_pages([tmp_path / "page.png"], tmp_path / "work") == []
 
 
 def test_capabilities_never_include_configured_values(monkeypatch):
@@ -146,8 +154,7 @@ def test_video_background_works_without_ffmpeg(monkeypatch):
 
 def test_server_only_listens_on_this_computer_by_default(monkeypatch):
     monkeypatch.delenv("BACKEND_HOST", raising=False)
-    fresh = runpy.run_path(str(Path(optional.__file__).with_name("config.py")))
-    assert fresh["settings"].BACKEND_HOST == "127.0.0.1"
+    assert _fresh_settings().BACKEND_HOST == "127.0.0.1"
 
 
 def test_built_pages_are_served_without_exposing_other_files(tmp_path, monkeypatch):
@@ -166,19 +173,65 @@ def test_built_pages_are_served_without_exposing_other_files(tmp_path, monkeypat
     assert client.get("/assets/gone.js").status_code == 404
 
 
-@pytest.mark.parametrize("url", ["/%5C%5Cother-computer%5Cshare%5Cx", "//other-computer/share/x"])
+@pytest.mark.parametrize("url", [
+    "/%5C%5Cother-computer%5Cshare%5Cx", "//other-computer/share/x", "/%2F%2Fother-computer/share/x",
+])
 def test_page_requests_never_reach_for_another_computer(tmp_path, monkeypatch, url):
     (tmp_path / "index.html").write_text("<p>app</p>")
     monkeypatch.setattr(main, "_DIST_DIR", tmp_path.resolve())
     touched = []
-    for name in ("realpath", "stat"):
-        real = getattr(os.path if name == "realpath" else os, name)
+    for module, name in ((os.path, "realpath"), (os, "stat")):
+        real = getattr(module, name)
         monkeypatch.setattr(
-            os.path if name == "realpath" else os, name,
-            lambda p, *a, _real=real, **k: touched.append(str(p)) or _real(p, *a, **k),
-        )
-    asyncio.run(main.frontend(url.replace("%5C", "\\").removeprefix("/")))
+            module, name, lambda p, *a, _real=real, **k: touched.append(str(p)) or _real(p, *a, **k))
+    assert client.get(f"http://testserver{url}").text == "<p>app</p>"
     assert touched and not [p for p in touched if "other-computer" in p]
+
+
+def test_page_addresses_do_not_hide_the_api(tmp_path, monkeypatch):
+    (tmp_path / "index.html").write_text("<p>app</p>")
+    monkeypatch.setattr(main, "_DIST_DIR", tmp_path.resolve())
+    assert client.post("/api/unknown").status_code == 404
+    assert client.get("/api/backgrounds/").json() == client.get("/api/backgrounds").json()
+    assert client.get("/api/ppt/download/missing.pptx").json() == {"detail": "File not found"}
+
+
+def test_an_updated_page_is_used_at_once(tmp_path, monkeypatch):
+    dist = tmp_path.resolve()
+    (dist / "assets").mkdir()
+    (dist / "assets" / "old.js").write_text("old")
+    (dist / "index.html").write_text("old page")
+    monkeypatch.setattr(main, "_DIST_DIR", dist)
+    scans = []
+    real = Path.rglob
+    monkeypatch.setattr(Path, "rglob", lambda self, *a, **k: scans.append(self) or real(self, *a, **k))
+    for _ in range(3):
+        page = client.get("/slides")
+        assert (page.text, page.headers["cache-control"]) == ("old page", "no-cache")
+    assert client.get("/assets/old.js").text == "old"
+    assert scans.count(dist) == 1  # not for every request
+
+    (dist / "assets" / "old.js").unlink()
+    (dist / "assets" / "new.js").write_text("new")
+    (dist / "index.html").write_text("new page")
+    os.utime(dist / "index.html", (1, 1))
+    assert client.get("/").text == "new page"
+    assert client.get("/assets/new.js").text == "new"
+    assert client.get("/assets/old.js").status_code == 404
+
+
+def _fresh_settings():
+    return runpy.run_path(str(Path(optional.__file__).with_name("config.py")))["settings"]
+
+
+@pytest.mark.parametrize("value, text, vision", [(None, "gemini", "ollama"), ("", "", ""), ("OpenAI", "openai", "openai")])
+def test_empty_provider_switches_ai_off(monkeypatch, value, text, vision):
+    for name in ("LLM_TEXT_PROVIDER", "LLM_VISION_PROVIDER"):
+        monkeypatch.delenv(name, raising=False)
+        if value is not None:
+            monkeypatch.setenv(name, value)
+    fresh = _fresh_settings()
+    assert (fresh.LLM_TEXT_PROVIDER, fresh.LLM_VISION_PROVIDER) == (text, vision)
 
 
 @pytest.mark.parametrize("url, kwargs", [

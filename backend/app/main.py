@@ -6,12 +6,15 @@ import os
 import shutil
 import time
 from contextlib import asynccontextmanager
+from functools import lru_cache
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, Request
+from fastapi.exception_handlers import http_exception_handler
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
+from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app import optional
 from app.config import settings
@@ -238,14 +241,38 @@ _DIST_DIR = (settings.FRONTEND_DIR / "dist").resolve()
 mimetypes.add_type("text/javascript", ".js")
 
 
-@app.get("/{path:path}", include_in_schema=False)
-async def frontend(path: str):
-    # Look the request up in a listing instead of building a path from it: on
-    # Windows just resolving a path like //host/share contacts that computer.
-    files = {f.relative_to(_DIST_DIR).as_posix(): f for f in _DIST_DIR.rglob("*") if f.is_file()}
-    if path not in files and path.startswith(("api/", "static/", "assets/")):
-        raise HTTPException(status_code=404, detail="Not Found")
-    file = files.get(path) or files.get("index.html")  # client-side route such as /slides
-    if not file:
-        raise HTTPException(status_code=404, detail="The web page is not built. Run: msp serve")
-    return FileResponse(file)
+@lru_cache(maxsize=1)
+def _built_pages(dist: Path, _built_at: int) -> dict[str, Path]:
+    """The files of one build, by their address. Requests are looked up here
+    instead of building a path from them: on Windows just resolving a path like
+    //host/share contacts that computer."""
+    return {f.relative_to(dist).as_posix(): f for f in dist.rglob("*") if f.is_file()}
+
+
+def _page(path: str) -> Path | None:
+    """The file for an address; a route of the web app such as /slides is index.html."""
+    index = _DIST_DIR / "index.html"
+    try:
+        built_at = index.stat().st_mtime_ns  # written by every build
+    except OSError:
+        return None
+    file = _built_pages(_DIST_DIR, built_at).get(path)
+    return file if file and file.is_file() else index
+
+
+@app.exception_handler(StarletteHTTPException)
+async def page_or_error(request: Request, exc: StarletteHTTPException):
+    """Every address the API does not know is a page of the web app."""
+    path = request.url.path.removeprefix("/")
+    if exc.status_code != 404 or request.method not in ("GET", "HEAD") or path.startswith(("api/", "static/")):
+        return await http_exception_handler(request, exc)
+    file = _page(path)
+    if file is None:
+        return JSONResponse(
+            status_code=404, content={"detail": "The web page is not built. Run: msp serve"})
+    if file.name != "index.html":
+        return FileResponse(file)
+    if path.startswith("assets/"):  # a page from before an update asks for code that is gone
+        return await http_exception_handler(request, exc)
+    # It names the files of its build, so a remembered copy breaks after an update.
+    return FileResponse(file, headers={"Cache-Control": "no-cache"})
