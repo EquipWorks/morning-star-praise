@@ -1,0 +1,70 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    name: Backend (${{ matrix.install }}, ${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # What most people install, on the systems they use.
+          - { os: ubuntu-latest, install: slides only, extras: "" }
+          - { os: windows-latest, install: slides only, extras: "" }
+          - { os: macos-latest, install: slides only, extras: "" }
+          - { os: ubuntu-latest, install: everything, extras: "--extra all" }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - run: uv sync --locked ${{ matrix.extras }}
+      # The "network" test reads live YouTube captions and depends on YouTube.
+      - run: uv run --no-sync pytest -q -m "not network"
+
+  web:
+    name: Frontend and Remotion
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            frontend/package-lock.json
+            remotion/package-lock.json
+      - run: npm ci
+        working-directory: frontend
+      # As "msp serve" does it for people who do not make videos.
+      - name: Build the pages without the video renderer
+        run: npm run bundle
+        working-directory: frontend
+      - run: npm ci
+        working-directory: remotion
+      - run: npm run lint
+        working-directory: remotion
+      - run: npm run lint
+        working-directory: frontend
+      - run: npm run build
+        working-directory: frontend
