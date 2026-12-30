@@ -301,6 +301,7 @@ export default function SlidesPage() {
             }
           : undefined,
         { titleEn, collectionZh, collectionEn },
+        'lyrics',
       );
       setPreview(result.slides_preview);
       setFilename(result.filename);
@@ -343,6 +344,7 @@ export default function SlidesPage() {
             }
           : undefined,
         { titleEn, collectionZh, collectionEn },
+        'lyrics',
       );
       setPreview(result.slides_preview);
       setFilename(result.filename);

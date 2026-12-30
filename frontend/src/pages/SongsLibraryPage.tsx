@@ -5,6 +5,7 @@ import { useNavigate } from 'react-router-dom';
 import { useUILanguage, UI_TEXT } from '../hooks/useLanguage';
 import { usePersistedState } from '../hooks/usePersistedState';
 import { RESUME_KEY_PREFIX } from '../hooks/useResumeSnapshot';
+import { restorePageSnapshot } from '../utils/pageSnapshot';
 import {
   deleteLibraryItem,
   getLibraryItem,
@@ -68,6 +69,11 @@ export default function SongsLibraryPage() {
       analysisExists = detail.analysis_exists;
     } catch {
       /* fall back to cached snapshot on DB blip */
+    }
+    if (item.source_page !== 'worship-video') {
+      restorePageSnapshot(item.source_page, snapshot);
+      navigate(PAGE_ROUTE[item.source_page]);
+      return;
     }
     const payload = {
       snapshot,

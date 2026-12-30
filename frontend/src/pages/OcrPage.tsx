@@ -366,6 +366,8 @@ export default function OcrPage() {
               cropNames: sheetCrops.map((c) => c.filename),
             }
           : undefined,
+        undefined,
+        'ocr',
       );
       setPreview(result.slides_preview);
       setFilename(result.filename);

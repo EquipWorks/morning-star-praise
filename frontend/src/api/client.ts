@@ -3,6 +3,7 @@
 import axios from 'axios';
 import type { BackgroundInfo, LyricsParseResponse, PPTGenerateResponse, SlideData } from '../types';
 import { currentLLMSettings, resolveLLMHeaders } from '../hooks/useLLMSettings';
+import { takePageSnapshot, type PptSourcePage } from '../utils/pageSnapshot';
 
 const api = axios.create({
   baseURL: '/api',
@@ -185,8 +186,12 @@ export async function generatePPT(
   paddingStyle: 'dark' | 'light' = 'dark',
   sheet?: { sessionId: string; cropNames: string[] },
   titleMetadata?: TitleMetadata,
+  /** The page asking, so the Songs Library can keep the result and reopen it. */
+  sourcePage?: PptSourcePage,
 ): Promise<PPTGenerateResponse> {
   const { data } = await api.post<PPTGenerateResponse>('/ppt/generate', {
+    source_page: sourcePage,
+    input_snapshot: sourcePage && takePageSnapshot(sourcePage),
     title,
     title_en: titleMetadata?.titleEn,
     collection_zh: titleMetadata?.collectionZh,
