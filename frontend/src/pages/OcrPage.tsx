@@ -92,6 +92,7 @@ export default function OcrPage() {
   // OCR, analyze fires once we know the final chunk count.
   const [sheetSession, setSheetSession] = usePersistedState<string | null>('ocr.sheetSession', null);
   const [sheetCrops, setSheetCrops] = usePersistedState<SheetCrop[]>('ocr.sheetCrops', []);
+  const [systemCount, setSystemCount] = usePersistedState('ocr.systemCount', 0);
   const [sheetAnalyzing, setSheetAnalyzing] = useState(false);
   const [sheetMode, setSheetMode] = usePersistedState<SheetMode>('ocr.sheetMode', 'rebuild');
 
@@ -99,7 +100,9 @@ export default function OcrPage() {
   // text is the single line that verse sings under that system. When a verse
   // has fewer lines than there are systems (LLM miscounted), we pad with
   // blanks so the verse still consumes systemCount slides — that way verse N+1
-  // still starts on system 0 and the sheet cycling stays aligned.
+  // still starts on system 0 and the sheet cycling stays aligned. When it has
+  // more (two languages that were not paired), neighbours share a slide, so no
+  // line is lost.
   function expandVersesBySystem(
     verses: StructuredVerse[],
     systemCount: number,
@@ -108,9 +111,12 @@ export default function OcrPage() {
     if (!verses.length || systemCount <= 0) return [fallbackText];
     const out: string[] = [];
     for (const v of verses) {
-      const padded = v.lines.slice(0, systemCount);
-      while (padded.length < systemCount) padded.push('');
-      for (const line of padded) out.push(line);
+      const n = Math.max(v.lines.length, systemCount);
+      for (let i = 0; i < systemCount; i++) {
+        const start = Math.ceil((i * n) / systemCount);
+        const end = Math.ceil(((i + 1) * n) / systemCount);
+        out.push(v.lines.slice(start, end).join('\n'));
+      }
     }
     return out;
   }
@@ -231,8 +237,9 @@ export default function OcrPage() {
       setLanguage(data.language as typeof language);
       setPages(data.pages);
 
-      const verses = data.structured?.verses ?? null;
-      setStructuredVerses(verses);
+      const allVerses = data.structured?.verses ?? null;
+      setStructuredVerses(allVerses);
+      const verses = allVerses && filterVerses(allVerses, langFilter);
 
       // Sheet upload & analyze — start now so OMR runs in parallel with parse.
       let sheetSystemCount = 0;
@@ -250,12 +257,13 @@ export default function OcrPage() {
           setSheetAnalyzing(false);
         }
       }
+      setSystemCount(sheetSystemCount);
 
       // Chunking strategy:
       //   A) verses + sheet ⇒ verse × system expansion (each "line" = one slide)
       //   B) verses only     ⇒ each line is one slide, no parseLyrics chunking
       //   C) neither         ⇒ fall back to parseLyrics text chunking
-      if (verses && sheetSystemCount > 0) {
+      if (verses && verses.length > 0 && sheetSystemCount > 0) {
         const expanded = expandVersesBySystem(verses, sheetSystemCount, filtered);
         setSlides(expanded.map((text) => ({ text })));
         if (sheetUploadResult?.session_id) {
@@ -265,9 +273,11 @@ export default function OcrPage() {
         const flat = verses.flatMap((v) => v.lines.map((ln) => ({ text: ln } as SlideData)));
         setSlides(flat);
       } else {
-        const parsed = await parseLyrics(filtered, data.language, maxLines, 0, maxWidth);
+        const parsed = filtered.trim()
+          ? await parseLyrics(filtered, data.language, maxLines, 0, maxWidth)
+          : { slides: [] };
         setSlides(parsed.slides);
-        if (sheetUploadResult?.session_id) {
+        if (parsed.slides.length > 0 && sheetUploadResult?.session_id) {
           void runSheetAnalyze(sheetUploadResult.session_id, parsed.slides.length);
         }
       }
@@ -306,10 +316,7 @@ export default function OcrPage() {
     if (structuredVerses && sheetSession) {
       const verses = filterVerses(structuredVerses, next);
       if (verses.length > 0) {
-        const systemCount = sheetCrops.length > 0
-          ? Math.max(1, Math.round(sheetCrops.length / (structuredVerses.length || 1)))
-          : 1;
-        const expanded = expandVersesBySystem(verses, systemCount, filtered);
+        const expanded = expandVersesBySystem(verses, systemCount || 1, filtered);
         setSlides(expanded.map((text) => ({ text })));
         void runSheetAnalyze(sheetSession, expanded.length, sheetMode);
         return;

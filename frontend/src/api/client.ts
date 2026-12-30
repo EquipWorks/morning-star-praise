@@ -191,7 +191,10 @@ export async function generatePPT(
 ): Promise<PPTGenerateResponse> {
   const { data } = await api.post<PPTGenerateResponse>('/ppt/generate', {
     source_page: sourcePage,
-    input_snapshot: sourcePage && takePageSnapshot(sourcePage),
+    // "Regenerate" makes new slides and sends them before the page has stored them.
+    input_snapshot: sourcePage === 'lyrics'
+      ? { ...takePageSnapshot(sourcePage), slides }
+      : sourcePage && takePageSnapshot(sourcePage),
     title,
     title_en: titleMetadata?.titleEn,
     collection_zh: titleMetadata?.collectionZh,

@@ -238,9 +238,10 @@ export default function WorshipVideoPage() {
     if (s.selectedBgIds != null) setSelectedBgIds(s.selectedBgIds);
     if (s.lyricsSource != null) setLyricsSource(s.lyricsSource);
     if (s.youtubeUrl != null) setYoutubeUrl(s.youtubeUrl);
-    if (s.extractedBgs != null) setExtractedBgs(s.extractedBgs);
-    if (s.sheetSession != null) setSheetSession(s.sheetSession);
-    if (s.sheetCrops != null) setSheetCrops(s.sheetCrops);
+    // Older entries have none of these; the pictures here belong to another song.
+    setExtractedBgs(s.extractedBgs ?? []);
+    setSheetSession(s.sheetSession ?? null);
+    setSheetCrops(s.sheetCrops ?? []);
     if (s.usePptBackgrounds != null) setUsePptBackgrounds(s.usePptBackgrounds);
     if (s.karaokeMode != null) setKaraokeMode(s.karaokeMode);
     if (s.backgroundMotion != null) setBackgroundMotion(s.backgroundMotion);
