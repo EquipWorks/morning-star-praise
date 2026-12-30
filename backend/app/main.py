@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Leo Song
 import logging
+import mimetypes
 import os
 import shutil
 import time
@@ -225,15 +226,18 @@ async def get_usage(session_id: str):
 # ``msp serve`` builds the pages once and serves them from here, so using the
 # app takes one process. In development Vite serves them instead.
 _DIST_DIR = (settings.FRONTEND_DIR / "dist").resolve()
+# Some Windows programs register .js as plain text, which browsers refuse to run.
+mimetypes.add_type("text/javascript", ".js")
 
 
 @app.get("/{path:path}", include_in_schema=False)
 async def frontend(path: str):
-    if path.startswith(("api/", "static/")):
+    # Look the request up in a listing instead of building a path from it: on
+    # Windows just resolving a path like //host/share contacts that computer.
+    files = {f.relative_to(_DIST_DIR).as_posix(): f for f in _DIST_DIR.rglob("*") if f.is_file()}
+    if path not in files and path.startswith(("api/", "static/", "assets/")):
         raise HTTPException(status_code=404, detail="Not Found")
-    file = (_DIST_DIR / path).resolve()
-    if not (file.is_relative_to(_DIST_DIR) and file.is_file()):
-        file = _DIST_DIR / "index.html"  # client-side route such as /slides
-    if not file.is_file():
+    file = files.get(path) or files.get("index.html")  # client-side route such as /slides
+    if not file:
         raise HTTPException(status_code=404, detail="The web page is not built. Run: msp serve")
     return FileResponse(file)

@@ -1,5 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Leo Song
+import asyncio
+import os
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -69,3 +72,21 @@ def test_built_pages_are_served_without_exposing_other_files(tmp_path, monkeypat
     assert client.get("/api/nope").status_code == 404
     assert "sk-secret" not in client.get("/%2e%2e/.env").text
     assert "sk-secret" not in client.get("/..%5c.env").text
+    assert client.get("/%00").status_code == 200
+    # A page left open during an update must not get HTML where it expects code.
+    assert client.get("/assets/gone.js").status_code == 404
+
+
+@pytest.mark.parametrize("url", ["/%5C%5Cother-computer%5Cshare%5Cx", "//other-computer/share/x"])
+def test_page_requests_never_reach_for_another_computer(tmp_path, monkeypatch, url):
+    (tmp_path / "index.html").write_text("<p>app</p>")
+    monkeypatch.setattr(main, "_DIST_DIR", tmp_path.resolve())
+    touched = []
+    for name in ("realpath", "stat"):
+        real = getattr(os.path if name == "realpath" else os, name)
+        monkeypatch.setattr(
+            os.path if name == "realpath" else os, name,
+            lambda p, *a, _real=real, **k: touched.append(str(p)) or _real(p, *a, **k),
+        )
+    asyncio.run(main.frontend(url.replace("%5C", "\\").removeprefix("/")))
+    assert touched and not [p for p in touched if "other-computer" in p]
