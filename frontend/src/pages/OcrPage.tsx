@@ -316,7 +316,11 @@ export default function OcrPage() {
     if (structuredVerses && sheetSession) {
       const verses = filterVerses(structuredVerses, next);
       if (verses.length > 0) {
-        const expanded = expandVersesBySystem(verses, systemCount || 1, filtered);
+        // A draft from an earlier version has crops but no count.
+        const systems = systemCount || Math.round(sheetCrops.length / structuredVerses.length);
+        const expanded = systems > 0
+          ? expandVersesBySystem(verses, systems, filtered)
+          : verses.flatMap((v) => v.lines);
         setSlides(expanded.map((text) => ({ text })));
         void runSheetAnalyze(sheetSession, expanded.length, sheetMode);
         return;

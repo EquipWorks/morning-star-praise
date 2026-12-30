@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Leo Song
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
 const DB_NAME = 'morning-star-drafts';
 const STORE_NAME = 'files';
@@ -53,12 +53,14 @@ export function usePersistedFile(
 ): [File | null, (file: File | null) => void, boolean] {
   const [file, setFileState] = useState<File | null>(null);
   const [loaded, setLoaded] = useState(false);
+  // A file set or cleared while the stored one is still loading wins.
+  const changed = useRef(false);
 
   useEffect(() => {
     let cancelled = false;
     readFile(key)
       .then((stored) => {
-        if (!cancelled) setFileState(stored);
+        if (!cancelled && !changed.current) setFileState(stored);
       })
       .catch(() => {})
       .finally(() => {
@@ -70,6 +72,7 @@ export function usePersistedFile(
   }, [key]);
 
   const setFile = useCallback((next: File | null) => {
+    changed.current = true;
     setFileState(next);
     void writeFile(key, next).catch(() => {});
   }, [key]);

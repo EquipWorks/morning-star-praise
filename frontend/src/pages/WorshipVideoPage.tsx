@@ -240,6 +240,7 @@ export default function WorshipVideoPage() {
     if (s.youtubeUrl != null) setYoutubeUrl(s.youtubeUrl);
     // Older entries have none of these; the pictures here belong to another song.
     setExtractedBgs(s.extractedBgs ?? []);
+    setSheetFile(null);
     setSheetSession(s.sheetSession ?? null);
     setSheetCrops(s.sheetCrops ?? []);
     if (s.usePptBackgrounds != null) setUsePptBackgrounds(s.usePptBackgrounds);
