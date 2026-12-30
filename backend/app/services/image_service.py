@@ -2,13 +2,11 @@
 # Copyright (C) 2026 Leo Song
 """Image processing utilities for background scaling."""
 
-import base64
 import io
 import logging
 
 from PIL import Image, ImageFilter
 
-from app.config import settings
 from app.services import llm_service
 
 logger = logging.getLogger(__name__)
@@ -55,59 +53,20 @@ def scale_to_16_9_gemini(img: Image.Image) -> Image.Image:
     if _is_16_9(img):
         return img.resize((TARGET_W, TARGET_H), Image.LANCZOS)
 
-    if not llm_service.may_edit_images_with_gemini():
-        return _smart_fill_to_16_9(img)
-
+    buf = io.BytesIO()
+    img.convert("RGB").save(buf, format="JPEG", quality=90)
     try:
-        from google import genai
-        from google.genai import types
-
-        client = genai.Client(api_key=settings.GOOGLE_API_KEY)
-
-        # Convert image to bytes
-        buf = io.BytesIO()
-        img.convert("RGB").save(buf, format="JPEG", quality=90)
-        img_bytes = buf.getvalue()
-
-        response = client.models.generate_content(
-            model="gemini-3.1-flash-lite-image",
-            contents=[
-                {
-                    "role": "user",
-                    "parts": [
-                        {
-                            "inline_data": {
-                                "mime_type": "image/jpeg",
-                                "data": base64.b64encode(img_bytes).decode(),
-                            }
-                        },
-                        {
-                            "text": (
-                                "Extend this image to a 16:9 aspect ratio (1920x1080). "
-                                "Seamlessly extend the edges to fill the new space, "
-                                "maintaining the same style, colors, and mood. "
-                                "This will be used as a worship presentation background. "
-                                "Output the extended image."
-                            ),
-                        },
-                    ],
-                }
-            ],
-            config=types.GenerateContentConfig(
-                response_modalities=["image", "text"],
-            ),
+        extended = llm_service.edit_image_with_gemini(
+            buf.getvalue(),
+            "Extend this image to a 16:9 aspect ratio (1920x1080). "
+            "Seamlessly extend the edges to fill the new space, "
+            "maintaining the same style, colors, and mood. "
+            "This will be used as a worship presentation background. "
+            "Output the extended image.",
         )
-
-        # Extract generated image from response
-        for part in response.candidates[0].content.parts:
-            if hasattr(part, "inline_data") and part.inline_data:
-                img_data = base64.b64decode(part.inline_data.data)
-                result = Image.open(io.BytesIO(img_data)).convert("RGB")
-                return result.resize((TARGET_W, TARGET_H), Image.LANCZOS)
-
-        logger.warning("Gemini returned no image, using smart-fill fallback")
-        return _smart_fill_to_16_9(img)
-
+        if extended:
+            result = Image.open(io.BytesIO(extended)).convert("RGB")
+            return result.resize((TARGET_W, TARGET_H), Image.LANCZOS)
     except Exception as e:
-        logger.warning(f"Gemini image scaling failed, using smart-fill: {e}")
-        return _smart_fill_to_16_9(img)
+        logger.warning("Gemini image scaling failed, using smart-fill: %s", e)
+    return _smart_fill_to_16_9(img)

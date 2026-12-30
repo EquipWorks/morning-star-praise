@@ -401,47 +401,24 @@ def _inpaint_text_local(image_path: Path, output_path: Path) -> bool:
 
 def _inpaint_text_gemini(image_path: Path, output_path: Path, session_id: str = "") -> bool:
     """Remove text from image using Gemini (API cost), if chosen for images."""
+    import io
+
+    from PIL import Image
+
+    from app.services import llm_service
+
     try:
-        import base64
-        import io
-        from app.config import settings
-        from app.services import llm_service
-        if not llm_service.may_edit_images_with_gemini():
-            return False
-
-        from google import genai
-        from google.genai import types
-        from PIL import Image
-
-        client = genai.Client(api_key=settings.GOOGLE_API_KEY)
-        b64 = base64.b64encode(image_path.read_bytes()).decode()
-
-        response = client.models.generate_content(
-            model="gemini-3.1-flash-lite-image",
-            contents=[{
-                "role": "user",
-                "parts": [
-                    {"inline_data": {"mime_type": "image/jpeg", "data": b64}},
-                    {"text": "Remove all text/lyrics from this worship video background image. Keep only the background. Output the cleaned image."},
-                ],
-            }],
-            config=types.GenerateContentConfig(response_modalities=["image", "text"]),
+        cleaned = llm_service.edit_image_with_gemini(
+            image_path.read_bytes(),
+            "Remove all text/lyrics from this worship video background image. "
+            "Keep only the background. Output the cleaned image.",
+            session_id=session_id, action="inpaint_gemini",
         )
-
-        if session_id:
-            from app.services.usage_tracker import track_call
-            track_call(session_id, "inpaint_gemini", response)
-
-        for part in response.candidates[0].content.parts:
-            if hasattr(part, "inline_data") and part.inline_data:
-                img_data = base64.b64decode(part.inline_data.data)
-                img = Image.open(io.BytesIO(img_data)).convert("RGB")
-                img.save(str(output_path), "JPEG", quality=85)
-                return True
-
+        if cleaned:
+            Image.open(io.BytesIO(cleaned)).convert("RGB").save(str(output_path), "JPEG", quality=85)
+            return True
     except Exception as e:
         logger.debug(f"Gemini inpainting failed: {e}")
-
     return False
 
 

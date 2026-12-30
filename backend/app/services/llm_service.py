@@ -145,6 +145,8 @@ DEFAULT_VISION_MODELS = {
     "ollama": settings.OLLAMA_VISION_MODEL or recommended_ollama_model(),
 }
 
+GEMINI_IMAGE_EDIT_MODEL = "gemini-3.1-flash-lite-image"
+
 _OPENAI_COMPAT_BASE_URLS = {
     "openai": "https://api.openai.com/v1",
     "minimax": "https://api.minimax.chat/v1",
@@ -377,6 +379,36 @@ def _gemini_vision(
         from app.services.usage_tracker import track_call
         track_call(session_id, action, response)
     return response.text.strip()
+
+
+def edit_image_with_gemini(
+    image_bytes: bytes, prompt: str, *, session_id: str = "", action: str = "image_edit",
+) -> bytes | None:
+    """A changed copy of a JPEG, or None if Gemini is not chosen for images or
+    sends no picture back. The only place that asks a provider for a picture."""
+    if not may_edit_images_with_gemini():
+        return None
+    client = _gemini_client()
+    from google.genai import types
+
+    response = client.models.generate_content(
+        model=GEMINI_IMAGE_EDIT_MODEL,
+        contents=[{
+            "role": "user",
+            "parts": [
+                {"inline_data": {"mime_type": "image/jpeg", "data": base64.b64encode(image_bytes).decode()}},
+                {"text": prompt},
+            ],
+        }],
+        config=types.GenerateContentConfig(response_modalities=["image", "text"]),
+    )
+    if session_id:
+        from app.services.usage_tracker import track_call
+        track_call(session_id, action, response)
+    for part in response.candidates[0].content.parts:
+        if part.inline_data:
+            return part.inline_data.data  # the library has already decoded it
+    return None
 
 
 # --------------------------------------------------------------------------

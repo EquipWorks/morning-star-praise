@@ -169,12 +169,17 @@ def test_cost_uses_the_price_of_the_model_that_answered():
 
 @pytest.fixture
 def gemini_calls(monkeypatch):
-    """A Gemini key is set; count the requests that would leave this computer."""
+    """A Gemini key is set; record the requests that would leave this computer.
+    It answers with a red picture, as bytes like the real library."""
     calls = []
+    red = io.BytesIO()
+    Image.new("RGB", (160, 90), "red").save(red, "JPEG")
+    parts = [SimpleNamespace(inline_data=None),
+             SimpleNamespace(inline_data=SimpleNamespace(data=red.getvalue()))]
 
     def generate_content(**kwargs):
         calls.append(kwargs)
-        raise RuntimeError("no network in tests")
+        return SimpleNamespace(candidates=[SimpleNamespace(content=SimpleNamespace(parts=parts))])
 
     genai = ModuleType("google.genai")
     genai.Client = lambda **_: SimpleNamespace(
@@ -185,7 +190,13 @@ def gemini_calls(monkeypatch):
     monkeypatch.setitem(sys.modules, "google", google)
     monkeypatch.setitem(sys.modules, "google.genai", genai)
     monkeypatch.setattr(settings, "GOOGLE_API_KEY", "test-key")
+    monkeypatch.setattr(llm_service, "require", lambda extra: None)
     return calls
+
+
+def _is_red(image: Image.Image) -> bool:
+    red, green, blue = image.convert("RGB").getpixel((image.width // 2, image.height // 2))
+    return red > 200 and green < 60 and blue < 60
 
 
 @pytest.mark.parametrize("env", ["gemini", "openai", "anthropic"])
@@ -244,6 +255,7 @@ def test_background_goes_to_gemini_only_when_chosen(
     assert response.status_code == 200
     with Image.open(next(tmp_path.glob("*.jpg"))) as saved:
         assert saved.size == (1920, 1080)  # filled here when Gemini is not used
+        assert _is_red(saved) == bool(sent)
     assert len(gemini_calls) == sent
 
 
@@ -254,5 +266,10 @@ def test_video_frame_goes_to_gemini_only_when_chosen(
     monkeypatch.setattr(settings, "LLM_VISION_PROVIDER", provider)
     frame = tmp_path / "frame.jpg"
     Image.new("RGB", (16, 9)).save(frame)
-    assert not youtube_service._inpaint_text_gemini(frame, tmp_path / "clean.jpg")
+    clean = tmp_path / "clean.jpg"
+    assert youtube_service._inpaint_text_gemini(frame, clean) == bool(sent)
     assert len(gemini_calls) == sent
+    assert clean.exists() == bool(sent)
+    if sent:
+        with Image.open(clean) as saved:
+            assert _is_red(saved)
