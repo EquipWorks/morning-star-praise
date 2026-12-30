@@ -34,11 +34,11 @@
 
 | 工作流 | 做什么 |
 |---|---|
-| Word 歌词 | 按固定规则导入双语 `.docx`，显示把握程度和已归类的原文比例；没有归类的文字必须由人处理，并可导出整理好的 `_v2.docx`。 |
+| Word 歌词 | 按固定规则导入双语 `.docx`，显示识别的把握程度和已归类的原文比例；没有归类的文字必须由人处理，并可导出整理好的 `_v2.docx`。 |
 | 幻灯片 | 生成可编辑的 16:9 PowerPoint，歌名信息单独存放，支持双语歌词、页码、可重复使用的背景和乐谱图片。 |
-| 乐谱 | 重新绘制干净的乐谱、截取原图，或让视觉模型找出乐谱区域。 |
+| 乐谱 | 从原图截取乐谱，或让视觉模型找出乐谱区域。也可以重新绘制干净的乐谱，但需要安装步骤之外的[额外工具](#幻灯片与乐谱)。 |
 | 敬拜视频 | 分析录音，找出实际演唱的顺序，逐页调整时间和背景，再生成 1080p MP4 与 SRT。 |
-| 本地草稿 | 切换页面时保留表单、文件、分析、时间和成品，直到你点击清除。 |
+| 本地草稿 | 切换页面时保留表单、文件、分析和时间，直到你点击清除。成品做好后请马上下载，[旧文件会被删除](#版权与隐私)。 |
 | 诗歌库 | 有 PostgreSQL 时，保存完成的幻灯片和视频，以及可以继续编辑的快照。 |
 
 歌词也可以直接粘贴，或从 YouTube、PowerPoint、图片和 PDF 中提取。
@@ -57,12 +57,12 @@
 
 ## 快速开始
 
-支持 Windows、macOS 和 Linux。先安装两样东西：
+支持 Windows、macOS 和 Linux（[测试范围](#测试范围)）。先安装两样东西：
 
 - [uv](https://docs.astral.sh/uv/getting-started/installation/)，它会自动准备合适的 Python
-- [Node.js](https://nodejs.org) 22 或更新版本
+- [Node.js](https://nodejs.org) 22.12 或更新版本
 
-然后下载代码（[ZIP](https://github.com/EquipWorks/morning-star-praise/archive/refs/heads/main.zip) 或 `git clone`），在它的文件夹里打开终端，运行：
+然后[下载 ZIP](https://github.com/EquipWorks/morning-star-praise/archive/refs/heads/main.zip) 并解压，或运行 `git clone https://github.com/EquipWorks/morning-star-praise.git`。在新文件夹里打开终端，运行：
 
 ```bash
 uv run --project backend msp serve
@@ -70,57 +70,118 @@ uv run --project backend msp serve
 
 如果 Windows 阻止 `msp.exe` 运行，请改用 `uv run --project backend python -m app.cli serve`。
 
-浏览器会打开 [localhost:8000](http://localhost:8000)。第一次启动会安装所需组件并生成网页，以后几秒就能启动。按 `Ctrl+C` 停止。处理歌词、Word 文件和 PowerPoint 幻灯片，到这里就够了，不需要账号、API key 或数据库。
+浏览器会打开 [localhost:8000](http://localhost:8000)。界面默认是中文，页面底部可以切换语言。第一次启动需要联网，会安装所需组件并生成网页，以后几秒就能启动。按 `Ctrl+C` 停止。处理歌词、Word 文件和 PowerPoint 幻灯片，到这里就够了，不需要账号、API key 或数据库。
 
 ### 按需添加功能
 
 每一项都是可选的。先停止程序，在同一个文件夹里运行命令，再重新启动。
 
-| 想使用 | 运行 | 另外安装 |
+| 想使用 | 运行 | 还需要 |
 |---|---|---|
 | 歌词视频 | `uv sync --project backend --inexact --extra video`<br>`npm ci --prefix remotion` | |
-| 乐谱截图 | `uv sync --project backend --inexact --extra sheet` | `poppler`，用于 PDF 乐谱 |
-| 较难识别的扫描谱 | `uv sync --project backend --inexact --extra sheet-omr` | |
-| YouTube 歌词 | `uv sync --project backend --inexact --extra youtube` | `ffmpeg` |
-| 翻译和识别图片 | `uv sync --project backend --inexact --extra llm` | [Ollama](https://ollama.com)，或 API key |
-| 诗歌库 | `uv sync --project backend --inexact --extra library` | PostgreSQL 14 或更新版本 |
+| 乐谱截图 | `uv sync --project backend --inexact --extra sheet` | [poppler](#ffmpeg-和-poppler)，用于 PDF 乐谱 |
+| 较难识别的扫描谱 | `uv sync --project backend --inexact --extra sheet-omr` | 先装上面的“乐谱截图” |
+| YouTube 歌词 | `uv sync --project backend --inexact --extra youtube` | [ffmpeg](#ffmpeg-和-poppler)。从视频画面读歌词，还需要下面的 AI 一项 |
+| 翻译和识别图片 | `uv sync --project backend --inexact --extra llm` | [Ollama 或 API key](#设置-ai-模型)。识别 PDF 还需要“乐谱截图”和 poppler |
+| 诗歌库 | `uv sync --project backend --inexact --extra library` | [PostgreSQL 数据库](#数据库) |
 
-`--extra all` 会一次装好所有 Python 组件。想知道这台电脑上哪些部分已经就绪、其他部分还缺什么，运行：
+如果 PowerShell 提示禁止运行脚本，请把 `npm` 换成 `npm.cmd`。`--extra all` 会一次装好所有 Python 组件。想知道这台电脑上哪些部分已经就绪、其他部分还缺什么，运行：
 
 ```bash
 uv run --project backend msp doctor
 ```
 
-### 内存较小的电脑
+**请提前试做一次。** 第一次启动、第一次分析录音和第一次生成视频，都会再下载一些内容，请在网络好的时候先各做一次。
 
-基础安装约 60 MB，全部安装约 940 MB（都不含内置背景）。语音和 AI 模型会按你的内存选择：
+#### ffmpeg 和 poppler
 
-| 内存 | 本地 AI 模型（Ollama） | 下载大小 | 制作视频的语音模型 |
+| 系统 | 命令 |
+|---|---|
+| Windows | `winget install Gyan.FFmpeg`<br>`winget install oschwartz10612.Poppler` |
+| macOS，需要 [Homebrew](https://brew.sh) | `brew install ffmpeg poppler` |
+| Ubuntu 或 Debian | `sudo apt install ffmpeg poppler-utils` |
+
+装完后请重新打开终端。使用动态背景的幻灯片也会用到 ffmpeg：没有它，背景开始播放之前，PowerPoint 只显示一张深色图片。
+
+#### 设置 AI 模型
+
+先安装上表中的“翻译和识别图片”一项，再选择一种方式：
+
+- **在自己的电脑上：** 安装并启动 [Ollama](https://ollama.com)。运行上面的 `msp doctor`，再运行它给出的 `ollama pull` 命令。程序默认使用这种方式。
+- **使用云端：** 把 `backend/.env.example` 复制为 `backend/.env`，填入 API key，然后重启程序。在**设置**里选择 API 模式，分别选好文本和视觉的服务商，再保存。只填 key 是不够的。服务商可能会收费。
+
+在网页里，设置中的选择优先于 `backend/.env` 里的服务商。
+
+#### 数据库
+
+只有诗歌库需要数据库。
+
+1. 安装并启动 [PostgreSQL](https://www.postgresql.org/download/) 14 或更新版本。
+2. 新建一个名为 `ppt_maker` 的空数据库，可以用 pgAdmin，也可以运行 `createdb -U postgres ppt_maker`。
+3. 如果还没有 `backend/.env`，先从 `backend/.env.example` 复制一份，再加上这一行，换成你自己的用户名和密码：
+
+   ```text
+   DATABASE_URL=postgresql://postgres:你的密码@127.0.0.1:5432/ppt_maker
+   ```
+
+4. 重启程序，它会自动建好数据表。
+
+### 内存与下载大小
+
+只做幻灯片时，Python 组件约占 60 MB 磁盘空间；全部安装约 940 MB。这不包括以下内容（大小在 Windows 上测得）：
+
+- 内置背景，以及网页所需的组件（约 230 MB）
+- 制作视频时：生成视频的组件（约 680 MB）、Remotion 在第一次生成视频时下载的浏览器（约 300 MB；Mac 上如果装有 Chrome 就直接使用）和语音模型
+- 识别较难的扫描谱时：第一次使用会下载约 220 MB 的模型文件
+- AI 模型。
+
+语音和 AI 模型会按你的内存选择：
+
+| 内存 | 本地 AI 模型（Ollama） | 下载大小 | 制作视频的语音模型 | 下载大小 |
+|---|---|---|---|---|
+| 不到 12 GB | `qwen3.5:2b` | 2.7 GB | Whisper `small` | 0.5 GB |
+| 12 GB 及以上 | `qwen3.5:4b` | 3.3 GB | Whisper `medium` | 1.5 GB |
+| 20 GB 及以上 | `qwen3.5:9b` | 6.6 GB | Whisper `medium` | 1.5 GB |
+| 28 GB 及以上 | `qwen3.8:27b` | 18 GB | Whisper `medium` | 1.5 GB |
+| 56 GB 及以上 | `qwen4:35b-a3b` | 37 GB | Whisper `medium` | 1.5 GB |
+
+也就是说，标称 24 GB 的电脑使用 9B，标称 32 GB 的使用 Qwen3.8。电脑报告的内存常比标称的少一些，所以界限定得略低。
+
+**为什么不是都用最新的模型？** 到 2026 年 12 月，Ollama 上的 Qwen4 和 Qwen3.8 各只有一种大小，分别是 37 GB 和 18 GB。只有 Qwen3.5 提供又小又能看图的模型。`msp doctor` 和设置页会显示适合你的 `ollama pull` 命令。在设置或 `backend/.env` 里选定的模型始终优先。如果你下载了其他模型，请到设置里选择。
+
+以下是在一台台式机上的实测：先只用 4 个处理器线程、不用显卡，再使用 RTX 5090 显卡。较旧的笔记本会更慢：
+
+| 模型 | 翻译两节较短的歌词 | 识别一页双语测试谱 | 内存峰值 |
 |---|---|---|---|
-| 不到 12 GB | `qwen3.5:2b` | 2.7 GB | Whisper `small` |
-| 12 GB 以上 | `qwen3.5:4b` | 3.3 GB | Whisper `medium` |
-| 24 GB 以上 | `qwen3.5:9b` | 6.6 GB | Whisper `medium` |
-| 56 GB 以上 | `qwen4:35b-a3b` | 37 GB | Whisper `medium` |
+| **只用处理器** | | | |
+| Qwen3.5 2B | 9 秒，漏掉一节 | 46 秒 | 3.1 GB |
+| Qwen3.5 4B | 15 秒 | 66 秒 | 4.2 GB |
+| Qwen3.5 9B | 26 秒 | 82 秒 | 7.2 GB |
+| Qwen3.8 27B | 82 秒 | 207 秒 | 19.1 GB |
+| **使用显卡** | | | |
+| Qwen3.5 9B | 0.5 秒 | 1.2 秒 | 显存 6.9 GB |
+| Qwen3.8 27B | 1.0 秒 | 1.6 秒 | 显存 17.8 GB |
 
-**为什么不是都用 Qwen4？** 到 2026 年 12 月，Ollama 上的 Qwen4 只有 37 GB 这一种大小。较小的电脑改用 Qwen3.5，它是同时提供小模型、又能看图的最新一代。`msp doctor` 和设置页会显示适合你的 `ollama pull` 命令。如果你已经在用别的模型，它会继续工作；你自己指定的模型始终优先。
+| 为 2 分半钟的诗歌找出时间，只用处理器 | 用时 | 内存峰值 |
+|---|---|---|
+| Whisper `small` | 19 秒 | 0.7 GB |
+| Whisper `medium` | 74 秒 | 2.5 GB |
 
-以下是在一台台式机上的实测，只用 4 个处理器线程，不用显卡。较旧的笔记本会更慢：
-
-| 任务 | 模型 | 用时 | 内存峰值 |
-|---|---|---|---|
-| 识别一页简单的双语测试谱 | Qwen3.5 2B / 4B | 46 秒 / 66 秒 | 3.1 GB / 4.2 GB |
-| 翻译两小节歌词 | Qwen3.5 2B / 4B | 9 秒 / 15 秒 | 3.1 GB / 4.2 GB |
-| 为 2 分半钟的诗歌找出时间 | Whisper `small` / `medium` | 19 秒 / 74 秒 | 0.7 GB / 2.5 GB |
-
-两种大小的 Qwen 都正确识别了测试页。测试页是我们自己画的，真实的扫描谱会更难。2B 的翻译较差，漏掉了一节。内存是 8 GB 时，可以关掉其他程序后试用 4B（在设置里选择），或人工翻译、使用云端模型，并且一定要核对结果。测试 4B 时用的是 Hugging Face 上同样大小的版本。9B 和 Qwen4 的内存要求是按下载大小估计的，没有实测。
+- 用时不含载入模型的时间，第一次载入需要几秒到半分钟。
+- 四个模型都正确识别了测试页。测试页是我们自己画的，真实的扫描谱会更难。翻译结果一定要核对。
+- **32 GB 的电脑如果没有较强的显卡，Qwen3.8 准确但很慢：** 翻译两节要一分多钟，识别一页要三到四分钟。请先关闭其他大型程序。如果觉得太慢，可以下载 `qwen3.5:9b`，并在设置里选择它。
+- 内存是 8 GB 时，2B 的翻译较差。可以关掉其他程序后试用 4B（在设置里选择），或人工翻译、使用云端模型。
+- 9B 和 27B 只用处理器的用时，是在电脑同时忙于其他工作时测的，可能偏高。测试 4B 时用的是 Hugging Face 上同样大小的版本。Qwen4 在这台电脑上试用过，但没有测量内存；它的界限按下载大小估计。
 
 ### 更新
 
-下载新代码后，把上表里你用到的 `uv sync` 命令再运行一次。如果你制作视频，也再运行一次 `npm ci --prefix remotion`。其余部分由 `msp serve` 自动更新。
+1. 取得新代码：运行 `git pull`，或下载新的 ZIP 并解压。
+2. 新的 ZIP 会得到一个新文件夹。请从旧文件夹复制这些内容（如果有）：`backend/.env`、`backend/output`、`backend/agent_output`、`backend/uploads`，以及你自己上传的背景，也就是 `backend/data/backgrounds/defaults` 里以 `custom_` 开头的文件。背景可以照常使用，但你取的名称和标签不会一起复制。
+3. 把上表里你用到的 `uv sync` 命令再运行一次。如果你制作视频，也再运行一次 `npm ci --prefix remotion`。其余部分由 `msp serve` 自动更新。
 
 ### 其他运行方式
 
-- **命令行：** 不需要网页和 Node.js，运行 `uv run --project backend msp slides song.txt -o song.pptx`。加 `--help` 查看全部选项。
+- **命令行：** 不需要网页和 Node.js，运行 `uv run --project backend msp slides song.txt -o song.pptx`。`song.txt` 是 UTF-8 文本，各节之间空一行。加 `--help` 查看全部选项。
 - **在局域网使用：** 程序没有登录功能，所以默认只有本机能访问。要让其他设备使用，请在 `backend/.env` 里设置 `BACKEND_HOST=0.0.0.0`，并且只在你信任的网络里这样做。
 - **分开运行开发服务器（macOS 或 Linux）：** 按 [`CONTRIBUTING.md`](CONTRIBUTING.md) 准备好后，运行 `./praise.sh`。
 - **在 Mac 上作为服务运行：** 做好同样的准备后，运行 `./scripts/morning-star-service.sh install`，登录后会自动启动。这个脚本还支持 `status`、`restart`、`logs`、`stop`、`start` 和 `uninstall`。
@@ -130,7 +191,7 @@ uv run --project backend msp doctor
 
 Claude Code、Codex 等 agent 可以替你制作幻灯片，也可以按你们教会的需要修改这个项目。用 agent 打开这个文件夹，直接说，例如：“用 song.docx 做一份浅色底的幻灯片。”[`AGENTS.md`](AGENTS.md) 会告诉它有哪些命令、要守哪些规则、该改哪里。
 
-不能使用终端的 agent，可以用可选的 MCP 服务，它只提供制作幻灯片的工具。它不打开网络端口，不读取文件，也看不到你的 API key。设置方法见 [`AGENTS.md`](AGENTS.md#as-an-mcp-server)。
+不能使用终端的 agent，可以用可选的 MCP 服务，它只提供制作幻灯片的工具。它不打开网络端口，不接受文件路径，也不会把你的 API key 交给 agent。设置方法见 [`AGENTS.md`](AGENTS.md#as-an-mcp-server)。
 
 ## 详细说明
 
@@ -147,15 +208,15 @@ Claude Code、Codex 等 agent 可以替你制作幻灯片，也可以按你们�
 
 ### 幻灯片与乐谱
 
-演示文稿采用 16:9 比例和可编辑的文本框。中英文歌名、诗集名称和作者分开存放，方便在 PowerPoint 里移动。两种语言可以分别设置字号和行距。
+演示文稿采用 16:9 比例和可编辑的文本框。中英文歌名、诗集名称和作者分开存放，方便在 PowerPoint 里移动。两种语言可以分别设置字号。
 
 | 乐谱模式 | 做法 | 适合 |
 |---|---|---|
-| 扒谱 | `homr` 识谱，再经 MusicXML 和 Verovio 重新绘制 | 希望得到干净乐谱的印刷谱 |
+| 扒谱 | `homr` 识谱，再由 Verovio 重新绘制。**安装步骤不包含它** | 希望得到干净乐谱的印刷谱 |
 | 截图 | 在本机找出五线谱，直接截取原图 | 需要保留原稿和印在上面的歌词 |
 | 截图（AI） | 由视觉模型找出乐谱区域 | 本机截图不够准确的复杂版面 |
 
-没有 `homr` 或 Verovio 时，扒谱会自动改用截图。可选的 `homr` 需要 Python 3.11。`oemer` 属于可选的 `sheet-omr` 组件，是本机查找五线谱的备用方法。
+页面一开始选中的是扒谱，但它需要 `homr`、Verovio 和 CairoSVG，上面的命令都不会安装它们。没有它们时，程序会自动改为截取原图，不影响使用。`oemer` 属于可选的 `sheet-omr` 组件，用来帮助找出“截图”漏掉的五线谱。
 
 ### 视频时间
 
@@ -163,20 +224,20 @@ Claude Code、Codex 等 agent 可以替你制作幻灯片，也可以按你们�
 2. **调整。** 预览视频，修改每一页的开始时间，用当前播放位置设定时间点，或更换标题页和任意歌词页的背景。
 3. **生成。** 按保存的计划生成 MP4 和 SRT。重新生成时不会再次转写音频。
 
-歌词页会在开唱前 0.5 秒完整出现。间奏超过 8 秒时，下一页提前 5 秒出现。字幕和卡拉 OK 高亮按实际演唱时间。你调整的时间会限制在音频长度内，并保持先后顺序。
+每一页歌词默认在开唱前 0.5 秒完整出现，可以在视频页调整，范围是 0 到 30 秒。字幕和卡拉 OK 高亮按实际演唱时间显示。你调整的时间会限制在音频长度内，并保持先后顺序。
 
-此外还可以搜索和筛选图片与视频背景，让每组主歌和副歌使用同一背景，显示页码或乐谱，为静态背景加上动态效果，以及加入 3 秒的结束页。
+此外还可以搜索和筛选图片与视频背景，让每组主歌和副歌使用同一背景，显示页码或乐谱，分别设置两种语言的字号和行距，为静态背景加上动态效果，以及加入 3 秒的结束页。
 
 ### 本地或云端模型
 
-制作幻灯片，以及用已有歌词制作视频，都不需要 API key。从图片识别歌词、翻译和部分图片分析，使用你选择的模型：
+制作幻灯片，以及用已有歌词制作视频，都不需要 API key。YouTube 功能会连接 YouTube，制作视频时会从 Google Fonts 载入一种字体。从图片识别歌词、翻译和部分图片分析，使用你选择的模型：
 
 | 模式 | 模型 | 数据去向 |
 |---|---|---|
-| 本地 | 在设置中选择的 Ollama 模型 | 留在你的电脑上 |
-| API | OpenAI、Anthropic、Gemini、MiniMax、通义千问或 GLM | 该次请求的文字或图片会发给你选择的服务商 |
+| 本地 | 在设置中选择的 Ollama 模型 | 只发给你的 Ollama，通常就在这台电脑上 |
+| API | OpenAI、Anthropic、Gemini、MiniMax、通义千问或 GLM | 该次请求的文字或图片会发给你选择的服务商，对方可能收费 |
 
-浏览器只发送服务商和模型的名称。API key 始终留在后端，设置页只显示已配置 key 的服务商。
+视觉服务商选择 Gemini 时，上传的背景如果不是 16:9，也会由 Gemini 扩展画面；其他情况下都在你的电脑上处理。选择模型时，浏览器只发送服务商和模型的名称，不发送 key。API key 始终留在后端，设置页只显示已配置 key 的服务商。
 
 ### 配置
 
@@ -184,10 +245,10 @@ Claude Code、Codex 等 agent 可以替你制作幻灯片，也可以按你们�
 
 | 变量 | 用途 |
 |---|---|
-| `DATABASE_URL` | 诗歌库使用的 PostgreSQL 连接 |
+| `DATABASE_URL` | 诗歌库使用的 PostgreSQL 连接，见[数据库](#数据库) |
 | `BACKEND_HOST` / `BACKEND_PORT` | 程序监听的地址和端口，默认 `127.0.0.1` 和 `8000` |
 | `FRONTEND_URL` | 允许访问的前端地址，默认为 `http://localhost:5173` |
-| `LLM_TEXT_PROVIDER` | `openai`、`anthropic`、`gemini`、`minimax`、`qwen`、`glm`、`ollama`，或留空 |
+| `LLM_TEXT_PROVIDER` | `openai`、`anthropic`、`gemini`、`minimax`、`qwen`、`glm`、`ollama`，或留空。网页设置优先 |
 | `LLM_VISION_PROVIDER` | 用于 OCR 和图片分析的服务商 |
 | `LLM_TEXT_MODEL` / `LLM_VISION_MODEL` | 可选，指定该服务商的模型 |
 | `OPENAI_API_KEY` | OpenAI API key |
@@ -197,7 +258,7 @@ Claude Code、Codex 等 agent 可以替你制作幻灯片，也可以按你们�
 | `DASHSCOPE_API_KEY` | 通义千问（阿里云 DashScope）API key |
 | `ZHIPU_API_KEY` | 智谱 GLM API key |
 | `OLLAMA_BASE_URL` | Ollama 的 OpenAI 兼容地址，一般是 `http://127.0.0.1:11434/v1` |
-| `OLLAMA_TEXT_MODEL` / `OLLAMA_VISION_MODEL` | 本地文字与视觉模型；留空则自动选择适合这台电脑的 |
+| `OLLAMA_TEXT_MODEL` / `OLLAMA_VISION_MODEL` | 本地文字与视觉模型；留空则自动选择适合这台电脑的模型 |
 | `OLLAMA_REASONING_EFFORT` | 本地模型回答前思考多少，默认 `none`，速度更快 |
 | `WHISPER_MODEL` | 本地语音模型；`auto` 按内存选择 `small` 或 `medium` |
 | `WHISPER_COMPUTE_TYPE` | Whisper 计算类型，默认 `int8` |
@@ -210,7 +271,7 @@ Claude Code、Codex 等 agent 可以替你制作幻灯片，也可以按你们�
 
 | 部分 | 技术 |
 |---|---|
-| 后端 | FastAPI、Python 3.11、`faster-whisper`、`python-pptx`、`python-docx`、`yt-dlp` |
+| 后端 | FastAPI、Python 3.11 到 3.13、`faster-whisper`、`python-pptx`、`python-docx`、`yt-dlp` |
 | 前端 | React 19、Vite、TypeScript、Tailwind CSS v4 |
 | 视频 | Remotion 4，命令行生成、浏览器播放器和 Remotion Studio 共用同一个组件 |
 | 存储 | 草稿与成品存为文件，浏览器使用 `sessionStorage` 和 `localStorage`，诗歌库可选用 PostgreSQL |
@@ -221,6 +282,7 @@ Claude Code、Codex 等 agent 可以替你制作幻灯片，也可以按你们�
 │   ├── app/routers/       HTTP 接口
 │   ├── app/services/      DOCX、OCR、PPT、对齐、视频和诗歌库
 │   ├── data/              内置背景素材
+│   ├── scripts/           背景维护脚本
 │   └── tests/             后端与解析测试
 ├── frontend/
 │   └── src/
@@ -229,8 +291,8 @@ Claude Code、Codex 等 agent 可以替你制作幻灯片，也可以按你们�
 │       ├── hooks/         语言、草稿、文件、设置和恢复状态
 │       └── utils/         页面之间传递内容
 ├── remotion/              共用的敬拜视频组件
-├── scripts/               本机服务与背景维护脚本
-├── praise.sh              一键启动
+├── scripts/               Mac 服务脚本
+├── praise.sh              开发用启动脚本
 ├── AGENTS.md              给 AI agent 的说明
 ├── CONTRIBUTING.md        贡献流程与规范
 ├── REVIEW.md              审查与实际试用规则
@@ -240,9 +302,16 @@ Claude Code、Codex 等 agent 可以替你制作幻灯片，也可以按你们�
 ## 版权与隐私
 
 - 投影或分享受版权保护的歌词、乐谱、录音，以及由它们制作的成品，须由你自行取得许可。
-- 上传的文件、成品和草稿都留在你的电脑上，除非你为某次请求选择了云端模型。
+- 上传的文件、成品和草稿都留在你的电脑上。只有你选择的云端模型处理文字或图片时，这些内容才会发出去。
+- **成品做好后请马上下载。** 程序每次启动时，会删除一小时以前的成品和上传文件，只保留诗歌库和视频草稿用到的。用 `msp slides` 或由 agent 制作的文件不会被删除。
 - 切换页面后草稿仍会保留。点击“清除当前内容”会删除草稿，以及没有其他地方使用的分析文件。
 - 大型语音、识谱和视觉模型可能超出小型电脑的内存，请按需要选择较小的模型。
+
+- 生成视频用的 [Remotion](https://www.remotion.dev/docs/license) 有自己的许可证。个人、非营利机构和不超过三人的公司可以免费使用，更大的公司需要付费。
+
+## 测试范围
+
+自动检查在 Windows、macOS 和 Linux 上测试只做幻灯片的安装，全部功能只在 Linux 上一起测试。我们在 Windows 上动手做过幻灯片和一段短视频，也在 Linux 上从头安装过只做幻灯片的版本。云端模型、连接真实数据库的诗歌库、Mac 服务脚本，以及在 macOS 和 Linux 上制作视频，都还没有试过。在 Linux 上，视频里的中文可能需要先安装中文字体，例如 Noto Sans CJK。
 
 ## 参与贡献
 

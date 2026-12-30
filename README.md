@@ -36,9 +36,9 @@ Worship teams and church media volunteers who regularly prepare multilingual lyr
 |---|---|
 | Word Lyrics | Imports bilingual `.docx` files by fixed rules, shows how sure it is and how much of the source it placed, asks a person to review anything unresolved, and exports a tidy `_v2.docx`. |
 | Slides | Creates editable 16:9 PowerPoint files with separate title details, bilingual lyrics, page numbers, reusable backgrounds, and optional score images. |
-| Sheet Music | Redraws clean notation, crops the original scan, or lets a vision model find the score. |
+| Sheet Music | Crops the score from the original scan, or lets a vision model find it. Can redraw clean notation with [extra tools](#slides-and-sheet-music) that are not part of the install. |
 | Worship Video | Analyzes a recording, works out the order actually sung, lets you adjust the timing and background of each slide, then renders a 1080p MP4 and an SRT. |
-| Local Drafts | Keeps forms, files, analysis, timing, and results while you move between pages, until you choose Clear. |
+| Local Drafts | Keeps forms, files, analysis, and timing while you move between pages, until you choose Clear. Download finished files right away; [old ones are deleted](#copyright-and-privacy). |
 | Songs Library | Stores finished slides and videos, with snapshots you can resume, when PostgreSQL is available. |
 
 You can also paste lyrics, or extract them from YouTube, PowerPoint, images, and PDFs.
@@ -57,12 +57,12 @@ You can also paste lyrics, or extract them from YouTube, PowerPoint, images, and
 
 ## Quick start
 
-Works on Windows, macOS, and Linux. Install two things first:
+Works on Windows, macOS, and Linux ([what we tested](#what-we-tested)). Install two things first:
 
 - [uv](https://docs.astral.sh/uv/getting-started/installation/), which brings the right Python with it
-- [Node.js](https://nodejs.org) 22 or newer
+- [Node.js](https://nodejs.org) 22.12 or newer
 
-Then download the code ([ZIP](https://github.com/EquipWorks/morning-star-praise/archive/refs/heads/main.zip) or `git clone`), open a terminal in its folder, and run:
+Then [download the ZIP](https://github.com/EquipWorks/morning-star-praise/archive/refs/heads/main.zip) and unzip it, or run `git clone https://github.com/EquipWorks/morning-star-praise.git`. Open a terminal in the new folder and run:
 
 ```bash
 uv run --project backend msp serve
@@ -70,57 +70,118 @@ uv run --project backend msp serve
 
 If Windows blocks `msp.exe`, use `uv run --project backend python -m app.cli serve` instead.
 
-Your browser opens [localhost:8000](http://localhost:8000). The first start installs what it needs and builds the pages; later starts take a few seconds. Press `Ctrl+C` to stop. This is enough for lyrics, Word files, and PowerPoint slides. It needs no account, API key, or database.
+Your browser opens [localhost:8000](http://localhost:8000). The app opens in Chinese: choose **EN** at the bottom of the page. The first start needs the internet to install what it needs and build the pages; later starts take a few seconds. Press `Ctrl+C` to stop. This is enough for lyrics, Word files, and PowerPoint slides. It needs no account, API key, or database.
 
 ### Add what you need
 
 Each part is optional. Stop the app, run the command in the same folder, and start it again.
 
-| To use | Run | Also install |
+| To use | Run | Also needed |
 |---|---|---|
 | Lyric videos | `uv sync --project backend --inexact --extra video`<br>`npm ci --prefix remotion` | |
-| Sheet music cropping | `uv sync --project backend --inexact --extra sheet` | `poppler`, for PDF scores |
-| Harder scans | `uv sync --project backend --inexact --extra sheet-omr` | |
-| YouTube lyrics | `uv sync --project backend --inexact --extra youtube` | `ffmpeg` |
-| Translation and reading images | `uv sync --project backend --inexact --extra llm` | [Ollama](https://ollama.com), or an API key |
-| Songs Library | `uv sync --project backend --inexact --extra library` | PostgreSQL 14 or newer |
+| Sheet music cropping | `uv sync --project backend --inexact --extra sheet` | [poppler](#ffmpeg-and-poppler), for PDF scores |
+| Harder scans | `uv sync --project backend --inexact --extra sheet-omr` | The sheet music part above |
+| YouTube lyrics | `uv sync --project backend --inexact --extra youtube` | [ffmpeg](#ffmpeg-and-poppler). To read lyrics from video frames, also the AI part below |
+| Translation and reading images | `uv sync --project backend --inexact --extra llm` | [Ollama or an API key](#set-up-an-ai-model). To read PDFs, also the sheet music part and poppler |
+| Songs Library | `uv sync --project backend --inexact --extra library` | [A PostgreSQL database](#database) |
 
-`--extra all` installs every Python part at once. To see which parts are ready on your computer and what the others still need, run:
+If PowerShell says that running scripts is disabled, use `npm.cmd` in place of `npm`. `--extra all` installs every Python part at once. To see which parts are ready on your computer and what the others still need, run:
 
 ```bash
 uv run --project backend msp doctor
 ```
 
-### On a computer with little memory
+**Try it before you need it.** The first start, the first analysis, and the first video each download more, so do them once ahead of time with a good connection.
 
-The base install takes about 60 MB instead of about 940 MB for everything, not counting the bundled backgrounds. Speech and AI models are chosen to fit your memory:
+#### ffmpeg and poppler
 
-| Memory | Local AI model (Ollama) | Download | Speech model for videos |
+| System | Command |
+|---|---|
+| Windows | `winget install Gyan.FFmpeg`<br>`winget install oschwartz10612.Poppler` |
+| macOS, with [Homebrew](https://brew.sh) | `brew install ffmpeg poppler` |
+| Ubuntu or Debian | `sudo apt install ffmpeg poppler-utils` |
+
+Open a new terminal afterwards. Slides with a moving background also use ffmpeg: without it, PowerPoint shows a plain dark picture until the background plays.
+
+#### Set up an AI model
+
+Install the AI part from the table first. Then choose one:
+
+- **On your own computer:** install [Ollama](https://ollama.com) and start it. Run `msp doctor` as shown above, then the `ollama pull` command it gives you. The app uses this mode unless you change it.
+- **In the cloud:** copy `backend/.env.example` to `backend/.env`, add your API key, and restart the app. In **Settings**, choose API mode, pick a provider for text and one for vision, and save. Adding a key alone is not enough. The provider may charge you.
+
+In the web pages, your choice in Settings comes before the providers in `backend/.env`.
+
+#### Database
+
+Only the Songs Library needs one.
+
+1. Install [PostgreSQL](https://www.postgresql.org/download/) 14 or newer and start it.
+2. Create an empty database called `ppt_maker`, in pgAdmin or with `createdb -U postgres ppt_maker`.
+3. Copy `backend/.env.example` to `backend/.env` if you have not yet, and add this line with your own user name and password:
+
+   ```text
+   DATABASE_URL=postgresql://postgres:your-password@127.0.0.1:5432/ppt_maker
+   ```
+
+4. Restart the app. It creates the tables itself.
+
+### Memory and download size
+
+On disk, the Python packages take about 60 MB for slides only and about 940 MB for everything. Not included in that (sizes measured on Windows):
+
+- the bundled backgrounds and the packages for the web pages (about 230 MB)
+- for videos: the renderer's packages (about 680 MB), a browser that Remotion downloads for the first video (about 300 MB; on a Mac the app uses Chrome if you have it), and the speech model
+- for harder scans: about 220 MB of model files on first use
+- AI models.
+
+Speech and AI models are chosen to fit your memory:
+
+| Memory | Local AI model (Ollama) | Download | Speech model for videos | Download |
+|---|---|---|---|---|
+| Less than 12 GB | `qwen3.5:2b` | 2.7 GB | Whisper `small` | 0.5 GB |
+| 12 GB or more | `qwen3.5:4b` | 3.3 GB | Whisper `medium` | 1.5 GB |
+| 20 GB or more | `qwen3.5:9b` | 6.6 GB | Whisper `medium` | 1.5 GB |
+| 28 GB or more | `qwen3.8:27b` | 18 GB | Whisper `medium` | 1.5 GB |
+| 56 GB or more | `qwen4:35b-a3b` | 37 GB | Whisper `medium` | 1.5 GB |
+
+So a computer sold with 24 GB gets the 9B model, and one with 32 GB gets Qwen3.8. The limits are a little lower because computers often report less memory than they were sold with.
+
+**Why not the newest model for everyone?** In December 2026 Ollama offers Qwen4 and Qwen3.8 in one size each, 37 GB and 18 GB. Only Qwen3.5 has small models that also read images. `msp doctor` and Settings show the right `ollama pull` command. A model you choose in Settings or `backend/.env` always wins. If you have downloaded another model, choose it in Settings.
+
+What we measured on one desktop computer, first with only 4 processor threads and no graphics card, then with an RTX 5090. An older laptop will be slower:
+
+| Model | Translate two short verses | Read a two-language test page | Peak memory |
 |---|---|---|---|
-| Less than 12 GB | `qwen3.5:2b` | 2.7 GB | Whisper `small` |
-| 12 GB or more | `qwen3.5:4b` | 3.3 GB | Whisper `medium` |
-| 24 GB or more | `qwen3.5:9b` | 6.6 GB | Whisper `medium` |
-| 56 GB or more | `qwen4:35b-a3b` | 37 GB | Whisper `medium` |
+| **Processor only** | | | |
+| Qwen3.5 2B | 9 s, left out a verse | 46 s | 3.1 GB |
+| Qwen3.5 4B | 15 s | 66 s | 4.2 GB |
+| Qwen3.5 9B | 26 s | 82 s | 7.2 GB |
+| Qwen3.8 27B | 82 s | 207 s | 19.1 GB |
+| **Graphics card** | | | |
+| Qwen3.5 9B | 0.5 s | 1.2 s | 6.9 GB on the card |
+| Qwen3.8 27B | 1.0 s | 1.6 s | 17.8 GB on the card |
 
-**Why not Qwen4 for everyone?** In December 2026 Ollama offers Qwen4 in one size only, 37 GB. Smaller computers get Qwen3.5, the newest generation with small models that also read images. `msp doctor` and Settings show the right `ollama pull` command. If you already use another model, it keeps working, and a model you choose yourself always wins.
+| Find the timing of a 2.5-minute hymn, processor only | Time | Peak memory |
+|---|---|---|
+| Whisper `small` | 19 s | 0.7 GB |
+| Whisper `medium` | 74 s | 2.5 GB |
 
-What we measured on one desktop computer, using only 4 processor threads and no graphics card. An older laptop will be slower:
-
-| Task | Model | Time | Peak memory |
-|---|---|---|---|
-| Read the lyrics from a simple two-language test page | Qwen3.5 2B / 4B | 46 s / 66 s | 3.1 GB / 4.2 GB |
-| Translate two short verses | Qwen3.5 2B / 4B | 9 s / 15 s | 3.1 GB / 4.2 GB |
-| Find the timing of a 2.5-minute hymn | Whisper `small` / `medium` | 19 s / 74 s | 0.7 GB / 2.5 GB |
-
-Both Qwen sizes read the test page, which we drew ourselves, correctly. Real scans are harder. The 2B model translates poorly: it left out a verse. With 8 GB, try the 4B model with other programs closed (choose it in Settings), translate by hand, or use a cloud model, and always check the result. For the 4B model we used a build of the same size from Hugging Face. The memory limits for the 9B and Qwen4 models come from their download size, not from a measurement.
+- Times leave out loading the model, which takes seconds to half a minute the first time.
+- All four models read the test page correctly. We drew it ourselves; real scans are harder. Always check translations.
+- **On a 32 GB computer without a strong graphics card, Qwen3.8 is accurate but slow:** more than a minute for two verses and three to four minutes for a page. Close other large programs first. If that is too slow, download `qwen3.5:9b` and choose it in Settings.
+- With 8 GB, the 2B model translates poorly. Try the 4B model with other programs closed (choose it in Settings), translate by hand, or use a cloud model.
+- The 9B and 27B processor times were taken while the computer was busy with other work, so they may be somewhat high. For the 4B model we used a build of the same size from Hugging Face. Qwen4 was tried on this computer, but its memory use was not measured; its limit comes from the download size.
 
 ### Updating
 
-Get the new code, then run your `uv sync` commands from the table again. If you make videos, also run `npm ci --prefix remotion` again. `msp serve` updates everything else itself.
+1. Get the new code: run `git pull`, or download and unzip the new ZIP.
+2. A new ZIP gives you a new folder. Copy these from the old one if they exist: `backend/.env`, `backend/output`, `backend/agent_output`, `backend/uploads`, and your own backgrounds, the files starting with `custom_` in `backend/data/backgrounds/defaults`. They keep working, but the names and tags you gave them are not copied.
+3. Run your `uv sync` commands from the table again. If you make videos, also run `npm ci --prefix remotion` again. `msp serve` updates everything else itself.
 
 ### Other ways to run it
 
-- **From the command line,** without the web pages or Node.js: `uv run --project backend msp slides song.txt -o song.pptx`. Add `--help` for all options.
+- **From the command line,** without the web pages or Node.js: `uv run --project backend msp slides song.txt -o song.pptx`. `song.txt` is UTF-8 text with a blank line between verses. Add `--help` for all options.
 - **On your network:** the app has no login, so it listens only on your own computer. To let other devices use it, set `BACKEND_HOST=0.0.0.0` in `backend/.env`, and do this only on a network you trust.
 - **With separate development servers** on macOS or Linux: see [`CONTRIBUTING.md`](CONTRIBUTING.md), then run `./praise.sh`.
 - **As a service on a Mac:** `./scripts/morning-star-service.sh install`, after the same setup. It starts again after login. The script also takes `status`, `restart`, `logs`, `stop`, `start`, and `uninstall`.
@@ -130,7 +191,7 @@ Get the new code, then run your `uv sync` commands from the table again. If you 
 
 Claude Code, Codex, and other agents can make slides for you or adapt the project to your church. Open this folder in your agent and ask, for example: "Make slides from song.docx with a light panel." [`AGENTS.md`](AGENTS.md) gives it the commands, the rules, and the places to change.
 
-Agents without a terminal can use the optional MCP server, which offers the slide tools only. It opens no network port, does not read files, and never sees your API keys. Setup is in [`AGENTS.md`](AGENTS.md#as-an-mcp-server).
+Agents without a terminal can use the optional MCP server, which offers the slide tools only. It opens no network port, accepts no file paths, and never gives your API keys to the agent. Setup is in [`AGENTS.md`](AGENTS.md#as-an-mcp-server).
 
 ## In detail
 
@@ -147,15 +208,15 @@ Each import shows the chosen layout, the alternatives, a confidence level, how m
 
 ### Slides and sheet music
 
-Presentations are 16:9 with editable text boxes. Chinese and English titles, collection names, and composers stay separate, so you can move them in PowerPoint. The two languages can have their own font size and line spacing.
+Presentations are 16:9 with editable text boxes. Chinese and English titles, collection names, and composers stay separate, so you can move them in PowerPoint. The two languages can have their own font size.
 
 | Sheet mode | How it works | Best for |
 |---|---|---|
-| Rebuild | `homr` reads the score, then MusicXML and Verovio draw it again | Printed music that would look better as clean notation |
-| Crop | Finds the staff lines on your computer and cuts out the original pixels | Keeping the exact scan, with its printed lyrics |
-| AI Crop | A vision model finds the score regions | Complex pages where Crop is not enough |
+| Rebuild (扒谱) | `homr` reads the score, then Verovio draws it again. **Not part of the install** | Printed music that would look better as clean notation |
+| Crop (截图) | Finds the staff lines on your computer and cuts out the original pixels | Keeping the exact scan, with its printed lyrics |
+| AI Crop (截图 (AI)) | A vision model finds the score regions | Complex pages where Crop is not enough |
 
-Rebuild falls back to Crop when `homr` or Verovio is unavailable. The optional `homr` needs Python 3.11. `oemer`, in the optional `sheet-omr` part, is the local fallback for finding staff lines.
+The buttons for these modes are in Chinese only. Rebuild is chosen at first, but it needs `homr`, Verovio, and CairoSVG, which no command above installs. Without them it crops the original scan instead, so nothing breaks. `oemer`, in the optional `sheet-omr` part, helps to find staff lines that Crop misses.
 
 ### Video timing
 
@@ -163,20 +224,20 @@ Rebuild falls back to Crop when `homr` or Verovio is unavailable. The optional `
 2. **Adjust.** Preview the video, change when each slide starts, set a cue from the playhead, or choose another background for the title or any lyric slide.
 3. **Render.** Create the MP4 and SRT from the saved plan. Rendering again does not transcribe the audio again.
 
-A lyric slide is fully visible half a second before the singing starts. After a gap of more than eight seconds, the next slide appears five seconds early. Subtitles and karaoke highlighting follow the actual singing. Your changes stay within the length of the audio and in order.
+Each lyric slide is fully visible half a second before it is sung. You can change this on the Video page, from 0 to 30 seconds. Subtitles and karaoke highlighting follow the actual singing. Your changes stay within the length of the audio and in order.
 
-You can also search and filter image and video backgrounds, keep one background for each verse and chorus group, show page numbers or the score, add motion to still backgrounds, and add a three-second end slide.
+You can also search and filter image and video backgrounds, keep one background for each verse and chorus group, show page numbers or the score, give each language its own font size and line spacing, add motion to still backgrounds, and add a three-second end slide.
 
 ### Local or cloud models
 
-Slides, and videos from supplied lyrics, need no API key. Reading lyrics from images, translation, and some image analysis use a model you choose:
+Slides, and videos from supplied lyrics, need no API key. YouTube features connect to YouTube, and making a video loads a font from Google Fonts. Reading lyrics from images, translation, and some image analysis use a model you choose:
 
 | Mode | Models | Where the data goes |
 |---|---|---|
-| Local | Ollama models chosen in Settings | It stays on your computer |
-| API | OpenAI, Anthropic, Gemini, MiniMax, Qwen, or GLM | The text or image for that request goes to the provider you chose |
+| Local | Ollama models chosen in Settings | It goes only to your Ollama, normally on this computer |
+| API | OpenAI, Anthropic, Gemini, MiniMax, Qwen, or GLM | The text or image for that request goes to the provider you chose, which may charge for it |
 
-The browser sends only the names of the provider and model. API keys stay on the server, and Settings offers only providers that have a key.
+When Gemini is your vision provider, it also widens uploaded backgrounds that are not 16:9. Otherwise this happens on your computer. To choose a model, the browser sends only the names of the provider and model, never a key. API keys stay on the server, and Settings offers only providers that have a key.
 
 ### Configuration
 
@@ -184,10 +245,10 @@ The app runs without any configuration. To change something, copy `backend/.env.
 
 | Variable | Purpose |
 |---|---|
-| `DATABASE_URL` | PostgreSQL connection for Songs Library records |
+| `DATABASE_URL` | PostgreSQL connection for the Songs Library; see [Database](#database) |
 | `BACKEND_HOST` / `BACKEND_PORT` | Where the app listens; defaults to `127.0.0.1` and `8000` |
 | `FRONTEND_URL` | Allowed frontend origin; defaults to `http://localhost:5173` |
-| `LLM_TEXT_PROVIDER` | `openai`, `anthropic`, `gemini`, `minimax`, `qwen`, `glm`, `ollama`, or empty |
+| `LLM_TEXT_PROVIDER` | `openai`, `anthropic`, `gemini`, `minimax`, `qwen`, `glm`, `ollama`, or empty. Settings in the web pages come first |
 | `LLM_VISION_PROVIDER` | Provider used for OCR and image analysis |
 | `LLM_TEXT_MODEL` / `LLM_VISION_MODEL` | Optional provider-specific model overrides |
 | `OPENAI_API_KEY` | OpenAI API key |
@@ -210,7 +271,7 @@ Keep `.env` out of version control. API keys never belong in commits, browser st
 
 | Layer | Technology |
 |---|---|
-| Backend | FastAPI, Python 3.11, `faster-whisper`, `python-pptx`, `python-docx`, `yt-dlp` |
+| Backend | FastAPI, Python 3.11 to 3.13, `faster-whisper`, `python-pptx`, `python-docx`, `yt-dlp` |
 | Frontend | React 19, Vite, TypeScript, Tailwind CSS v4 |
 | Video | Remotion 4. One composition serves command-line rendering, the browser player, and Remotion Studio |
 | Storage | Files for drafts and results, `sessionStorage` and `localStorage` in the browser, and an optional PostgreSQL library |
@@ -221,6 +282,7 @@ Keep `.env` out of version control. API keys never belong in commits, browser st
 │   ├── app/routers/       HTTP endpoints
 │   ├── app/services/      DOCX, OCR, PPT, alignment, video, and library logic
 │   ├── data/              bundled background assets
+│   ├── scripts/           background maintenance scripts
 │   └── tests/             backend and parser regression tests
 ├── frontend/
 │   └── src/
@@ -229,7 +291,7 @@ Keep `.env` out of version control. API keys never belong in commits, browser st
 │       ├── hooks/         language, drafts, files, settings, and resume state
 │       └── utils/         cross-page handoff helpers
 ├── remotion/              shared worship-video composition
-├── scripts/               local service and background maintenance scripts
+├── scripts/               Mac service script
 ├── praise.sh              development launcher
 ├── AGENTS.md              guide for AI agents
 ├── CONTRIBUTING.md        contribution workflow and standards
@@ -240,9 +302,16 @@ Keep `.env` out of version control. API keys never belong in commits, browser st
 ## Copyright and privacy
 
 - You are responsible for permission to project or share copyrighted lyrics, sheet music, recordings, and the media you make from them.
-- Uploaded files, results, and drafts stay on your computer, unless you choose a cloud model for that request.
+- Uploaded files, results, and drafts stay on your computer. Text and images leave it only when a cloud model you chose works on them.
+- **Download finished files right away.** Each time the app starts, it deletes results and uploads older than one hour, except those in the Songs Library or in a video draft. Files made with `msp slides` or by an agent are kept.
 - Drafts stay when you change pages. **Clear current content** removes the draft and any analysis files that nothing else uses.
 - Large speech, score, and vision models can need more memory than a small computer has. Choose smaller ones when needed.
+
+- [Remotion](https://www.remotion.dev/docs/license), which makes the videos, has its own license. It is free for individuals, non-profits, and companies of up to three people; larger companies need a paid license.
+
+## What we tested
+
+Automatic checks run the slides-only install on Windows, macOS, and Linux, and every part together on Linux only. By hand, we made slides and a short video on Windows, and installed the slides-only app from scratch on Linux. We have not tried any cloud model, the Songs Library with a real database, the Mac service script, or videos on macOS and Linux. On Linux, Chinese text in videos may need a Chinese font such as Noto Sans CJK.
 
 ## Contributing
 
