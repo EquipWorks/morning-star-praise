@@ -25,7 +25,7 @@ video = ["faster-whisper==1.2.1"]
 sheet = ["numpy", "opencv-python<5.1", "pdf2image==1.17.0"]
 # Neural fallback for scans where plain staff detection finds nothing. Heavy:
 # it downloads about 220 MB of model files on first use.
-sheet-omr = ["oemer==0.1.5"]
+sheet-omr = ["morning-star-praise[sheet]", "oemer==0.1.5"]
 # yt-dlp[default] brings the script YouTube downloads need; Node 22.12+ runs it.
 youtube = ["yt-dlp[default]==2026.12.12", "youtube-transcript-api==1.2.6", "numpy", "opencv-python<5.1"]
 # openai also talks to Ollama, MiniMax, Qwen and GLM.

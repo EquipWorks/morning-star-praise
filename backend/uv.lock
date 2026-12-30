@@ -1233,7 +1233,11 @@ sheet = [
     { name = "pdf2image" },
 ]
 sheet-omr = [
+    { name = "numpy", version = "2.4.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
+    { name = "numpy", version = "2.6.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
     { name = "oemer" },
+    { name = "opencv-python" },
+    { name = "pdf2image" },
 ]
 video = [
     { name = "faster-whisper" },
@@ -1259,6 +1263,7 @@ requires-dist = [
     { name = "faster-whisper", marker = "extra == 'video'", specifier = "==1.2.1" },
     { name = "google-genai", marker = "extra == 'llm'", specifier = "==1.14.0" },
     { name = "mcp", marker = "extra == 'mcp'", specifier = ">=2.4,<3" },
+    { name = "morning-star-praise", extras = ["sheet"], marker = "extra == 'sheet-omr'" },
     { name = "morning-star-praise", extras = ["video", "sheet", "sheet-omr", "youtube", "llm", "library", "mcp"], marker = "extra == 'all'" },
     { name = "numpy", marker = "extra == 'sheet'" },
     { name = "numpy", marker = "extra == 'youtube'" },

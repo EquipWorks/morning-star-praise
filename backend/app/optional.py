@@ -24,7 +24,7 @@ from app.config import settings
 EXTRAS: dict[str, tuple[str, ...]] = {
     "video": ("faster_whisper",),
     "sheet": ("cv2", "numpy", "pdf2image"),
-    "sheet-omr": ("oemer",),
+    "sheet-omr": ("oemer", "cv2", "numpy", "pdf2image"),
     "youtube": ("yt_dlp", "youtube_transcript_api", "numpy", "cv2"),
     "llm": ("openai", "anthropic", "google.genai"),
     "library": ("psycopg",),
@@ -160,8 +160,7 @@ def report(check_services: bool = True) -> list[dict]:
         _feature("slides", None),
         _feature("video", "video", video),
         _feature("sheet", "sheet", hints=[] if shutil.which("pdftoppm") else [INSTALL_POPPLER]),
-        _feature("sheet-omr", "sheet-omr",
-                 [] if is_installed("sheet") else [install_command("sheet")]),
+        _feature("sheet-omr", "sheet-omr"),
         _feature("youtube", "youtube"),
         _feature("youtube-frames", None, frame_reading_steps(check_services)),
         _feature("llm", "llm",

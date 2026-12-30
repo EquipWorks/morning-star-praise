@@ -128,9 +128,12 @@ def run_homr(image_path: Path, work_dir: Path) -> Path | None:
 
 
 def _can_draw_musicxml() -> bool:
-    from importlib.util import find_spec
-
-    return bool(find_spec("verovio") and find_spec("cairosvg"))
+    try:
+        import cairosvg  # noqa: F401
+        import verovio  # noqa: F401
+    except (ImportError, OSError):  # OSError: CairoSVG without the Cairo library
+        return False
+    return True
 
 
 def render_musicxml_to_pngs(musicxml_path: Path, output_dir: Path) -> list[Path]:
@@ -683,6 +686,10 @@ def render_clean_pages(upload_pages: list[Path], work_dir: Path) -> list[Path]:
     """
     import types
 
+    if not _can_draw_musicxml():
+        # Whatever a score reader finds could not be drawn, so do not run one.
+        logger.info("Verovio or CairoSVG not installed; cropping the original scan")
+        return []
     work_dir.mkdir(parents=True, exist_ok=True)
     clean_pages: list[Path] = []
 
@@ -693,12 +700,10 @@ def render_clean_pages(upload_pages: list[Path], work_dir: Path) -> list[Path]:
         homr_work = work_dir / "homr"
         xml_path = run_homr(page_path, homr_work)
 
-        # Fallback: oemer. Keep the app usable when homr isn't set up. Without
-        # Verovio its result could not be drawn, so skip the ~220 MB model
-        # download and let the caller crop the original scan.
+        # Fallback: oemer. Keep the app usable when homr isn't set up.
         if xml_path is None:
-            if not (is_installed("sheet-omr") and _can_draw_musicxml()):
-                logger.info("oemer or Verovio not installed; cropping the original scan")
+            if not is_installed("sheet-omr"):
+                logger.info("oemer not installed; cropping the original scan")
                 continue
             try:
                 _apply_oemer_numpy_shim()
