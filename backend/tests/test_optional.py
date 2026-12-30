@@ -9,7 +9,7 @@ from types import SimpleNamespace
 import pytest
 from fastapi.testclient import TestClient
 
-from app import main, optional
+from app import cli, main, optional
 from app.config import settings
 from app.main import app
 from app.services import library_service, ppt_service
@@ -175,3 +175,10 @@ def test_node_must_be_new_enough_to_build_the_pages(monkeypatch, printed, versio
         assert (version >= optional.MIN_NODE) is enough
     finally:
         optional.node_version.cache_clear()
+
+
+def test_old_node_is_explained_before_the_build(monkeypatch, tmp_path):
+    monkeypatch.setattr(cli.shutil, "which", lambda name: name)
+    monkeypatch.setattr(optional, "node_version", lambda: (22, 5))
+    with pytest.raises(RuntimeError, match="22.12"):
+        cli._build_pages(tmp_path / "frontend")

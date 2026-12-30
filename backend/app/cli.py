@@ -119,7 +119,7 @@ def _newest_mtime(*paths: Path) -> float:
 
 def _build_pages(frontend: Path) -> None:
     """Build the web pages when they are missing or older than their source."""
-    from app.optional import npm_packages_current
+    from app.optional import MIN_NODE, node_version, npm_packages_current
 
     built = frontend / "dist" / "index.html"
     sources = (
@@ -129,7 +129,7 @@ def _build_pages(frontend: Path) -> None:
     if built.is_file() and built.stat().st_mtime >= _newest_mtime(*sources):
         return
     npm = shutil.which("npm")
-    if not npm:
+    if not npm or node_version() < MIN_NODE:
         raise RuntimeError("Building the web pages needs Node.js 22.12 or newer: https://nodejs.org")
     print("Building the web pages (first start and after updates only)...", flush=True)
     if not npm_packages_current(frontend):

@@ -39,8 +39,8 @@ def _pdf_to_images(pdf_path: Path) -> list[Path]:
         # knows whether to install poppler or replace a corrupt PDF.
         raise RuntimeError(
             f"PDF could not be rasterized: {exc}. "
-            "Check that poppler is installed (brew install poppler) "
-            "and the PDF is not corrupt."
+            "Check that the PDF opens, and that poppler is installed "
+            "(see 'ffmpeg and poppler' in the README)."
         ) from exc
 
     if not images:

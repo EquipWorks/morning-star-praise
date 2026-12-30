@@ -28,7 +28,7 @@ Behavior that is **not** welcome: harassment, personal attacks, racism, dismissi
 
 ## Development setup
 
-You need [uv](https://docs.astral.sh/uv/) and Node.js 22 or newer. From the repo root:
+You need [uv](https://docs.astral.sh/uv/) and Node.js 22.12 or newer. From the repo root:
 
 ```bash
 uv sync --project backend --extra all    # every optional feature; plain `uv sync` is the slides-only install users get
@@ -44,7 +44,7 @@ You should be able to run the project end-to-end on a machine with **no API keys
 
 See **Built with** in [README.md](./README.md). Three workspaces:
 
-- `backend/` — FastAPI, Python 3.11
+- `backend/` — FastAPI, Python 3.11 to 3.13
 - `frontend/` — React 19 + Vite + TypeScript + Tailwind v4
 - `remotion/` — Shared Remotion composition (imported by both the CLI renderer and the in-browser `@remotion/player`)
 
