@@ -416,7 +416,7 @@ def _inpaint_text_gemini(image_path: Path, output_path: Path, session_id: str = 
         b64 = base64.b64encode(image_path.read_bytes()).decode()
 
         response = client.models.generate_content(
-            model="gemini-2.5-flash",
+            model="gemini-3.1-flash-lite-image",
             contents=[{
                 "role": "user",
                 "parts": [

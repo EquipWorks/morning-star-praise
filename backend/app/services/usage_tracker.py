@@ -7,13 +7,16 @@ import time
 import uuid
 from dataclasses import dataclass, field
 
-# Gemini 2.5 Flash pricing (per million tokens, as of April 2026)
-# https://ai.google.dev/pricing
-GEMINI_FLASH_PRICING = {
-    "input_per_million": 0.15,     # $0.15 per 1M input tokens
-    "output_per_million": 0.60,    # $0.60 per 1M output tokens
-    "image_per_image": 0.0026,     # ~$0.0026 per image (258 tokens at input rate)
+# US dollars per million (input, output) tokens from 1 January 2027, checked
+# December 2026: https://aistudio.google.com/docs/pricing
+# Input tokens already include the images that were sent.
+GEMINI_PRICING = {
+    "gemini-3.5-flash-lite": (0.30, 2.50),
+    "gemini-3.8-flash": (1.50, 7.50),
+    "gemini-3.1-flash-lite-image": (0.25, 30.00),
 }
+# Models not listed are estimated at the price of the default vision model.
+FALLBACK_PRICING = GEMINI_PRICING["gemini-3.8-flash"]
 
 
 @dataclass
@@ -27,10 +30,8 @@ class LLMCall:
 
     @property
     def cost(self) -> float:
-        input_cost = (self.input_tokens / 1_000_000) * GEMINI_FLASH_PRICING["input_per_million"]
-        output_cost = (self.output_tokens / 1_000_000) * GEMINI_FLASH_PRICING["output_per_million"]
-        image_cost = self.image_count * GEMINI_FLASH_PRICING["image_per_image"]
-        return input_cost + output_cost + image_cost
+        input_price, output_price = GEMINI_PRICING.get(self.model, FALLBACK_PRICING)
+        return (self.input_tokens * input_price + self.output_tokens * output_price) / 1_000_000
 
 
 @dataclass
@@ -122,7 +123,7 @@ def track_call(session_id: str, action: str, response) -> None:
 
     call = LLMCall(
         action=action,
-        model="gemini-2.5-flash",
+        model=getattr(response, "model_version", None) or "",
         input_tokens=input_tokens,
         output_tokens=output_tokens,
         image_count=image_count,

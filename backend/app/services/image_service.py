@@ -69,7 +69,7 @@ def scale_to_16_9_gemini(img: Image.Image) -> Image.Image:
         img_bytes = buf.getvalue()
 
         response = client.models.generate_content(
-            model="gemini-2.5-flash",
+            model="gemini-3.1-flash-lite-image",
             contents=[
                 {
                     "role": "user",

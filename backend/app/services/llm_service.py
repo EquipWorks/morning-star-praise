@@ -4,12 +4,12 @@
 
 Supported providers (configured via ``LLM_TEXT_PROVIDER`` / ``LLM_VISION_PROVIDER``):
 
-    openai      OpenAI GPT-4o / GPT-4o-mini (OpenAI SDK, api.openai.com)
+    openai      OpenAI GPT                  (OpenAI SDK, api.openai.com)
     anthropic   Claude Sonnet / Haiku       (Anthropic SDK)
     gemini      Google Gemini               (google-genai SDK, existing default)
     minimax     MiniMax                     (OpenAI-compatible, api.minimax.chat)
     qwen        Alibaba Qwen / Qwen-VL      (OpenAI-compatible, DashScope)
-    glm         Zhipu GLM-4 / GLM-4V        (OpenAI-compatible, open.bigmodel.cn)
+    glm         Zhipu GLM                   (OpenAI-compatible, open.bigmodel.cn)
     ollama      Local models via Ollama     (OpenAI-compatible, localhost:11434)
     ""          LLM features disabled — callers raise ``LLMDisabledError``.
 
@@ -110,22 +110,22 @@ def active_vision_model(provider: str) -> str:
 # --------------------------------------------------------------------------
 
 DEFAULT_TEXT_MODELS = {
-    "openai": "gpt-4o-mini",
+    "openai": "gpt-6-luna",
     "anthropic": "claude-haiku-4-5-20251001",
-    "gemini": "gemini-2.5-flash",
-    "minimax": "abab6.5s-chat",
-    "qwen": "qwen-plus",
-    "glm": "glm-4-flash",
+    "gemini": "gemini-3.5-flash-lite",
+    "minimax": "MiniMax-M3",
+    "qwen": "qwen3.7-plus",
+    "glm": "glm-4.7-flash",
     "ollama": settings.OLLAMA_TEXT_MODEL,
 }
 
 DEFAULT_VISION_MODELS = {
-    "openai": "gpt-4o",
+    "openai": "gpt-6-luna",
     "anthropic": "claude-sonnet-4-6",
-    "gemini": "gemini-3.1-flash-image-preview",
-    "minimax": "abab6.5s-chat",  # supports vision
-    "qwen": "qwen-vl-plus",
-    "glm": "glm-4v-flash",
+    "gemini": "gemini-3.8-flash",
+    "minimax": "MiniMax-M3",
+    "qwen": "qwen3.7-plus",
+    "glm": "glm-4.6v-flash",
     "ollama": settings.OLLAMA_VISION_MODEL,
 }
 
@@ -292,7 +292,7 @@ def _anthropic_text(prompt: str, model: str) -> str:
     client = _anthropic_client()
     msg = client.messages.create(
         model=model,
-        max_tokens=4096,
+        max_tokens=16000,
         messages=[{"role": "user", "content": prompt}],
     )
     return "".join(b.text for b in msg.content if getattr(b, "type", "") == "text").strip()
@@ -304,7 +304,7 @@ def _anthropic_vision(
     client = _anthropic_client()
     msg = client.messages.create(
         model=model,
-        max_tokens=4096,
+        max_tokens=16000,
         messages=[
             {
                 "role": "user",

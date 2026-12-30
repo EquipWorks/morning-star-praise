@@ -33,30 +33,20 @@ const PROVIDER_MODEL_SUGGESTIONS: {
   [key: string]: { text: string[]; vision: string[] };
 } = {
   gemini: {
-    text: [
-      'gemini-3.1-flash',
-      'gemini-2.5-flash',
-      'gemini-2.5-pro',
-    ],
-    vision: [
-      'gemini-3.1-flash-image-preview',
-      'gemini-2.5-flash-image-preview',
-      'gemini-2.5-flash',
-      'gemini-2.5-pro',
-      'gemini-embedding-2',
-    ],
+    text: ['gemini-3.5-flash-lite', 'gemini-3.8-flash'],
+    vision: ['gemini-3.8-flash', 'gemini-3.5-flash-lite'],
   },
   openai: {
-    text: ['gpt-4o-mini', 'gpt-4o', 'gpt-4-turbo'],
-    vision: ['gpt-image-2-2026-04-21', 'gpt-4o', 'gpt-4o-mini', 'gpt-4-turbo'],
+    text: ['gpt-6-luna'],
+    vision: ['gpt-6-luna'],
   },
   anthropic: {
-    text: ['claude-haiku-4-5-20251001', 'claude-sonnet-4-6', 'claude-opus-4-7'],
-    vision: ['claude-sonnet-4-6', 'claude-opus-4-7', 'claude-haiku-4-5-20251001'],
+    text: ['claude-haiku-4-5-20251001', 'claude-haiku-5-5', 'claude-sonnet-5-6', 'claude-opus-5-6'],
+    vision: ['claude-sonnet-4-6', 'claude-sonnet-5-6', 'claude-opus-5-6', 'claude-haiku-5-5'],
   },
-  qwen: { text: ['qwen-plus', 'qwen-max'], vision: ['qwen-vl-plus', 'qwen-vl-max'] },
-  glm: { text: ['glm-4-flash', 'glm-4-plus'], vision: ['glm-4v-flash', 'glm-4v-plus'] },
-  minimax: { text: ['abab6.5s-chat'], vision: ['abab6.5s-chat'] },
+  qwen: { text: ['qwen3.7-plus', 'qwen4-max'], vision: ['qwen3.7-plus'] },
+  glm: { text: ['glm-4.7-flash', 'glm-4.7'], vision: ['glm-4.6v-flash'] },
+  minimax: { text: ['MiniMax-M3', 'MiniMax-M4'], vision: ['MiniMax-M3', 'MiniMax-M4'] },
 };
 
 export default function TemplatesPage() {
