@@ -11,11 +11,13 @@ from __future__ import annotations
 import argparse
 import json
 import shutil
+import socket
 import subprocess
 import sys
 import threading
 import webbrowser
 from pathlib import Path
+from typing import NoReturn
 
 EXIT_BAD_INPUT = 2
 EXIT_NEEDS_REVIEW = 3
@@ -28,7 +30,10 @@ def _emit(args: argparse.Namespace, data: dict, text: str) -> None:
 def _read_text(source: str) -> str:
     if source == "-":
         return sys.stdin.read()
-    return Path(source).read_text(encoding="utf-8-sig")
+    try:
+        return Path(source).read_text(encoding="utf-8-sig")
+    except UnicodeDecodeError as exc:
+        raise ValueError(f"{source} is not UTF-8 text. Save it again with UTF-8 encoding.") from exc
 
 
 def cmd_slides(args: argparse.Namespace) -> int:
@@ -56,7 +61,10 @@ def cmd_slides(args: argparse.Namespace) -> int:
     if args.dry_run:
         slides, output = deck_service.split_slides(deck), None
     else:
-        output = Path(args.output or f"{deck_service.file_stem(deck.title)}.pptx").resolve()
+        default_name = f"{deck_service.file_stem(deck.title)}.pptx"
+        output = Path(args.output or default_name).resolve()
+        if output.is_dir():
+            output /= default_name
         if output.exists() and not args.force:
             raise deck_service.DeckError(f"{output} already exists; add --force to replace it")
         filename, slides = deck_service.save_deck(deck)
@@ -111,6 +119,8 @@ def _newest_mtime(*paths: Path) -> float:
 
 def _build_pages(frontend: Path) -> None:
     """Build the web pages when they are missing or older than their source."""
+    from app.optional import npm_packages_current
+
     built = frontend / "dist" / "index.html"
     sources = (
         frontend / "src", frontend / "public", frontend / "index.html",
@@ -122,9 +132,7 @@ def _build_pages(frontend: Path) -> None:
     if not npm:
         raise RuntimeError("Building the web pages needs Node.js 22 or newer: https://nodejs.org")
     print("Building the web pages (first start and after updates only)...", flush=True)
-    installed = frontend / "node_modules" / ".package-lock.json"
-    lock = frontend / "package-lock.json"
-    if not installed.is_file() or installed.stat().st_mtime < lock.stat().st_mtime:
+    if not npm_packages_current(frontend):
         subprocess.run([npm, "ci", "--no-audit", "--no-fund"], cwd=frontend, check=True)
     subprocess.run([npm, "run", "bundle"], cwd=frontend, check=True)
 
@@ -134,8 +142,18 @@ def cmd_serve(args: argparse.Namespace) -> int:
 
     from app.config import settings
 
-    _build_pages(settings.FRONTEND_DIR)
     port = args.port or settings.BACKEND_PORT
+    with socket.socket() as probe:
+        if sys.platform != "win32":  # there it would hide a port that is in use
+            probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        try:
+            probe.bind((settings.BACKEND_HOST, port))
+        except OSError as exc:
+            raise RuntimeError(
+                f"Port {port} is not free. The app may already be running; "
+                "close it, or add --port with another number."
+            ) from exc
+    _build_pages(settings.FRONTEND_DIR)
     url = f"http://localhost:{port}"
     if settings.BACKEND_HOST not in ("127.0.0.1", "localhost", "::1"):
         print(f"Warning: BACKEND_HOST={settings.BACKEND_HOST} lets other devices use this app without a login.")
@@ -156,8 +174,14 @@ def cmd_mcp(args: argparse.Namespace) -> int:
     return 0
 
 
+class _Parser(argparse.ArgumentParser):
+    def error(self, message: str) -> NoReturn:
+        """Let main() report it, so ``--json`` holds for wrong arguments too."""
+        raise ValueError(f"{message}. See: {self.prog} --help")
+
+
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="msp", description="Morning Star Praise")
+    parser = _Parser(prog="msp", description="Morning Star Praise")
     commands = parser.add_subparsers(dest="command", required=True)
 
     def add(name: str, func, help_text: str) -> argparse.ArgumentParser:
@@ -201,11 +225,12 @@ def main(argv: list[str] | None = None) -> int:
     for stream in (sys.stdin, sys.stdout, sys.stderr):
         if hasattr(stream, "reconfigure"):
             stream.reconfigure(encoding="utf-8")
-    args = build_parser().parse_args(argv)
+    as_json = "--json" in (sys.argv[1:] if argv is None else argv)
 
     from app.services.deck_service import ReviewRequiredError
 
     try:
+        args = build_parser().parse_args(argv)
         return args.func(args)
     except ReviewRequiredError as exc:
         data = {
@@ -219,7 +244,7 @@ def main(argv: list[str] | None = None) -> int:
         code = EXIT_NEEDS_REVIEW
     except (ValueError, OSError, RuntimeError, subprocess.CalledProcessError) as exc:
         data, text, code = {"ok": False, "error": str(exc)}, f"Error: {exc}", EXIT_BAD_INPUT
-    if args.json:
+    if as_json:
         print(json.dumps(data, ensure_ascii=False))
     else:
         print(text, file=sys.stderr)

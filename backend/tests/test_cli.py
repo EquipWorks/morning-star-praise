@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Leo Song
 import json
+import socket
 
 import pytest
 from docx import Document
@@ -89,3 +90,34 @@ def test_default_backgrounds_are_still_images():
 
     kinds = {bg.id: bg.media_type for bg in list_default_backgrounds()}
     assert {kinds[i] for i in deck_service.background_ids(())} == {"image"}
+
+
+def test_wrong_arguments_are_json_too(capsys):
+    code, result = run(capsys, "slides", "x.txt", "--max-lines", "99")
+    assert code == cli.EXIT_BAD_INPUT
+    assert "--max-lines" in result["error"]
+
+
+def test_output_may_be_a_folder(tmp_path, capsys):
+    (tmp_path / "zh.txt").write_text(ZH, encoding="utf-8")
+    code, result = run(capsys, "slides", str(tmp_path / "zh.txt"), "-o", str(tmp_path))
+    assert code == 0
+    assert result["output"] == str(tmp_path / "zh.pptx")
+    assert len(slide_texts(result["output"])) == 3
+
+
+def test_text_in_another_encoding_is_explained(tmp_path, capsys):
+    (tmp_path / "gbk.txt").write_bytes(ZH.encode("gbk"))
+    code, result = run(capsys, "slides", str(tmp_path / "gbk.txt"))
+    assert code == cli.EXIT_BAD_INPUT
+    assert "UTF-8" in result["error"]
+
+
+def test_busy_port_is_not_mistaken_for_a_review(monkeypatch, capsys):
+    monkeypatch.setattr(cli, "_build_pages", lambda folder: None)
+    with socket.socket() as other:
+        other.bind(("127.0.0.1", 0))
+        other.listen()
+        code = cli.main(["serve", "--no-open", "--port", str(other.getsockname()[1])])
+    assert code == cli.EXIT_BAD_INPUT
+    assert "already be running" in capsys.readouterr().err
