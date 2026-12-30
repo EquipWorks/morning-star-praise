@@ -23,7 +23,8 @@ export const PAGE_FILES: Record<SourcePage, string[]> = {
 /** What a person would miss. Everything else on a page is a setting. */
 const WORK = [
   'url', 'youtubeUrl', 'title', 'titleEn', 'collectionZh', 'collectionEn', 'composer',
-  'lyrics', 'translatedLyrics', 'rawLyrics', 'slides', 'frames', 'selectedBgIds',
+  'lyrics', 'translatedLyrics', 'rawLyrics', 'slides', 'frames',
+  'selectedFrameIndices', 'selectedBgIds',
   'extractedBgs', 'sheetSession', 'analysisId', 'job',
 ];
 /** For these, null is a choice ("automatic", "none"). For all others it means missing. */

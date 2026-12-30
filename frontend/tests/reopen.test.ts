@@ -97,3 +97,11 @@ test('a Word draft fills an empty page or its own song, never another one', () =
   }
   assert.deepEqual(fieldsFromWordDraft({ ...empty, title: 'Amazing Grace' }, draft), {});
 });
+
+test('asks when only the chosen YouTube frames were changed', () => {
+  const storage = tab();
+  restorePageSnapshot('youtube', { frames: [{ text: 'a' }, { text: 'b' }], selectedFrameIndices: [0, 1] }, storage);
+  assert.equal(hasUnsavedWork('youtube', storage), false);
+  storage.setItem('youtube.selectedFrameIndices', '[0]');
+  assert.equal(hasUnsavedWork('youtube', storage), true);
+});
