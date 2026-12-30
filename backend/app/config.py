@@ -9,7 +9,10 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 
 class Settings:
     APP_NAME = "晨星赞美 · Morning Star Praise"
-    BACKEND_PORT = 8000
+    # No login protects the API, so it only listens on this computer unless
+    # the owner opts in to sharing it on the network.
+    BACKEND_HOST = get_secret("BACKEND_HOST", "127.0.0.1")
+    BACKEND_PORT = int(get_secret("BACKEND_PORT", "8000"))
     FRONTEND_URL = get_secret("FRONTEND_URL", "http://localhost:5173")
 
     # Directories

@@ -2,5 +2,7 @@
 # Copyright (C) 2026 Leo Song
 import uvicorn
 
+from app.config import settings
+
 if __name__ == "__main__":
-    uvicorn.run("app.main:app", host="0.0.0.0", port=8000, reload=True)
+    uvicorn.run("app.main:app", host=settings.BACKEND_HOST, port=settings.BACKEND_PORT, reload=True)
