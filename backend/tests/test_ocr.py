@@ -257,7 +257,9 @@ def test_the_name_of_music_without_words_makes_no_slide(monkeypatch, tmp_path, n
     {"number": 2, "stanza": [{"source": "First line"}, {"source": "Second line"}]},
     {"number": 2, "source": "第一行"}, {"number": 2, "source": "FACE"}, {"number": 2, "credits": ["第一行", "第二行"]},
     {"number": 2, "stanza": ["Hymn", "Hymn"]}, {"number": 2, "chords": ["I am"]}, {"number": 2, "tempo": "Andante"},
-    {"number": 2, "unexpected": [{"title": "Third line"}]}, {"number": 2, "key": {"title": "Third line"}},
+    {"number": 2, "Title": "第一行\n第二行"}, {"number": 2, "Language": ["第一行", "第二行"]},
+    {"number": 2, "title": "第一行\n第二行", "key": "G"}, {"number": 2, "language": ["第一行", "第二行"], "time": "3/4"},
+    {"number": 2, "label": [{"source": "Third line"}]}, {"number": 2, "unexpected": [{"title": "Third line"}]}, {"number": 2, "key": {"title": "Third line"}},
 ])
 def test_a_verse_without_a_slide_does_not_hide_words(monkeypatch, tmp_path, verse):
     result = _read_picture(monkeypatch, tmp_path, json.dumps({"verses": [{"number": 1, "lines": EN}, verse]}))
@@ -269,7 +271,8 @@ def test_a_verse_without_a_slide_does_not_hide_words(monkeypatch, tmp_path, vers
     {"chords": ["Am", "G/B", "Dsus4", "C"]}, {"chords": "| G | C |\n| Am7 | D |"},
     {"chords": ["CM7", "[G]", "(D)", "E7alt", "G7(omit3)", "CΔ7", "G–D", "am", "Hm", "IV", "N.C.", "x2"]},
     {"voices": ["soprano", "alto"]}, {"voices": "Soprano 1, Soprano 2"}, {"voices": "soprano; alto"}, {"composer": ["A. Smith", "B. Jones"]},
-    {"title": {"zh": "奇異恩典", "en": "Amazing Grace"}}, {"section": {"name": "Interlude", "time": "3/4"}},
+    {"title": {"zh": "奇異恩典", "en": "Amazing Grace"}}, {"title": "第一行\n第二行"}, {"title": "第一行", "key": " "},
+    {"title": "第一行\n第二行", "label": "Interlude"}, {"section": {"name": "Interlude", "time": "3/4"}},
 ])
 def test_an_empty_section_needs_no_check(monkeypatch, tmp_path, verse):
     for empty in ({"number": 2, **verse}, {**verse, "lines": []}):

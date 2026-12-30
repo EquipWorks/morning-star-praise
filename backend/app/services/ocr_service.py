@@ -249,6 +249,9 @@ def _is_plain_label(text: str) -> bool:
             and len(set(words)) == len(words) and not (len(words) > 1 and words[0] in "abcd"))
 
 
+_TITLES = ("title", "composer", "author", "copyright", "language")
+
+
 def _is_harmless(name: str, text: str) -> bool:
     if not re.search(r"[^\W\d_]", text):  # no letters, as in "2." or "3/4"
         return True
@@ -263,22 +266,27 @@ def _is_harmless(name: str, text: str) -> bool:
 
 def _hides_words(verse) -> bool:
     """A second look at a verse that made no slide: is there anything in it that
-    is not known to be harmless? What is unknown may be lyrics."""
-    todo = [("", verse)]
+    is not known to be harmless? What is unknown may be lyrics. A title or a
+    name is harmless only when nothing but a label and a number is beside it."""
+    title = beside = False
+    todo = [("", verse, False)]
     while todo:  # not recursive, because an answer can be nested very deeply
-        name, value = todo.pop()
-        if name in ("title", "composer", "author", "copyright", "language"):
-            continue
+        name, value, about = todo.pop()
         if isinstance(value, dict):
             # Under a label there may be a verse. Any other name counts for all that is in it.
-            todo += [(_plain(k) if not name or name in _VERSE_NAMES else name, v) for k, v in value.items()]
+            todo += [(_plain(k) if not name or name in _VERSE_NAMES else name, v, about or k in (*_TITLES, "label", "number"))
+                     for k, v in value.items()]
         elif isinstance(value, list):
             if name in _VERSE_NAMES - {"voice", "voices"} and sum(map(bool, value)) > 1:
                 return True  # a verse has one label
-            todo += [(name, v) for v in value]
-        elif isinstance(value, str) and not _is_harmless(name, value):
-            return True
-    return False
+            todo += [(name, v, about) for v in value]
+        elif isinstance(value, str) and value.strip():
+            beside = beside or not about
+            if not _is_harmless(name, value):
+                if name not in _TITLES:
+                    return True
+                title = True
+    return title and beside
 
 
 def _verse_lines(verse) -> tuple[list[str], bool]:
