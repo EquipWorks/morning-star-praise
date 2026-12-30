@@ -7,7 +7,7 @@ Pipeline:
   2. `align_chunks_to_timeline` maps user lyric chunks to whisper-derived
      times via a cumulative-character interpolation curve.
   3. `render_via_remotion` copies audio + backgrounds into a per-job public
-     directory, writes `props.json`, and invokes `npx remotion render` on the
+     directory, writes `props.json`, and invokes the Remotion CLI on the
      WorshipVideo composition to produce the MP4.
   4. `write_srt` emits a matching SRT file alongside the MP4.
 
@@ -1004,8 +1004,17 @@ def render_via_remotion(
     if on_progress:
         on_progress("Encoding video with Remotion", 85)
 
+    # Call the CLI through node: on Windows "npx" is a batch file that
+    # subprocess cannot start by that name.
+    node = shutil.which("node")
+    remotion_cli = project_dir / "node_modules" / "@remotion" / "cli" / "remotion-cli.js"
+    if not node or not remotion_cli.is_file():
+        raise RuntimeError(
+            "The video renderer is not installed. Install Node.js 22 or newer, "
+            "then run in the project folder: npm ci --prefix remotion"
+        )
     cmd = [
-        "npx", "remotion", "render",
+        node, str(remotion_cli), "render",
         "src/index.ts",
         "WorshipVideo",
         str(output_path),
@@ -1028,6 +1037,8 @@ def render_via_remotion(
         cwd=str(project_dir),
         capture_output=True,
         text=True,
+        encoding="utf-8",
+        errors="replace",
         timeout=settings.REMOTION_RENDER_TIMEOUT_SEC,
     )
     if result.returncode != 0:
