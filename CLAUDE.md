@@ -36,7 +36,7 @@ npm run build                           # remotion bundle
 
 The base install only makes slides. Heavy packages are extras in `backend/pyproject.toml`, imported inside the functions that need them; `app/optional.py` maps each extra to its modules, and `require("video")` turns a missing one into a 501 that names the install command. Never import an extra's package at module level, or the base install stops starting.
 
-`msp serve` builds `frontend/dist` and FastAPI serves it, so users need one process and one port. Vite on :5173 is for development only.
+`msp serve` builds `frontend/dist` and FastAPI serves it, so users need one process and one port. Vite on :5173 is for development only. Pages are served from the 404 handler, not from a catch-all route, which would hide unknown API addresses.
 
 ### The Remotion composition is shared between three contexts
 
@@ -64,7 +64,7 @@ The hardest logic in the codebase. Flow:
 
 ### Background cleanup (`backend/app/main.py`)
 
-`_cleanup_old_files` runs once at startup. It recurses **one level** into container dirs like `analyses/` because the parent's mtime refreshes every time a new child is added — a top-level-only sweep would never delete the grandchildren. If you add a new cache dir, it needs to be registered in the `lifespan` hook.
+`_cleanup_old_files` runs once at startup. It recurses **one level** into container dirs like `analyses/` because the parent's mtime refreshes every time a new child is added — a top-level-only sweep would never delete the grandchildren. If you add a new cache dir, add it to `_remove_old_results`, which also collects what video drafts and the Songs Library still need. When the library is configured but cannot be read, nothing is removed.
 
 ### Frontend state + i18n
 

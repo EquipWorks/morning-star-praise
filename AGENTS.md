@@ -25,7 +25,7 @@ uv run --project backend msp serve --no-open          # the full app on http://l
 
 - Text files are UTF-8 with a blank line between verses. A translation has the same verses in the same line order. `-` reads from stdin.
 - If Windows blocks `msp.exe`, use `python -m app.cli` in place of `msp`.
-- With `--json`, stdout is one object with `ok`; on failure it also has `error`.
+- With `--json`, stdout is one object with `ok`; on failure it also has `error`. Show the user any `warnings` from `msp slides`.
 - Exit codes: `0` done, `2` wrong input or setup, `3` a person must review the Word file.
 - An existing file is kept unless you pass `--force`.
 - Video, sheet music, YouTube and AI features run through the app. Its HTTP API is described at `http://localhost:8000/docs` while it is running. Direct API calls do not see the choice made in Settings: send `X-LLM-Text-Provider: ollama` and `X-LLM-Vision-Provider: ollama` to stay on local models.
@@ -49,7 +49,7 @@ uv sync --project backend --inexact --extra mcp
 }
 ```
 
-Tools: `preview_slides`, `create_slides`, `list_backgrounds`, `check_setup`. The server talks only to the program that started it and opens no port. Its tools take text, never file paths; they write new files only to `backend/agent_output/` and never read or return API keys.
+Tools: `preview_slides`, `create_slides`, `list_backgrounds`, `check_setup`. The server talks only to the program that started it and opens no port. Its tools take text, never file paths; they write new files only to `backend/agent_output/` and never read or return API keys. Show the user any `warnings` in a result.
 
 ## Change it
 

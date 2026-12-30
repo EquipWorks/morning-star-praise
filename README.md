@@ -80,8 +80,8 @@ Each part is optional. Stop the app, run the command in the same folder, and sta
 |---|---|---|
 | Lyric videos | `uv sync --project backend --inexact --extra video`<br>`npm ci --prefix remotion` | |
 | Sheet music cropping | `uv sync --project backend --inexact --extra sheet` | [poppler](#ffmpeg-and-poppler), for PDF scores |
-| Harder scans | `uv sync --project backend --inexact --extra sheet-omr` | The sheet music part above |
-| YouTube lyrics | `uv sync --project backend --inexact --extra youtube` | [ffmpeg](#ffmpeg-and-poppler). To read lyrics from video frames, also the AI part below |
+| Harder scans | `uv sync --project backend --inexact --extra sheet-omr` | |
+| YouTube lyrics | `uv sync --project backend --inexact --extra youtube` | Nothing for subtitles. To read lyrics from the video picture: Node.js, [ffmpeg](#ffmpeg-and-poppler), and the AI part below |
 | Translation and reading images | `uv sync --project backend --inexact --extra llm` | [Ollama or an API key](#set-up-an-ai-model). To read PDFs, also the sheet music part and poppler |
 | Songs Library | `uv sync --project backend --inexact --extra library` | [A PostgreSQL database](#database) |
 
@@ -126,6 +126,8 @@ Only the Songs Library needs one.
 
 4. Restart the app. It creates the tables itself.
 
+If the app cannot read the database, it keeps all old results instead of cleaning them up, because saved songs may need them. `msp doctor` tells you. If you do not use the Songs Library, remove the `DATABASE_URL` line and restart; the usual cleanup then starts again.
+
 ### Memory and download size
 
 On disk, the Python packages take about 60 MB for slides only and about 940 MB for everything. Not included in that (sizes measured on Windows):
@@ -147,17 +149,17 @@ Speech and AI models are chosen to fit your memory:
 
 So a computer sold with 24 GB gets the 9B model, and one with 32 GB gets Qwen3.8. The limits are a little lower because computers often report less memory than they were sold with.
 
-**Why not the newest model for everyone?** In December 2026 Ollama offers Qwen4 and Qwen3.8 in one size each, 37 GB and 18 GB. Only Qwen3.5 has small models that also read images. `msp doctor` and Settings show the right `ollama pull` command. A model you choose in Settings or `backend/.env` always wins. If you have downloaded another model, choose it in Settings.
+**Why not the newest model for everyone?** In December 2026 Ollama offers Qwen4 and Qwen3.8 in one size each, 37 GB and 18 GB. Only Qwen3.5 has small models that also read images. `msp doctor` and Settings show the right `ollama pull` command. A model you choose in Settings or `backend/.env` always wins. If you have downloaded another model, choose it in Settings: when the app finds nothing that suits your memory, it lists what you have with a **Use this model** button.
 
 What we measured on one desktop computer, first with only 4 processor threads and no graphics card, then with an RTX 5090. An older laptop will be slower:
 
 | Model | Translate two short verses | Read a two-language test page | Peak memory |
 |---|---|---|---|
 | **Processor only** | | | |
-| Qwen3.5 2B | 9 s, left out a verse | 46 s | 3.1 GB |
-| Qwen3.5 4B | 15 s | 66 s | 4.2 GB |
+| Qwen3.5 2B | 9 s, left out a verse | 37 s | 3.1 GB |
+| Qwen3.5 4B | 15 s | 54 s | 4.2 GB |
 | Qwen3.5 9B | 26 s | 82 s | 7.2 GB |
-| Qwen3.8 27B | 82 s | 207 s | 19.1 GB |
+| Qwen3.8 27B | 82 s | 218 s | 19.1 GB |
 | **Graphics card** | | | |
 | Qwen3.5 9B | 0.5 s | 1.2 s | 6.9 GB on the card |
 | Qwen3.8 27B | 1.0 s | 1.6 s | 17.8 GB on the card |
@@ -168,7 +170,8 @@ What we measured on one desktop computer, first with only 4 processor threads an
 | Whisper `medium` | 74 s | 2.5 GB |
 
 - Times leave out loading the model, which takes seconds to half a minute the first time.
-- All four models read the test page correctly. We drew it ourselves; real scans are harder. Always check translations.
+- **Reading pages in two languages:** we drew four such pages and had each model read them up to ten times. Both languages were complete and correct in 39 of 40 tries with Qwen3.8, 33 of 40 with the 9B model, 18 of 20 with Qwen4, 20 of 40 with 4B, and only 11 of 40 with 2B, which left out a whole language 14 times. With several verses in two languages stacked under the notes, 9B and Qwen4 can also put lines in the wrong verse.
+- So use 9B or larger for pages in two languages, and always check the lyrics and translations. Real scans are harder than our pages.
 - **On a 32 GB computer without a strong graphics card, Qwen3.8 is accurate but slow:** more than a minute for two verses and three to four minutes for a page. Close other large programs first. If that is too slow, download `qwen3.5:9b` and choose it in Settings.
 - With 8 GB, the 2B model translates poorly. Try the 4B model with other programs closed (choose it in Settings), translate by hand, or use a cloud model.
 - The 9B and 27B processor times were taken while the computer was busy with other work, so they may be somewhat high. For the 4B model we used a build of the same size from Hugging Face. Qwen4 was tried on this computer, but its memory use was not measured; its limit comes from the download size.
@@ -178,6 +181,8 @@ What we measured on one desktop computer, first with only 4 processor threads an
 1. Get the new code: run `git pull`, or download and unzip the new ZIP.
 2. A new ZIP gives you a new folder. Copy these from the old one if they exist: `backend/.env`, `backend/output`, `backend/agent_output`, `backend/uploads`, and your own backgrounds, the files starting with `custom_` in `backend/data/backgrounds/defaults`. They keep working, but the names and tags you gave them are not copied.
 3. Run your `uv sync` commands from the table again. If you make videos, also run `npm ci --prefix remotion` again. `msp serve` updates everything else itself.
+4. If you used the app at `localhost:5173` before, it now opens at `localhost:8000`, and the browser keeps your settings separately for each address. **Choose your models and defaults again in Settings.** To see the old ones, or use the old address from now on, start the app with `uv run --project backend msp serve --port 5173`. An unfinished draft is only in the browser tab where you made it, so finish it before you update.
+5. If `DATABASE_URL` is in your `backend/.env`, install the Songs Library part, or remove the line if you do not use it. Otherwise old results are never cleaned up.
 
 ### Other ways to run it
 
@@ -248,13 +253,14 @@ The app runs without any configuration. To change something, copy `backend/.env.
 | `DATABASE_URL` | PostgreSQL connection for the Songs Library; see [Database](#database) |
 | `BACKEND_HOST` / `BACKEND_PORT` | Where the app listens; defaults to `127.0.0.1` and `8000` |
 | `FRONTEND_URL` | Allowed frontend origin; defaults to `http://localhost:5173` |
-| `LLM_TEXT_PROVIDER` | `openai`, `anthropic`, `gemini`, `minimax`, `qwen`, `glm`, `ollama`, or empty. Settings in the web pages come first |
-| `LLM_VISION_PROVIDER` | Provider used for OCR and image analysis |
+| `LLM_TEXT_PROVIDER` | `openai`, `anthropic`, `gemini`, `minimax`, `qwen`, `glm`, `ollama`, or empty to switch it off. Settings in the web pages come first |
+| `LLM_VISION_PROVIDER` | Provider used for OCR and image analysis, or empty |
 | `LLM_TEXT_MODEL` / `LLM_VISION_MODEL` | Optional model names. They apply to every provider, so clear them before you switch |
 | `OPENAI_API_KEY` | OpenAI API key |
 | `ANTHROPIC_API_KEY` | Anthropic API key |
 | `GOOGLE_API_KEY` | Gemini API key |
 | `MINIMAX_API_KEY` | MiniMax API key |
+| `MINIMAX_BASE_URL` | Address of the region your MiniMax key belongs to; see `backend/.env.example` |
 | `DASHSCOPE_API_KEY` | Qwen / Alibaba DashScope API key |
 | `ZHIPU_API_KEY` | GLM / Zhipu API key |
 | `OLLAMA_BASE_URL` | Ollama OpenAI-compatible endpoint, normally `http://127.0.0.1:11434/v1` |
@@ -303,15 +309,15 @@ Keep `.env` out of version control. API keys never belong in commits, browser st
 
 - You are responsible for permission to project or share copyrighted lyrics, sheet music, recordings, and the media you make from them.
 - Uploaded files, results, and drafts stay on your computer. Text and images leave it only when a cloud model you chose works on them.
-- **Download finished files right away.** Each time the app starts, it deletes results and uploads older than one hour, except those in the Songs Library or in a video draft. Files made with `msp slides` or by an agent are kept.
-- Drafts stay when you change pages. **Clear current content** removes the draft and any analysis files that nothing else uses.
+- **Download finished files right away.** Each time the app starts, it deletes results and uploads older than one hour, except those in the Songs Library or in a video draft. Pictures and score crops you uploaded stay while there is any video draft. Files made with `msp slides` or by an agent are kept.
+- Drafts stay when you change pages. **Clear current content** removes the draft, and the analysis files and results that the Songs Library does not use. If the library cannot be read, those files stay.
 - Large speech, score, and vision models can need more memory than a small computer has. Choose smaller ones when needed.
 
 - [Remotion](https://www.remotion.dev/docs/license), which makes the videos, has its own license. It is free for individuals, non-profits, and companies of up to three people; larger companies need a paid license.
 
 ## What we tested
 
-Automatic checks run the slides-only install on Windows, macOS, and Linux, and every part together on Linux only. By hand, we made slides and a short video on Windows, and installed the slides-only app from scratch on Linux. We have not tried any cloud model, the Songs Library with a real database, the Mac service script, or videos on macOS and Linux. On Linux, Chinese text in videos may need a Chinese font such as Noto Sans CJK.
+Automatic checks run the slides-only install on Windows, macOS, and Linux, and every part together on Linux only. By hand, we made slides and a short video on Windows, and installed the slides-only app from scratch on Linux. We saved slides to the Songs Library in a real PostgreSQL database and opened them again. We have not tried any cloud model, saved videos in the library, the Mac service script, or videos on macOS and Linux. On Linux, Chinese text in videos may need a Chinese font such as Noto Sans CJK.
 
 ## Contributing
 

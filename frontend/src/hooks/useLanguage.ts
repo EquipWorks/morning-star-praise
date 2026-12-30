@@ -591,7 +591,7 @@ export const UI_TEXT: Record<UILanguage, TextDict> = {
       filterVideo: '视频',
       emptyTitle: '还没有已生成的作品',
       emptyBody: '每次成功生成 PPT 或视频后都会自动保存到这里。',
-      dbUnavailable: '现在无法读取歌曲库。它需要一个 PostgreSQL 数据库（参见 README 的“数据库”一节）。',
+      dbUnavailable: '现在无法读取诗歌库。它需要一个 PostgreSQL 数据库（参见 README 的“数据库”一节）。',
       download: '下载',
       resume: '恢复会话',
       delete: '删除',
@@ -661,7 +661,7 @@ export const UI_TEXT: Record<UILanguage, TextDict> = {
         'Install Ollama and download a model, or add an API key to backend/.env': '安装 Ollama 并下载一个模型，或在 backend/.env 里填写 API key',
         'Set DATABASE_URL in backend/.env': '在 backend/.env 里设置 DATABASE_URL',
         'Start the database that DATABASE_URL in backend/.env points to': '启动 backend/.env 里 DATABASE_URL 指向的数据库',
-        'Old results are kept until the Songs Library can be read. If you do not use it, remove DATABASE_URL from backend/.env': '在能读取歌曲库之前，旧结果会一直保留，不会自动清理。如果你不用歌曲库，请从 backend/.env 里删掉 DATABASE_URL',
+        'Old results are kept until the Songs Library can be read. If you do not use it, remove DATABASE_URL from backend/.env': '在能读取诗歌库之前，旧结果会一直保留，不会自动清理。如果你不用诗歌库，请从 backend/.env 里删掉 DATABASE_URL',
       },
     },
     slideDeck: {

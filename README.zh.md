@@ -80,8 +80,8 @@ uv run --project backend msp serve
 |---|---|---|
 | 歌词视频 | `uv sync --project backend --inexact --extra video`<br>`npm ci --prefix remotion` | |
 | 乐谱截图 | `uv sync --project backend --inexact --extra sheet` | [poppler](#ffmpeg-和-poppler)，用于 PDF 乐谱 |
-| 较难识别的扫描谱 | `uv sync --project backend --inexact --extra sheet-omr` | 先装上面的“乐谱截图” |
-| YouTube 歌词 | `uv sync --project backend --inexact --extra youtube` | [ffmpeg](#ffmpeg-和-poppler)。从视频画面读歌词，还需要下面的 AI 一项 |
+| 较难识别的扫描谱 | `uv sync --project backend --inexact --extra sheet-omr` | |
+| YouTube 歌词 | `uv sync --project backend --inexact --extra youtube` | 读字幕不需要别的。从视频画面读歌词，还需要 Node.js、[ffmpeg](#ffmpeg-和-poppler) 和下面的 AI 一项 |
 | 翻译和识别图片 | `uv sync --project backend --inexact --extra llm` | [Ollama 或 API key](#设置-ai-模型)。识别 PDF 还需要“乐谱截图”和 poppler |
 | 诗歌库 | `uv sync --project backend --inexact --extra library` | [PostgreSQL 数据库](#数据库) |
 
@@ -126,6 +126,8 @@ uv run --project backend msp doctor
 
 4. 重启程序，它会自动建好数据表。
 
+如果程序读不到数据库，就会保留全部旧成品，不做清理，因为存过的诗歌可能还需要它们。`msp doctor` 会告诉你。不用诗歌库的话，删掉 `DATABASE_URL` 那一行并重启，就会恢复平常的清理。
+
 ### 内存与下载大小
 
 只做幻灯片时，Python 组件约占 60 MB 磁盘空间；全部安装约 940 MB。这不包括以下内容（大小在 Windows 上测得）：
@@ -147,17 +149,17 @@ uv run --project backend msp doctor
 
 也就是说，标称 24 GB 的电脑使用 9B，标称 32 GB 的使用 Qwen3.8。电脑报告的内存常比标称的少一些，所以界限定得略低。
 
-**为什么不是都用最新的模型？** 到 2026 年 12 月，Ollama 上的 Qwen4 和 Qwen3.8 各只有一种大小，分别是 37 GB 和 18 GB。只有 Qwen3.5 提供又小又能看图的模型。`msp doctor` 和设置页会显示适合你的 `ollama pull` 命令。在设置或 `backend/.env` 里选定的模型始终优先。如果你下载了其他模型，请到设置里选择。
+**为什么不是都用最新的模型？** 到 2026 年 12 月，Ollama 上的 Qwen4 和 Qwen3.8 各只有一种大小，分别是 37 GB 和 18 GB。只有 Qwen3.5 提供又小又能看图的模型。`msp doctor` 和设置页会显示适合你的 `ollama pull` 命令。在设置或 `backend/.env` 里选定的模型始终优先。如果你下载了其他模型，请到设置里选择：没有适合这台电脑内存的模型时，设置页会列出已安装的模型，旁边有“使用这个模型”按钮。
 
 以下是在一台台式机上的实测：先只用 4 个处理器线程、不用显卡，再使用 RTX 5090 显卡。较旧的笔记本会更慢：
 
 | 模型 | 翻译两节较短的歌词 | 识别一页双语测试谱 | 内存峰值 |
 |---|---|---|---|
 | **只用处理器** | | | |
-| Qwen3.5 2B | 9 秒，漏掉一节 | 46 秒 | 3.1 GB |
-| Qwen3.5 4B | 15 秒 | 66 秒 | 4.2 GB |
+| Qwen3.5 2B | 9 秒，漏掉一节 | 37 秒 | 3.1 GB |
+| Qwen3.5 4B | 15 秒 | 54 秒 | 4.2 GB |
 | Qwen3.5 9B | 26 秒 | 82 秒 | 7.2 GB |
-| Qwen3.8 27B | 82 秒 | 207 秒 | 19.1 GB |
+| Qwen3.8 27B | 82 秒 | 218 秒 | 19.1 GB |
 | **使用显卡** | | | |
 | Qwen3.5 9B | 0.5 秒 | 1.2 秒 | 显存 6.9 GB |
 | Qwen3.8 27B | 1.0 秒 | 1.6 秒 | 显存 17.8 GB |
@@ -168,7 +170,8 @@ uv run --project backend msp doctor
 | Whisper `medium` | 74 秒 | 2.5 GB |
 
 - 用时不含载入模型的时间，第一次载入需要几秒到半分钟。
-- 四个模型都正确识别了测试页。测试页是我们自己画的，真实的扫描谱会更难。翻译结果一定要核对。
+- **识别双语页面：** 我们画了四种双语页面，让每个模型各识别最多十次。两种语言都完整正确的次数：Qwen3.8 40 次中有 39 次，9B 40 次中有 33 次，Qwen4 20 次中有 18 次，4B 40 次中有 20 次，2B 40 次中只有 11 次，其中 14 次漏掉了整整一种语言。如果音符下面叠着好几节双语歌词，9B 和 Qwen4 还可能把句子放到别的节里。
+- 所以识别双语页面请用 9B 或更大的模型，并且一定要核对歌词和翻译。真实的扫描谱比我们画的页面更难。
 - **32 GB 的电脑如果没有较强的显卡，Qwen3.8 准确但很慢：** 翻译两节要一分多钟，识别一页要三到四分钟。请先关闭其他大型程序。如果觉得太慢，可以下载 `qwen3.5:9b`，并在设置里选择它。
 - 内存是 8 GB 时，2B 的翻译较差。可以关掉其他程序后试用 4B（在设置里选择），或人工翻译、使用云端模型。
 - 9B 和 27B 只用处理器的用时，是在电脑同时忙于其他工作时测的，可能偏高。测试 4B 时用的是 Hugging Face 上同样大小的版本。Qwen4 在这台电脑上试用过，但没有测量内存；它的界限按下载大小估计。
@@ -178,6 +181,8 @@ uv run --project backend msp doctor
 1. 取得新代码：运行 `git pull`，或下载新的 ZIP 并解压。
 2. 新的 ZIP 会得到一个新文件夹。请从旧文件夹复制这些内容（如果有）：`backend/.env`、`backend/output`、`backend/agent_output`、`backend/uploads`，以及你自己上传的背景，也就是 `backend/data/backgrounds/defaults` 里以 `custom_` 开头的文件。背景可以照常使用，但你取的名称和标签不会一起复制。
 3. 把上表里你用到的 `uv sync` 命令再运行一次。如果你制作视频，也再运行一次 `npm ci --prefix remotion`。其余部分由 `msp serve` 自动更新。
+4. 如果你以前在 `localhost:5173` 使用，现在的地址是 `localhost:8000`，而浏览器按地址分别保存设置。**请在设置里重新选择模型和默认值。** 想看看旧设置，或以后继续用旧地址，请用 `uv run --project backend msp serve --port 5173` 启动。没做完的草稿只保存在当时的那个浏览器标签页里，请先做完再更新。
+5. 如果 `backend/.env` 里有 `DATABASE_URL`，请安装“诗歌库”组件；不用诗歌库就删掉这一行。否则旧成品会一直保留，不会自动清理。
 
 ### 其他运行方式
 
@@ -248,13 +253,14 @@ Claude Code、Codex 等 agent 可以替你制作幻灯片，也可以按你们�
 | `DATABASE_URL` | 诗歌库使用的 PostgreSQL 连接，见[数据库](#数据库) |
 | `BACKEND_HOST` / `BACKEND_PORT` | 程序监听的地址和端口，默认 `127.0.0.1` 和 `8000` |
 | `FRONTEND_URL` | 允许访问的前端地址，默认为 `http://localhost:5173` |
-| `LLM_TEXT_PROVIDER` | `openai`、`anthropic`、`gemini`、`minimax`、`qwen`、`glm`、`ollama`，或留空。网页设置优先 |
-| `LLM_VISION_PROVIDER` | 用于 OCR 和图片分析的服务商 |
+| `LLM_TEXT_PROVIDER` | `openai`、`anthropic`、`gemini`、`minimax`、`qwen`、`glm`、`ollama`，留空则关闭。网页设置优先 |
+| `LLM_VISION_PROVIDER` | 用于 OCR 和图片分析的服务商，也可以留空 |
 | `LLM_TEXT_MODEL` / `LLM_VISION_MODEL` | 可选，指定模型名称。对所有服务商都有效，更换服务商前请先清空 |
 | `OPENAI_API_KEY` | OpenAI API key |
 | `ANTHROPIC_API_KEY` | Anthropic API key |
 | `GOOGLE_API_KEY` | Gemini API key |
 | `MINIMAX_API_KEY` | MiniMax API key |
+| `MINIMAX_BASE_URL` | MiniMax key 所属地区的地址，见 `backend/.env.example` |
 | `DASHSCOPE_API_KEY` | 通义千问（阿里云 DashScope）API key |
 | `ZHIPU_API_KEY` | 智谱 GLM API key |
 | `OLLAMA_BASE_URL` | Ollama 的 OpenAI 兼容地址，一般是 `http://127.0.0.1:11434/v1` |
@@ -303,15 +309,15 @@ Claude Code、Codex 等 agent 可以替你制作幻灯片，也可以按你们�
 
 - 投影或分享受版权保护的歌词、乐谱、录音，以及由它们制作的成品，须由你自行取得许可。
 - 上传的文件、成品和草稿都留在你的电脑上。只有你选择的云端模型处理文字或图片时，这些内容才会发出去。
-- **成品做好后请马上下载。** 程序每次启动时，会删除一小时以前的成品和上传文件，只保留诗歌库和视频草稿用到的。用 `msp slides` 或由 agent 制作的文件不会被删除。
-- 切换页面后草稿仍会保留。点击“清除当前内容”会删除草稿，以及没有其他地方使用的分析文件。
+- **成品做好后请马上下载。** 程序每次启动时，会删除一小时以前的成品和上传文件，只保留诗歌库和视频草稿用到的。只要还有视频草稿，你上传的图片和乐谱截图都会保留。用 `msp slides` 或由 agent 制作的文件不会被删除。
+- 切换页面后草稿仍会保留。点击“清除当前内容”会删除草稿，以及诗歌库没有用到的分析文件和成品。如果读不到诗歌库，这些文件会保留。
 - 大型语音、识谱和视觉模型可能超出小型电脑的内存，请按需要选择较小的模型。
 
 - 生成视频用的 [Remotion](https://www.remotion.dev/docs/license) 有自己的许可证。个人、非营利机构和不超过三人的公司可以免费使用，更大的公司需要付费。
 
 ## 测试范围
 
-自动检查在 Windows、macOS 和 Linux 上测试只做幻灯片的安装，全部功能只在 Linux 上一起测试。我们在 Windows 上动手做过幻灯片和一段短视频，也在 Linux 上从头安装过只做幻灯片的版本。云端模型、连接真实数据库的诗歌库、Mac 服务脚本，以及在 macOS 和 Linux 上制作视频，都还没有试过。在 Linux 上，视频里的中文可能需要先安装中文字体，例如 Noto Sans CJK。
+自动检查在 Windows、macOS 和 Linux 上测试只做幻灯片的安装，全部功能只在 Linux 上一起测试。我们在 Windows 上动手做过幻灯片和一段短视频，也在 Linux 上从头安装过只做幻灯片的版本。我们也把幻灯片存进了真实的 PostgreSQL 诗歌库，并重新打开过。云端模型、诗歌库里的视频、Mac 服务脚本，以及在 macOS 和 Linux 上制作视频，都还没有试过。在 Linux 上，视频里的中文可能需要先安装中文字体，例如 Noto Sans CJK。
 
 ## 参与贡献
 
