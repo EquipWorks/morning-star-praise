@@ -259,7 +259,7 @@ def _ensure_oemer_weights() -> None:
     chk_path = os.path.join(MODULE_PATH, "checkpoints/unet_big/model.onnx")
     if os.path.exists(chk_path):
         return
-    logger.warning("oemer weights missing — downloading (~500 MB, one-time)")
+    logger.warning("oemer weights missing — downloading (~220 MB, one-time)")
     for title, url in CHECKPOINTS_URL.items():
         save_dir = "unet_big" if title.startswith("1st") else "seg_net"
         save_dir = os.path.join(MODULE_PATH, "checkpoints", save_dir)
@@ -272,7 +272,7 @@ def _ensure_oemer_weights() -> None:
 
 class OemerBackend:
     """oemer-based OMR. Exposes staff bounding boxes in the original image
-    coordinate system. Model weights (~500 MB) download on first use."""
+    coordinate system. Model weights (~220 MB) download on first use."""
 
     def detect_staffs(self, image_paths: list[Path]) -> list[StaffBox]:
         import tempfile
@@ -694,7 +694,7 @@ def render_clean_pages(upload_pages: list[Path], work_dir: Path) -> list[Path]:
         xml_path = run_homr(page_path, homr_work)
 
         # Fallback: oemer. Keep the app usable when homr isn't set up. Without
-        # Verovio its result could not be drawn, so skip the ~500 MB model
+        # Verovio its result could not be drawn, so skip the ~220 MB model
         # download and let the caller crop the original scan.
         if xml_path is None:
             if not (is_installed("sheet-omr") and _can_draw_musicxml()):
