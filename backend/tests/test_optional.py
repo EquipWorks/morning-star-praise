@@ -55,7 +55,7 @@ def test_score_that_cannot_be_drawn_is_cropped_instead(monkeypatch, tmp_path):
 def _oemer(monkeypatch, folder, download):
     oemer = ModuleType("oemer.ete")
     oemer.MODULE_PATH = str(folder)
-    oemer.CHECKPOINTS_URL = {name: f"https://example.test/{name}" 
+    oemer.CHECKPOINTS_URL = {name: f"https://example.test/{name}"
                              for name in ("1st_model.onnx", "1st_weights.h5", "2nd_model.onnx", "2nd_weights.h5")}
     oemer.download_file = download
     monkeypatch.setitem(sys.modules, "oemer", ModuleType("oemer"))

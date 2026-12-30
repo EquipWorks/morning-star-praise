@@ -162,9 +162,11 @@ _DESCRIPTIONS = frozenset("""
 """.split())
 # Of these, only a single text describes the page. Several may be lyrics.
 _CAPTIONS = frozenset("subtitle source".split())
-# A title or a person in several parts: {"title": {"zh": "...", "en": "..."}}.
+# A title or a person can come in parts: {"title": {"zh": "...", "en": "..."}}.
+_NAMES = frozenset("title titleen titlezh songtitle composer author lyricist arranger translator".split())
 _NAME_PARTS = frozenset("""
-    zh en zhhans zhhant zhcn zhtw chinese english main original name first last born died birth death dates role
+    zh en zhhans zhhant zhcn zhtw chinese english main original name first last born died birth death dates years role
+    text pinyin traditional simplified
 """.split())
 # These say what a verse is, but a model may also put its lines there.
 _VERSE_NAMES = frozenset("number label name type kind section versetype verselabel stanza voice voices".split())
@@ -197,6 +199,10 @@ def _texts(value) -> list[str]:
     return [value.strip()] if isinstance(value, str) and value.strip() else []
 
 
+def _is_part_of_name(name, value) -> bool:
+    return isinstance(value, str) and "\n" not in value.strip() and _plain(name) in _NAME_PARTS
+
+
 def _words(value, *, remarks: bool = False) -> list[str]:
     """Every text in an answer that may be lyrics, in order. A verse can also be
     inside a description, as in {"section": {"lines": [...]}}. ``remarks`` adds
@@ -212,8 +218,9 @@ def _words(value, *, remarks: bool = False) -> list[str]:
             if remarks and plain_name in _CAPTIONS and isinstance(inner, (dict, list)):
                 pass
             elif plain_name in _DESCRIPTIONS or (plain_name in _REMARKS and not remarks):
-                inner = [{k: v for k, v in part.items() if not (isinstance(v, str) and _plain(k) in _NAME_PARTS)}
-                         for part in parts if isinstance(part, dict)]
+                inner = [part for part in parts if isinstance(part, dict)]
+                if plain_name in _NAMES:
+                    inner = [{k: v for k, v in part.items() if not _is_part_of_name(k, v)} for part in inner]
             elif plain_name in _VERSE_NAMES:
                 inner = [v for v in parts if isinstance(v, (dict, list)) or not _names_a_verse(v)]
             words += _words(inner, remarks=remarks)
@@ -242,9 +249,10 @@ def _verse_lines(verse) -> tuple[list[str], bool]:
 _LEAD_IN_RE = re.compile(
     r"(?:(?:sure|certainly|of course|okay|ok)\s*[,.!:]\s*)?here(?:'s|’s| is| are) (?:the|your) "
     r"(?:(?:extracted|requested|strict|song|sheet|music|structured|complete) )*"
-    r"(?:json|lyrics|output|result)(?: (?:json|object|output|in json(?: format)?))?\s*[:.]?"
+    r"(?:json|lyrics|output|result)(?: (?:json|object|output|in json(?: format)?))?"
+    r"(?: you (?:requested|asked for)| from the (?:sheet music|image|picture|page|score))?\s*[:.]?"
     r"|(?:json|output|result)\s*:?|\[?page \d+\]?:?"
-    r"|(?:以下是|[這这]是)(?:提取的|[識识][別别]的|[擷撷]取的)?(?:json|歌[詞词]|[結结]果)\s*[:：]?"
+    r"|(?:以下是|[這这]是)(?:[從从][圖图]片中)?(?:提取的|[識识][別别]的|[擷撷]取的)?(?:json|歌[詞词](?:的 ?json)?|[結结]果)\s*[:：]?"
     r"|(?:提取的|[識识][別别]的)?(?:json|歌[詞词]|[結结]果)如下[:：]?")
 
 
@@ -272,7 +280,7 @@ def _parse_structured_lyrics(raw: str) -> dict | None:
         if not brace:
             return None
         # Text around the JSON could be more lyrics, but not "Here is the JSON:".
-        before = stripped[:brace.start()].strip("` \r\n").removesuffix("json").strip("` \r\n")
+        before = re.sub(r"```json\s*$", "", stripped[:brace.start()]).strip("` \r\n")
         around = bool(stripped[brace.end():].strip("` \r\n")) or (
             bool(before) and not _LEAD_IN_RE.fullmatch(before.lower()))
         try:

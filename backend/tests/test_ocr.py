@@ -261,6 +261,7 @@ def test_brackets_around_or_before_the_answer(monkeypatch, tmp_path, form, check
 @pytest.mark.parametrize("about", [
     {"title": {"zh": "奇異恩典", "en": "Amazing Grace"}}, {"composer": {"name": "Someone", "born": "1800"}},
     {"author": [{"name": "Someone"}, {"name": "Another"}]}, {"confidence": "high", "lang": "zh-hant"},
+    {"title": {"text": "Amazing Grace", "pinyin": "Qiyi"}},
 ])
 def test_a_description_in_parts_is_not_sung(monkeypatch, tmp_path, about):
     cover = _read_pages(monkeypatch, tmp_path, _verses((1, EN)), json.dumps({**about, "verses": []}))
@@ -270,6 +271,18 @@ def test_a_description_in_parts_is_not_sung(monkeypatch, tmp_path, about):
     # A verse can be in there too.
     verse = json.dumps({"title": {"zh": "奇異恩典", "text": ["Third line"]}, "verses": [{"number": 1, "lines": EN}]})
     assert _read_picture(monkeypatch, tmp_path, verse)["plain_pages"] == [1]
+
+
+@pytest.mark.parametrize("name, words", [
+    ("language", {"zh": "奇異恩典", "en": "Amazing grace"}), ("page", {"zh": "奇異恩典"}), ("key", {"main": "Third line"}),
+    ("reference", {"original": "Third line"}), ("title", {"zh": "奇異恩典\n何等甘甜"}),
+    ("title", {"lyrics": "Third line"}), ("composer", {"zh": ["奇異恩典", "何等甘甜"]}),
+])
+def test_words_in_other_descriptions_are_named_to_check(monkeypatch, tmp_path, name, words):
+    good = {"number": 1, "lines": EN}
+    for answer in ({"verses": [good], name: words}, {"verses": [good, {name: words}]},
+                   {"verses": [good, {"lines": [], name: words}]}):
+        assert _read_picture(monkeypatch, tmp_path, json.dumps(answer))["plain_pages"] == [1]
 
 
 @pytest.mark.parametrize("name", ["subtitle", "source"])
@@ -287,6 +300,8 @@ def test_a_usual_label_needs_no_check(monkeypatch, tmp_path, label):
 @pytest.mark.parametrize("before, check", [
     ("Here is love, vast as the ocean", True), ("Were you there", True), ("Here are the words of life:", True),
     ("Here is the extracted JSON:", False), ("Sure! Here are the lyrics in JSON format:", False),
+    ("Here are the extracted lyrics from the sheet music:", False), ("Here is the JSON you requested:", False),
+    ("here is the json", False), ("Here is the JSON:\n```json", False), ("以下是从图片中提取的歌词：", False),
     ("以下是提取的歌词：", False), ("结果如下：", False),
 ])
 def test_only_a_usual_opening_is_not_lyrics(monkeypatch, tmp_path, before, check):
