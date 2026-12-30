@@ -1,0 +1,95 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Leo Song
+/** Opening a song from the Songs Library shows that song and nothing else. */
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import {
+  hasUnsavedWork, restorePageSnapshot, takePageSnapshot, videoPageFields,
+} from '../src/utils/pageSnapshot.ts';
+import { currentWordDraftSignature, fieldsFromWordDraft } from '../src/utils/wordLyricsHandoff.ts';
+
+const WORD = {
+  title: '我知谁掌管明天', titleEn: 'I Know Who Holds Tomorrow',
+  collectionZh: '教会圣诗', collectionEn: 'Hymns',
+  primaryLyrics: '我不知明天将如何', secondaryLyrics: "I don't know about tomorrow",
+  combinedLyrics: "我不知明天将如何\nI don't know about tomorrow",
+};
+const PREFIX = { lyrics: 'lyrics.', 'worship-video': 'worshipVideo.' };
+
+function tab(entries: Record<string, unknown> = {}): Storage {
+  const map = new Map(Object.entries(entries).map(([k, v]) => [k, JSON.stringify(v)]));
+  return {
+    get length() { return map.size; },
+    key: (i: number) => [...map.keys()][i] ?? null,
+    getItem: (k: string) => map.get(k) ?? null,
+    setItem: (k: string, v: string) => { map.set(k, v); },
+    removeItem: (k: string) => { map.delete(k); },
+    clear: () => map.clear(),
+  };
+}
+
+const video = (snapshot: Record<string, unknown>, files = {}) =>
+  videoPageFields({ snapshot, analysisId: null, filename: null, srtFilename: null, ...files });
+
+for (const page of ['lyrics', 'worship-video'] as const) {
+  test(`${page}: empty fields stay empty after a Word import and another song`, () => {
+    const p = PREFIX[page];
+    const storage = tab({
+      'app.wordLyricsSharedDraft': WORD,
+      [`${p}title`]: 'Another song', [`${p}titleEn`]: 'Another', [`${p}composer`]: 'Someone',
+      [`${p}analysisId`]: 'old', [`${p}job`]: { status: 'done' }, [`${p}wordDraftSignature`]: '',
+    });
+    const saved = { title: 'Amazing Grace', titleEn: '', collectionZh: null, lyrics: 'Amazing grace' };
+    restorePageSnapshot(page, page === 'lyrics' ? saved : video(saved), storage);
+
+    const { wordDraftSignature, ...shown } = takePageSnapshot(page, storage);
+    // The page fills empty fields only from a Word draft it has not seen.
+    assert.equal(wordDraftSignature, currentWordDraftSignature(storage));
+    assert.notEqual(wordDraftSignature, '');
+    assert.deepEqual(shown, { title: 'Amazing Grace', titleEn: '', lyrics: 'Amazing grace' });
+  });
+
+  test(`${page}: asks only when something would be lost`, () => {
+    const p = PREFIX[page];
+    const storage = tab({ [`${p}language`]: 'en', [`${p}maxLines`]: 4, [`${p}title`]: ' ' });
+    assert.equal(hasUnsavedWork(page, storage), false);
+    storage.setItem(`${p}lyrics`, '"typed by hand"');
+    assert.equal(hasUnsavedWork(page, storage), true);
+    restorePageSnapshot(page, { title: 'Saved', lyrics: 'Saved words' }, storage);
+    assert.equal(hasUnsavedWork(page, storage), false); // still in the library
+    storage.setItem(`${p}lyrics`, '"Saved words, corrected"');
+    assert.equal(hasUnsavedWork(page, storage), true);
+  });
+}
+
+test('YouTube and score pages ask too', () => {
+  assert.equal(hasUnsavedWork('youtube', tab({ 'youtube.frames': [{ text: 'a' }] })), true);
+  assert.equal(hasUnsavedWork('ocr', tab({ 'ocr.rawLyrics': 'a' })), true);
+  assert.equal(hasUnsavedWork('ocr', tab({ 'youtube.lyrics': 'a', 'ocr.slides': [] })), false);
+});
+
+test('a saved video brings its own files, spacing and edits', () => {
+  const storage = tab({ 'worshipVideo.timingEdits.a1': { 0: { start: 1 } } });
+  restorePageSnapshot('worship-video', video(
+    { title: 'A', lineSpacing: 1.2, primaryFontSize: null },
+    { analysisId: 'a1', filename: 'a.mp4', srtFilename: 'a.srt' },
+  ), storage);
+  const shown = takePageSnapshot('worship-video', storage);
+  assert.equal(shown.analysisId, 'a1');
+  assert.equal((shown.job as { video_filename: string }).video_filename, 'a.mp4');
+  assert.deepEqual([shown.lineSpacing, shown.englishLineSpacing, shown.primaryFontSize], [1.2, 1.2, null]);
+  assert.deepEqual(shown['timingEdits.a1'], { 0: { start: 1 } });
+  assert.equal(video({ chineseLineSpacing: null, englishLineSpacing: 1.5 }).lineSpacing, null);
+});
+
+test('a Word draft fills an empty page or its own song, never another one', () => {
+  const draft = { ...WORD, lyrics: WORD.primaryLyrics };
+  const empty = { title: '', titleEn: '', collectionZh: '', collectionEn: '', lyrics: '' };
+  assert.equal(fieldsFromWordDraft(empty, draft).lyrics, WORD.primaryLyrics);
+  assert.deepEqual(
+    fieldsFromWordDraft({ ...empty, title: WORD.title, lyrics: 'edited' }, draft),
+    { titleEn: WORD.titleEn, collectionZh: WORD.collectionZh, collectionEn: WORD.collectionEn });
+  for (const title of ['Amazing Grace', '']) {
+    assert.deepEqual(fieldsFromWordDraft({ ...empty, title, lyrics: 'Amazing grace' }, draft), {});
+  }
+});

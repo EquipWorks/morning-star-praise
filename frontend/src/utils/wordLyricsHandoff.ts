@@ -89,8 +89,10 @@ export function saveWordLyricsDraft(payload: SharedWordLyricsDraft): void {
   window.sessionStorage.setItem(SHARED_DRAFT_KEY, JSON.stringify(payload));
 }
 
-export function readWordLyricsDraft(): SharedWordLyricsDraft | null {
-  const raw = window.sessionStorage.getItem(SHARED_DRAFT_KEY);
+export function readWordLyricsDraft(
+  storage: Storage = window.sessionStorage,
+): SharedWordLyricsDraft | null {
+  const raw = storage.getItem(SHARED_DRAFT_KEY);
   if (!raw) return null;
   try {
     return JSON.parse(raw) as SharedWordLyricsDraft;
@@ -107,6 +109,31 @@ export function wordLyricsDraftSignature(payload: SharedWordLyricsDraft): string
     hash = Math.imul(hash, 16777619);
   }
   return (hash >>> 0).toString(36);
+}
+
+/** '' without a draft. */
+export function currentWordDraftSignature(storage: Storage = window.sessionStorage): string {
+  const draft = readWordLyricsDraft(storage);
+  return draft ? wordLyricsDraftSignature(draft) : '';
+}
+
+export interface SongFields {
+  title: string;
+  titleEn: string;
+  collectionZh: string;
+  collectionEn: string;
+  lyrics: string;
+  translatedLyrics?: string;
+}
+
+/** The empty fields of a page that the Word draft can fill: none when the page
+ *  already has the lyrics of another song. */
+export function fieldsFromWordDraft(page: SongFields, draft: SongFields): Partial<SongFields> {
+  const same = (name: 'title' | 'lyrics') => page[name].trim() === draft[name].trim();
+  const sameSong = page.title.trim() ? same('title') : same('lyrics');
+  if (page.lyrics.trim() && !sameSong) return {};
+  const names = (Object.keys(page) as (keyof SongFields)[]).filter((name) => !page[name]?.trim());
+  return Object.fromEntries(names.map((name) => [name, draft[name] ?? '']));
 }
 
 export function clearWordLyricsDraft(): void {

@@ -4,8 +4,8 @@ import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useUILanguage, UI_TEXT } from '../hooks/useLanguage';
 import { usePersistedState } from '../hooks/usePersistedState';
-import { RESUME_KEY_PREFIX } from '../hooks/useResumeSnapshot';
-import { restorePageSnapshot } from '../utils/pageSnapshot';
+import { forgetStoredFiles, hasStoredFile } from '../hooks/usePersistedFile';
+import { hasUnsavedWork, PAGE_FILES, restorePageSnapshot, videoPageFields } from '../utils/pageSnapshot';
 import {
   deleteLibraryItem,
   getLibraryItem,
@@ -60,6 +60,9 @@ export default function SongsLibraryPage() {
   };
 
   const handleResume = async (item: LibraryItem) => {
+    const page = item.source_page;
+    const files = PAGE_FILES[page];
+    if ((hasUnsavedWork(page) || await hasStoredFile(files)) && !window.confirm(t.replaceConfirm)) return;
     // Grab fresh detail so Resume reflects the current file/analysis availability.
     let snapshot: Record<string, unknown> = item.input_snapshot || {};
     let analysisExists = false;
@@ -72,24 +75,16 @@ export default function SongsLibraryPage() {
     } catch {
       /* fall back to cached snapshot on DB blip */
     }
-    if (item.source_page !== 'worship-video') {
-      restorePageSnapshot(item.source_page, snapshot);
-      navigate(PAGE_ROUTE[item.source_page]);
-      return;
-    }
-    const payload = {
-      snapshot,
-      source_page: item.source_page,
-      analysis_id: item.analysis_id,
-      analysis_exists: analysisExists,
-      filename: item.filename,
-      srt_filename: srtFilename,
-    };
-    window.sessionStorage.setItem(
-      RESUME_KEY_PREFIX + item.source_page,
-      JSON.stringify(payload),
-    );
-    navigate(PAGE_ROUTE[item.source_page]);
+    await forgetStoredFiles(files);
+    restorePageSnapshot(page, page === 'worship-video'
+      ? videoPageFields({
+          snapshot,
+          analysisId: analysisExists ? item.analysis_id : null,
+          filename: item.filename,
+          srtFilename,
+        })
+      : snapshot);
+    navigate(PAGE_ROUTE[page]);
   };
 
   const handleDelete = async (item: LibraryItem) => {

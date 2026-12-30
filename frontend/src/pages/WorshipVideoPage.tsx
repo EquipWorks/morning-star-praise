@@ -9,7 +9,6 @@ import ClearCurrentButton from '../components/shared/ClearCurrentButton';
 import { useUILanguage, UI_TEXT } from '../hooks/useLanguage';
 import { usePersistedState } from '../hooks/usePersistedState';
 import { usePersistedFile } from '../hooks/usePersistedFile';
-import { useResumeSnapshot } from '../hooks/useResumeSnapshot';
 import { useTemplateDefaults } from '../hooks/useTemplateDefaults';
 import {
   analyzeSheet,
@@ -33,6 +32,8 @@ import {
 import type { BackgroundInfo } from '../types';
 import {
   consumeVideoHandoff,
+  currentWordDraftSignature,
+  fieldsFromWordDraft,
   readWordLyricsDraft,
   wordLyricsDraftSignature,
 } from '../utils/wordLyricsHandoff';
@@ -199,85 +200,6 @@ export default function WorshipVideoPage() {
     return () => window.clearInterval(poll);
   }, [job, setJob]);
 
-  useResumeSnapshot<Partial<{
-    title: string;
-    titleEn: string;
-    collectionZh: string;
-    collectionEn: string;
-    composer: string;
-    language: string;
-    lyrics: string;
-    selectedBgIds: number[];
-    lyricsSource: LyricsSource;
-    youtubeUrl: string;
-    usePptBackgrounds: boolean;
-    karaokeMode: boolean;
-    backgroundMotion: boolean;
-    lyricLeadSeconds: number;
-    showEndSlide: boolean;
-    showPageNumbers: boolean;
-    maxLines: number;
-    maxWidth: number;
-    primaryFontSize: number | null;
-    secondaryFontSize: number | null;
-    lineSpacing: number | null;
-    chineseLineSpacing: number | null;
-    englishLineSpacing: number | null;
-    extractedBgs: ExtractedBackground[];
-    sheetSession: string | null;
-    sheetCrops: SheetCrop[];
-  }>>('worship-video', (payload) => {
-    const s = payload.snapshot;
-    if (s.title != null) setTitle(s.title);
-    if (s.titleEn != null) setTitleEn(s.titleEn);
-    if (s.collectionZh != null) setCollectionZh(s.collectionZh);
-    if (s.collectionEn != null) setCollectionEn(s.collectionEn);
-    if (s.composer != null) setComposer(s.composer);
-    if (s.language != null) setLanguage(s.language);
-    if (s.lyrics != null) setLyrics(s.lyrics);
-    if (s.selectedBgIds != null) setSelectedBgIds(s.selectedBgIds);
-    if (s.lyricsSource != null) setLyricsSource(s.lyricsSource);
-    if (s.youtubeUrl != null) setYoutubeUrl(s.youtubeUrl);
-    // Older entries have none of these; the pictures here belong to another song.
-    setExtractedBgs(s.extractedBgs ?? []);
-    setSheetFile(null);
-    setSheetSession(s.sheetSession ?? null);
-    setSheetCrops(s.sheetCrops ?? []);
-    if (s.usePptBackgrounds != null) setUsePptBackgrounds(s.usePptBackgrounds);
-    if (s.karaokeMode != null) setKaraokeMode(s.karaokeMode);
-    if (s.backgroundMotion != null) setBackgroundMotion(s.backgroundMotion);
-    if (s.lyricLeadSeconds != null) setLyricLeadSeconds(s.lyricLeadSeconds);
-    if (s.showEndSlide != null) setShowEndSlide(s.showEndSlide);
-    if (s.showPageNumbers != null) setShowPageNumbers(s.showPageNumbers);
-    if (s.maxLines != null) setMaxLines(s.maxLines);
-    if (s.maxWidth != null) setMaxWidth(s.maxWidth);
-    if (s.primaryFontSize != null) setPrimaryFontSize(s.primaryFontSize);
-    if (s.secondaryFontSize != null) setSecondaryFontSize(s.secondaryFontSize);
-    const legacyLineSpacing = s.lineSpacing ?? null;
-    if (s.chineseLineSpacing != null || legacyLineSpacing != null) {
-      setChineseLineSpacing(s.chineseLineSpacing ?? legacyLineSpacing);
-    }
-    if (s.englishLineSpacing != null || legacyLineSpacing != null) {
-      setEnglishLineSpacing(s.englishLineSpacing ?? legacyLineSpacing);
-    }
-    // If the analysis cache is still on disk, pre-seed analysisId so
-    // "Edit video" works without re-analyzing. Filename from the prior
-    // render lets the user see the completed state immediately.
-    if (payload.analysis_exists && payload.analysis_id) {
-      setAnalysisId(payload.analysis_id);
-    }
-    if (payload.filename) {
-      setJob({
-        job_id: 'restored',
-        status: 'done',
-        stage: 'Complete',
-        progress: 100,
-        video_filename: payload.filename,
-        srt_filename: payload.srt_filename,
-      });
-    }
-  });
-
   useEffect(() => {
     const payload = consumeVideoHandoff();
     if (payload) {
@@ -300,8 +222,7 @@ export default function WorshipVideoPage() {
       setOccurrences([]);
       setEditMode(false);
       setError('');
-      const shared = readWordLyricsDraft();
-      if (shared) setWordDraftSignature(wordLyricsDraftSignature(shared));
+      setWordDraftSignature(currentWordDraftSignature());
       return;
     }
 
@@ -309,13 +230,17 @@ export default function WorshipVideoPage() {
     if (!shared) return;
     const signature = wordLyricsDraftSignature(shared);
     if (signature === wordDraftSignature) return;
-    if (!title.trim()) setTitle(shared.title);
-    if (!titleEn.trim()) setTitleEn(shared.titleEn);
-    if (!collectionZh.trim()) setCollectionZh(shared.collectionZh);
-    if (!collectionEn.trim()) setCollectionEn(shared.collectionEn);
-    if (!lyrics.trim()) setLyrics(shared.combinedLyrics);
+    const found = fieldsFromWordDraft(
+      { title, titleEn, collectionZh, collectionEn, lyrics },
+      { ...shared, lyrics: shared.combinedLyrics },
+    );
+    if (found.title) setTitle(found.title);
+    if (found.titleEn) setTitleEn(found.titleEn);
+    if (found.collectionZh) setCollectionZh(found.collectionZh);
+    if (found.collectionEn) setCollectionEn(found.collectionEn);
+    if (found.lyrics) setLyrics(found.lyrics);
     setWordDraftSignature(signature);
-    // The handoff is one-time and must win over any resumable library payload.
+    // Consume exactly once when the page mounts after a Word-lyrics handoff.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -466,8 +391,7 @@ export default function WorshipVideoPage() {
   };
 
   const handleClearCurrentContent = () => {
-    const shared = readWordLyricsDraft();
-    setWordDraftSignature(shared ? wordLyricsDraftSignature(shared) : '');
+    setWordDraftSignature(currentWordDraftSignature());
     if (analysisId) {
       void deleteWorshipAnalysis(analysisId).catch(() => {});
     }

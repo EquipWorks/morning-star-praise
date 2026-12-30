@@ -213,6 +213,7 @@ type TextDict = {
     resume: string;
     delete: string;
     deleteConfirm: string;
+    replaceConfirm: string;
     fileExpired: string;
     analysisExpired: string;
   };
@@ -598,6 +599,7 @@ export const UI_TEXT: Record<UILanguage, TextDict> = {
       resume: '恢复会话',
       delete: '删除',
       deleteConfirm: '确认删除这条记录？（原文件不会被删除）',
+      replaceConfirm: '那个页面里已经有内容。打开这首诗歌会替换它，未保存的内容将会丢失。要继续吗？',
       fileExpired: '文件已过期',
       analysisExpired: '分析缓存已过期，部分编辑功能不可用',
     },
@@ -900,6 +902,7 @@ export const UI_TEXT: Record<UILanguage, TextDict> = {
       resume: 'Resume',
       delete: 'Delete',
       deleteConfirm: 'Delete this library entry? (The output file is not removed.)',
+      replaceConfirm: 'That page already has content. Opening this song replaces it, and anything you have not saved is lost. Continue?',
       fileExpired: 'File expired',
       analysisExpired: 'Analysis cache expired — editor features limited',
     },

@@ -47,6 +47,16 @@ async function writeFile(key: string, file: File | null): Promise<void> {
   });
 }
 
+/** Whether a page still has one of these files. */
+export async function hasStoredFile(keys: string[]): Promise<boolean> {
+  const files = await Promise.all(keys.map((key) => readFile(key).catch(() => null)));
+  return files.some(Boolean);
+}
+
+export async function forgetStoredFiles(keys: string[]): Promise<void> {
+  await Promise.all(keys.map((key) => writeFile(key, null).catch(() => {})));
+}
+
 /** Persist a user-selected File across route changes and page reloads. */
 export function usePersistedFile(
   key: string,
