@@ -44,12 +44,13 @@ from urllib.parse import unquote, urlsplit, urlunsplit
 from app import hardware
 from app.config import settings
 from app.hardware import OLLAMA_MODELS, fitting_ollama_models, recommended_ollama_model
-from app.optional import ADD_KEY, CHOOSE_AI, CHOOSE_MODEL, require
+from app.optional import ADD_KEY, CHECK_SERVER, CHOOSE_AI, CHOOSE_MODEL, CHOOSE_PROVIDER, require
 
 logger = logging.getLogger(__name__)
 
 TextProvider = Literal["openai", "anthropic", "gemini", "minimax", "qwen", "glm", "ollama", ""]
 VisionProvider = TextProvider
+ModelKind = Literal["text", "vision"]
 
 
 class LLMError(RuntimeError):
@@ -63,6 +64,14 @@ class LLMDisabledError(LLMError):
 
 class NoModelListError(LLMError):
     """The server at OLLAMA_BASE_URL answers, but does not list its models."""
+
+
+class ServerProblemError(LLMError):
+    """The server at OLLAMA_BASE_URL answers, but refuses the login or fails."""
+
+
+class ModelListRefusedError(ServerProblemError):
+    """The server does not give its list of models. It may still answer with a named one."""
 
 
 class LLMUnsupportedError(LLMError):
@@ -116,21 +125,30 @@ def may_edit_images_with_gemini() -> bool:
     return active_vision_provider() == "gemini" and bool(settings.GOOGLE_API_KEY)
 
 
+def _model_in_env(kind: ModelKind, provider: str) -> str:
+    """LLM_*_MODEL belongs to the provider named next to it. When a request
+    chooses another one, that provider would not know the model."""
+    chosen, model = (
+        (settings.LLM_TEXT_PROVIDER, settings.LLM_TEXT_MODEL) if kind == "text"
+        else (settings.LLM_VISION_PROVIDER, settings.LLM_VISION_MODEL))
+    return model if chosen == provider else ""
+
+
 def active_text_model(provider: str) -> str:
-    return _text_model_cv.get() or settings.LLM_TEXT_MODEL or (
+    return _text_model_cv.get() or _model_in_env("text", provider) or (
         _default_ollama_model("text") if provider == "ollama" else DEFAULT_TEXT_MODELS.get(provider, "")
     )
 
 
 def active_vision_model(provider: str) -> str:
-    return _vision_model_cv.get() or settings.LLM_VISION_MODEL or (
+    return _vision_model_cv.get() or _model_in_env("vision", provider) or (
         _default_ollama_model("vision") if provider == "ollama" else DEFAULT_VISION_MODELS.get(provider, "")
     )
 
 
 # --------------------------------------------------------------------------
 # Per-provider defaults — picked to balance quality, cost, and availability.
-# Override any of these with LLM_TEXT_MODEL / LLM_VISION_MODEL env vars.
+# LLM_TEXT_MODEL / LLM_VISION_MODEL replace those of the providers named in .env.
 # --------------------------------------------------------------------------
 
 DEFAULT_TEXT_MODELS = {
@@ -190,7 +208,6 @@ _OLLAMA_LATEST = {
     "qwen3.5:9b": "qwen3.5:latest",
 }
 
-ModelKind = Literal["text", "vision"]
 _INSTALLED_TTL_SEC = 30
 _NO_ANSWER_TTL_SEC = 5
 _installed_cache: tuple[float, set[str]] | None = None
@@ -208,15 +225,27 @@ def _ollama_address() -> tuple[str, dict[str, str]]:
     except ValueError:
         clear = False
     if not clear:
-        raise LLMError(
+        raise ServerProblemError(
             "The address in OLLAMA_BASE_URL cannot be read. In a login, write special "
             "characters the way web addresses do, for example %23 for # and %2F for /."
         )
+    if url.scheme not in ("http", "https"):
+        raise ServerProblemError("The address in OLLAMA_BASE_URL is not complete. "
+                       "It should look like http://127.0.0.1:11434/v1")
     login, _, host = url.netloc.rpartition("@")
     headers = {}
     if login:
         headers["Authorization"] = "Basic " + base64.b64encode(unquote(login).encode()).decode()
     return urlunsplit((url.scheme, host, url.path, "", "")), headers
+
+
+_NO_MODEL_LIST = ("The server at {} answers, but does not list its models. "
+                  "In backend/.env, check OLLAMA_BASE_URL, or name the model "
+                  "after OLLAMA_TEXT_MODEL and OLLAMA_VISION_MODEL.")
+
+
+def _login_refused(base: str) -> str:
+    return f"The server at {base} refused the login. Check the login in OLLAMA_BASE_URL in backend/.env."
 
 
 def ask_ollama(path: str, payload: dict | None = None, timeout: float = 5) -> dict:
@@ -232,11 +261,24 @@ def ask_ollama(path: str, payload: dict | None = None, timeout: float = 5) -> di
             request.add_unredirected_header(name, value)
         with urllib.request.urlopen(request, timeout=timeout) as response:
             return json.load(response)
-    except (HTTPError, ValueError, HTTPException):
-        problem = NoModelListError
+    except HTTPError as exc:
+        status = exc.code
+    except ValueError:  # an answer, but not in Ollama's form
+        status = 404
+    except HTTPException:
+        status = 0
     except OSError:
-        problem = LLMError
-    raise problem(
+        status = None
+    # Raised here, not above, so that the first error with its address is not kept.
+    if status in (404, 405, 501):
+        raise NoModelListError(_NO_MODEL_LIST.format(base))
+    if status in (401, 403):
+        raise (ServerProblemError if status == 401 else ModelListRefusedError)(_login_refused(base))
+    if status is not None:
+        raise (ModelListRefusedError if status == 400 else ServerProblemError)(
+            f"The server at {base} does not work properly"
+            f"{f' (error {status})' if status else ''}. Check or restart it, then try again.")
+    raise LLMError(
         f"Ollama is not answering at {base}. Install it from https://ollama.com and "
         "start it, or choose a cloud provider on the Settings page."
     )
@@ -251,21 +293,23 @@ def _installed_ollama_models(timeout: float = 5) -> set[str]:
     if timeout <= 1 and _no_answer and time.monotonic() - _no_answer[0] < _NO_ANSWER_TTL_SEC:
         raise type(_no_answer[1])(str(_no_answer[1]))
     try:
-        answer = ask_ollama("/api/tags", timeout=timeout)
-        if not isinstance(answer, dict) or "models" not in answer:  # not Ollama itself
-            raise NoModelListError(
-                "The server in OLLAMA_BASE_URL does not list its models. Name the model in Settings.")
-        names = {m["name"] for m in answer["models"] or []}
+        return list_ollama_models(timeout)
     except LLMError as exc:
         _no_answer = (time.monotonic(), exc)
         raise
-    remember_installed(names)
-    return names
 
 
-def remember_installed(names: set[str]) -> None:
+def list_ollama_models(timeout: float = 5) -> set[str]:
+    """Ask Ollama now, and remember the answer if it is a list of models."""
     global _installed_cache
+    answer = ask_ollama("/api/tags", timeout=timeout)
+    known = isinstance(answer, dict) and isinstance(answer.get("models", 0), list | None)
+    models = (answer["models"] or []) if known else []
+    names = {m["name"] for m in models if isinstance(m, dict) and m.get("name")}
+    if not known or (models and not names):  # not Ollama itself
+        raise NoModelListError(_NO_MODEL_LIST.format(_ollama_address()[0].removesuffix("/v1")))
     _installed_cache = (time.monotonic(), names)
+    return names
 
 
 def is_any_key_set() -> bool:
@@ -276,23 +320,26 @@ def model_problem(kind: ModelKind) -> tuple[str, str]:
     """Why the model for text or images cannot be used: the step for the setup
     report, and the same in full. ("", "") when nothing is known to be missing."""
     provider = active_text_provider() if kind == "text" else active_vision_provider()
+    no_ai = CHOOSE_PROVIDER if is_any_key_set() else CHOOSE_AI
     if not provider:
-        return CHOOSE_AI, CHOOSE_AI
+        return no_ai, no_ai
     if provider != "ollama":
         return ("", "") if _provider_api_key(provider) else (ADD_KEY, ADD_KEY)
     installed: set[str] = set()
     try:
         installed = _installed_ollama_models(timeout=1)
         model = active_text_model(provider) if kind == "text" else active_vision_model(provider)
-    except NoModelListError as exc:
+    except (NoModelListError, ModelListRefusedError) as exc:
         # Another local server, which only the request itself can check.
         named = (_text_model_cv if kind == "text" else _vision_model_cv).get() or _configured_ollama_model(kind)
-        return ("", "") if named else (CHOOSE_AI, str(exc))
+        return ("", "") if named else (CHECK_SERVER, str(exc))
+    except ServerProblemError as exc:
+        return CHECK_SERVER, str(exc)
     except LLMError as exc:
-        return CHOOSE_MODEL if installed else CHOOSE_AI, str(exc)
+        return CHOOSE_MODEL if installed else no_ai, str(exc)
     if (model if ":" in model else f"{model}:latest") in installed:
         return "", ""
-    return CHOOSE_MODEL if installed else CHOOSE_AI, _not_installed(model)
+    return CHOOSE_MODEL if installed else no_ai, _not_installed(model)
 
 
 def _not_installed(model: str) -> str:
@@ -302,8 +349,8 @@ def _not_installed(model: str) -> str:
 
 def _configured_ollama_model(kind: ModelKind) -> str:
     if kind == "text":
-        return settings.LLM_TEXT_MODEL or settings.OLLAMA_TEXT_MODEL
-    return settings.LLM_VISION_MODEL or settings.OLLAMA_VISION_MODEL
+        return _model_in_env(kind, "ollama") or settings.OLLAMA_TEXT_MODEL
+    return _model_in_env(kind, "ollama") or settings.OLLAMA_VISION_MODEL
 
 
 def _automatic_order(kind: ModelKind) -> list[str]:
@@ -612,10 +659,22 @@ def _openai_compat_client(provider: str):
 
 
 def _openai_compat_chat(provider: str, model: str, content) -> str:
-    from openai import NotFoundError
+    from openai import AuthenticationError, InternalServerError, NotFoundError, PermissionDeniedError
 
     try:
         return _openai_compat_reply(provider, model, content)
+    except (AuthenticationError, PermissionDeniedError) as exc:
+        if provider != "ollama":
+            raise LLMError(f"{provider} refused the API key or does not allow this model. "
+                           "Check the key in backend/.env and the model in Settings.") from exc
+        base, login = _ollama_address()
+        if not login:  # for example an online model without an Ollama account
+            raise ServerProblemError(f"Ollama does not allow the model {model}: {exc.message}") from exc
+        raise ServerProblemError(_login_refused(base)) from exc
+    except InternalServerError as exc:
+        if provider != "ollama":
+            raise
+        raise ServerProblemError(f"Ollama could not answer with the model {model}: {exc.message}") from exc
     except NotFoundError as exc:
         if provider != "ollama":
             raise

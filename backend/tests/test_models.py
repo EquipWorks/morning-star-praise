@@ -532,3 +532,63 @@ def test_video_frame_goes_to_gemini_only_when_chosen(
     if sent:
         with Image.open(clean) as saved:
             assert _is_red(saved)
+
+
+@pytest.mark.parametrize("kind", ["text", "vision"])
+def test_a_model_named_for_one_provider_is_not_sent_to_another(ollama, monkeypatch, kind):
+    ollama(64, ["qwen4:35b-a3b"])
+    active = getattr(llm_service, f"active_{kind}_model")
+    monkeypatch.setattr(settings, f"LLM_{kind.upper()}_PROVIDER", "gemini")
+    monkeypatch.setattr(settings, f"LLM_{kind.upper()}_MODEL", "gemini-special")
+    assert active("gemini") == "gemini-special"
+    assert active("ollama") == "qwen4:35b-a3b"
+    monkeypatch.setattr(settings, f"LLM_{kind.upper()}_PROVIDER", "ollama")
+    monkeypatch.setattr(settings, f"LLM_{kind.upper()}_MODEL", "my-model:7b")
+    assert active("ollama") == "my-model:7b"
+    assert active("gemini").startswith("gemini")
+    monkeypatch.setattr(settings, f"LLM_{kind.upper()}_PROVIDER", "")
+    assert active("ollama") == "qwen4:35b-a3b"
+
+
+@pytest.mark.parametrize("provider, message", [
+    ("ollama", "refused the login"), ("openai", "openai refused the API key"),
+])
+@pytest.mark.parametrize("status", [401, 403])
+def test_a_refused_login_is_not_called_a_missing_ability(monkeypatch, provider, message, status):
+    openai = pytest.importorskip("openai")
+    import httpx
+
+    def refuse(request):
+        response = httpx.Response(status, request=httpx.Request("POST", "http://x"))
+        error = openai.AuthenticationError if status == 401 else openai.PermissionDeniedError
+        raise error("no", response=response, body=None)
+
+    _fake_openai(monkeypatch, refuse)
+    monkeypatch.setattr(settings, "OLLAMA_BASE_URL", "http://church:s3cret@127.0.0.1:9/v1")
+    for ask in (lambda: llm_service._openai_compat_vision(provider, b"x", "image/png", "p", "m"),
+                lambda: llm_service._openai_compat_text(provider, "p", "m")):
+        with pytest.raises(llm_service.LLMError, match=message):
+            ask()
+    if provider == "ollama":  # nothing is wrong with an address without a login
+        monkeypatch.setattr(settings, "OLLAMA_BASE_URL", "http://127.0.0.1:9/v1")
+        with pytest.raises(llm_service.LLMError, match="does not allow the model m: no"):
+            llm_service._openai_compat_text(provider, "p", "m")
+
+
+def test_an_address_without_http_is_explained(monkeypatch):
+    monkeypatch.setattr(settings, "OLLAMA_BASE_URL", "127.0.0.1:11434/v1")
+    with pytest.raises(llm_service.LLMError, match="should look like"):
+        llm_service.ask_ollama("/api/tags")
+
+
+def test_a_failing_server_is_not_called_a_missing_ability(monkeypatch):
+    openai = pytest.importorskip("openai")
+    import httpx
+
+    def fail(request):
+        response = httpx.Response(500, request=httpx.Request("POST", "http://x"))
+        raise openai.InternalServerError("out of memory", response=response, body=None)
+
+    _fake_openai(monkeypatch, fail)
+    with pytest.raises(llm_service.ServerProblemError, match="out of memory"):
+        llm_service._openai_compat_vision("ollama", b"x", "image/png", "p", "m")

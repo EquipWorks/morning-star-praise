@@ -441,6 +441,7 @@ function APIProviderPicker({
           placeholder={textMeta?.default_text_model || labels.modelPlaceholderDefault}
           onChange={(v) => onChange('apiTextModel', v)}
           suggestions={PROVIDER_MODEL_SUGGESTIONS[draft.textProvider]?.text}
+          disabledHint={draft.textProvider ? '' : labels.modelNeedsProvider}
         />
         <ModelField
           label={labels.visionModel}
@@ -448,6 +449,7 @@ function APIProviderPicker({
           placeholder={visionMeta?.default_vision_model || labels.modelPlaceholderDefault}
           onChange={(v) => onChange('apiVisionModel', v)}
           suggestions={PROVIDER_MODEL_SUGGESTIONS[draft.visionProvider]?.vision}
+          disabledHint={draft.visionProvider ? '' : labels.modelNeedsProvider}
         />
       </div>
       {textMeta && !textMeta.configured && <ConfigureHint meta={textMeta} labels={labels} />}
@@ -486,7 +488,7 @@ function LocalProviderPicker({
         <span className="text-xs text-slate-400">
           {ollama?.available
             ? `${textOptions.length} models detected`
-            : labels.modelsUnavailable}
+            : (ollama?.server_problem && ollama.error) || labels.modelsUnavailable}
         </span>
         <button
           type="button"
@@ -720,8 +722,10 @@ function ModelDropdown({
 }
 
 function ModelField({
-  label, value, placeholder, onChange, suggestions,
+  label, value, placeholder, onChange, suggestions, disabledHint,
 }: {
+  /** Why the field cannot be used now, or '' when it can. */
+  disabledHint: string;
   label: string;
   value: string;
   placeholder: string;
@@ -743,8 +747,10 @@ function ModelField({
         onChange={(e) => onChange(e.target.value)}
         placeholder={placeholder}
         list={listId}
-        className="bg-slate-800 border border-slate-600 rounded px-3 py-1.5 text-white text-sm w-full focus:outline-none focus:ring-2 focus:ring-gold-500"
+        disabled={disabledHint !== ''}
+        className="bg-slate-800 border border-slate-600 rounded px-3 py-1.5 text-white text-sm w-full focus:outline-none focus:ring-2 focus:ring-gold-500 disabled:cursor-not-allowed disabled:opacity-40"
       />
+      {disabledHint && <p className="text-xs text-slate-400 mt-1">{disabledHint}</p>}
       {listId && (
         <datalist id={listId}>
           {suggestions!.map((m) => <option key={m} value={m} />)}

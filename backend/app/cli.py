@@ -28,13 +28,22 @@ def _emit(args: argparse.Namespace, data: dict, text: str) -> None:
     print(json.dumps(data, ensure_ascii=False) if args.json else text)
 
 
+# Question marks where English has none: two that do not follow a word, three
+# before one, four anywhere, one at the start of a word, one right after a verse
+# number, or a line with nothing else.
+_LOST_CHINESE = re.compile(
+    r"""(?<![A-Za-z?!.'")])\?[ \t]?\?|\?{3}(?=\w)|\?{4}|(?<!\S)\?(?=\w)|^\s*\d+[.)]\s*\?|^[ \t]*\?[ \t]*$""",
+    re.MULTILINE)
+
+
 def _read_text(source: str) -> str:
     if source == "-":
         text = sys.stdin.read()
-        if text.isascii() and re.search(r"^[\s,.!;:]*\?\s?\?[?\s,.!;:]*$", text, re.MULTILINE):
+        if text.isascii() and _LOST_CHINESE.search(text):
             raise ValueError(
                 "The text arrived as question marks. Windows PowerShell does this to Chinese in a "
-                "pipe. Save the lyrics as a UTF-8 file and give its name instead of -."
+                "pipe. Save the lyrics as a UTF-8 file and give its name instead of -. "
+                "Do the same if the question marks belong to the lyrics."
             )
         return text
     try:
@@ -131,6 +140,7 @@ def cmd_backgrounds(args: argparse.Namespace) -> int:
 def cmd_doctor(args: argparse.Namespace) -> int:
     from app import hardware, optional
     from app.config import settings
+    from app.secrets import get_secret
 
     features = optional.report(settings_known=False)
     memory = round(hardware.memory_gb())
@@ -143,7 +153,17 @@ def cmd_doctor(args: argparse.Namespace) -> int:
     for item in features:
         lines.append(f"{'ready  ' if item['ready'] else 'not yet'}  {item['feature']}")
         lines += [f"           - {step}" for step in item["to_fix"]]
-    _emit(args, {"ok": True, "memory_gb": memory, "models": models, "features": features}, "\n".join(lines))
+    # The name belongs to one provider, which may be another than the one in use.
+    warnings = [
+        f"{kind}_MODEL is set in backend/.env without {kind}_PROVIDER. The model is not used when "
+        f"Settings names a cloud provider: add {kind}_PROVIDER, or choose the model in Settings."
+        for kind in ("LLM_TEXT", "LLM_VISION")
+        if getattr(settings, f"{kind}_MODEL") and not get_secret(f"{kind}_PROVIDER")
+    ]
+    if warnings:
+        lines += ["", *warnings]
+    _emit(args, {"ok": True, "memory_gb": memory, "models": models, "features": features,
+                 "warnings": warnings}, "\n".join(lines))
     return 0
 
 
@@ -216,6 +236,12 @@ class _Parser(argparse.ArgumentParser):
         raise ValueError(f"{message}. See: {self.prog} --help")
 
 
+def _port(value: str) -> int:
+    if not value.isdecimal() or not 0 < int(value) < 65536:
+        raise argparse.ArgumentTypeError(f"must be a number between 1 and 65535, not {value}")
+    return int(value)
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = _Parser(prog="msp", description="Morning Star Praise")
     commands = parser.add_subparsers(dest="command", required=True)
@@ -226,7 +252,7 @@ def build_parser() -> argparse.ArgumentParser:
         return sub
 
     serve = add("serve", cmd_serve, "Start the app in the browser")
-    serve.add_argument("--port", type=int)
+    serve.add_argument("--port", type=_port)
     serve.add_argument("--no-open", action="store_true", help="do not open a browser")
 
     slides = add("slides", cmd_slides, "Turn lyrics (.txt, .docx or - for stdin) into a PPTX")
@@ -260,7 +286,8 @@ def main(argv: list[str] | None = None) -> int:
     # Windows consoles default to a legacy code page that cannot print Chinese.
     for stream in (sys.stdin, sys.stdout, sys.stderr):
         if hasattr(stream, "reconfigure"):
-            stream.reconfigure(encoding="utf-8")
+            # Windows PowerShell can put a byte order mark before piped text.
+            stream.reconfigure(encoding="utf-8-sig" if stream is sys.stdin else "utf-8")
     as_json = "--json" in (sys.argv[1:] if argv is None else argv)
 
     try:

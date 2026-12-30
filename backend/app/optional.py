@@ -112,6 +112,8 @@ INSTALL_NODE = "Install Node.js 22.12 or newer"
 INSTALL_FFMPEG = "Install ffmpeg"
 INSTALL_POPPLER = "Install poppler to open PDF scores"
 CHOOSE_AI = "Install Ollama and download a model, or add an API key to backend/.env"
+CHOOSE_PROVIDER = "Choose the provider of your API key in Settings, or install Ollama and download a model"
+CHECK_SERVER = "Check the server and the login in OLLAMA_BASE_URL in backend/.env"
 ADD_KEY = "Add the API key of the provider you chose to backend/.env, or choose another one in Settings"
 CHOOSE_MODEL = "Choose one of your local models in Settings, or download the one recommended there"
 SET_DATABASE = "Set DATABASE_URL in backend/.env"
@@ -138,9 +140,26 @@ def _model_steps(kind: str, check_services: bool, settings_known: bool) -> list[
     if not check_services:
         return []
     step = llm_service.model_problem(kind)[0]
-    if not step or (step != ADD_KEY and not settings_known and llm_service.is_any_key_set()):
+    if not step or _may_be_done_in_settings(step, settings_known):
         return []
     return [step]
+
+
+def _may_be_done_in_settings(step: str, settings_known: bool) -> bool:
+    from app.services import llm_service
+
+    return step != ADD_KEY and not settings_known and llm_service.is_any_key_set()
+
+
+def _model_hints(kind: str, check_services: bool, settings_known: bool) -> list[str]:
+    """For the command line, where a key counts as ready: what is left to do for
+    someone who has not chosen its provider in Settings."""
+    from app.services import llm_service
+
+    if not check_services:
+        return []
+    step = llm_service.model_problem(kind)[0]
+    return [step] if step and _may_be_done_in_settings(step, settings_known) else []
 
 
 def frame_reading_steps(check_services: bool = True, settings_known: bool = True) -> list[str]:
@@ -186,9 +205,10 @@ def report(check_services: bool = True, settings_known: bool = True) -> list[dic
         _feature("sheet", "sheet", hints=[] if shutil.which("pdftoppm") else [INSTALL_POPPLER]),
         _feature("sheet-omr", "sheet-omr"),
         _feature("youtube", "youtube"),
-        _feature("youtube-frames", None, frame_reading_steps(*known)),
-        _feature("llm", "llm", _model_steps("text", *known)),
-        _feature("llm-images", "llm", _model_steps("vision", *known)),
+        _feature("youtube-frames", None, frame_reading_steps(*known),
+                 [] if _module_available("paddleocr") else _model_hints("vision", *known)),
+        _feature("llm", "llm", _model_steps("text", *known), _model_hints("text", *known)),
+        _feature("llm-images", "llm", _model_steps("vision", *known), _model_hints("vision", *known)),
         _feature("library", "library", _library_steps(check_services)),
         _feature("mcp", "mcp"),
     ]

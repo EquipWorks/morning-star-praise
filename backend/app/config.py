@@ -78,6 +78,9 @@ class Settings:
 
     # File cleanup
     OUTPUT_CLEANUP_HOURS = 1
+    # Pictures and scores an open page may still use. Only the browser knows
+    # that, and a slide deck is often made over several days.
+    UPLOAD_CLEANUP_HOURS = 7 * 24
 
     # Songs Library (optional PostgreSQL)
     DATABASE_URL = get_secret("DATABASE_URL")

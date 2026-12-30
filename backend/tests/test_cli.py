@@ -172,6 +172,10 @@ def test_different_verse_counts_are_pointed_out(tmp_path, capsys, english, warne
 
 @pytest.mark.parametrize("text, lost", [
     ("????,????\n??????\n", True), ("Amazing grace\n????\n", True),
+    ("1. ????\n", True), ("1.??\n", True), ("1. ?\n", True), ("Amazing Grace ????\n", True), ("Jesus ?? me\n", True), ("?Lord?\n", True),
+    ("Amazing????\n", True), ("(????)\n", True), ("1.????\n", True), ("Jesus???Lord\n", True),
+    ("Amen\n?\n?\n", True), ("?\t?\n", True), ("What???\nWho??? Me?\n", False),
+    ("Who is He? Why? \"Who?\" he said?!\nWhat child is this?\n", False),
     ("Were you there?\nWho is this?? The King\n", False), ("你在那里吗？\n??\n", False),
 ])
 def test_chinese_lost_in_a_pipe_is_not_made_into_slides(monkeypatch, capsys, text, lost):
@@ -179,6 +183,30 @@ def test_chinese_lost_in_a_pipe_is_not_made_into_slides(monkeypatch, capsys, tex
     code, result = run(capsys, "slides", "-", "--dry-run")
     assert code == (cli.EXIT_BAD_INPUT if lost else 0)
     assert ("question marks" in result.get("error", "")) is lost
+
+
+def test_a_mark_before_piped_text_does_not_hide_lost_chinese(monkeypatch, capsys):
+    for text, code in ((b"????\n", cli.EXIT_BAD_INPUT), ("奇異恩典\n".encode(), 0)):
+        monkeypatch.setattr(cli.sys, "stdin", io.TextIOWrapper(io.BytesIO(b"\xef\xbb\xbf" + text), encoding="cp1252"))
+        assert run(capsys, "slides", "-", "--dry-run")[0] == code
+
+
+@pytest.mark.parametrize("model, provider, warned", [
+    ("secret-name", None, True), ("secret-name", "", True), ("secret-name", "gemini", False), ("", None, False)])
+def test_doctor_points_out_a_model_without_its_provider(monkeypatch, capsys, model, provider, warned):
+    from app import optional
+
+    monkeypatch.setattr(optional, "report", lambda **_: [])
+    monkeypatch.setattr(settings, "LLM_TEXT_MODEL", "")
+    monkeypatch.setattr(settings, "LLM_VISION_MODEL", model)
+    monkeypatch.delenv("LLM_VISION_PROVIDER", raising=False)
+    if provider is not None:
+        monkeypatch.setenv("LLM_VISION_PROVIDER", provider)
+    _, result = run(capsys, "doctor")
+    assert ["LLM_VISION_PROVIDER" in line for line in result["warnings"]] == [True] * warned
+    assert cli.main(["doctor"]) == 0
+    text = capsys.readouterr().out
+    assert ("without LLM_VISION_PROVIDER" in text) is warned and "secret-name" not in text
 
 
 @pytest.mark.parametrize("host", ["127.0.0.1", "::1"])
@@ -208,3 +236,10 @@ def test_wrong_number_in_the_settings_is_json_too(port):
     )
     assert result.returncode == cli.EXIT_BAD_INPUT
     assert "BACKEND_PORT" in json.loads(result.stdout)["error"]
+
+
+@pytest.mark.parametrize("port", ["70000", "0", "-1", "http"])
+def test_a_port_that_cannot_exist_is_explained(monkeypatch, capsys, port):
+    monkeypatch.setattr(cli, "_build_pages", lambda folder: pytest.fail("must stop before this"))
+    assert cli.main(["serve", f"--port={port}", "--no-open"]) == cli.EXIT_BAD_INPUT
+    assert "between 1 and 65535" in capsys.readouterr().err

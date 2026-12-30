@@ -67,9 +67,8 @@ export default function YouTubePage() {
 
   const [slides, setSlides] = usePersistedState<SlideData[]>('youtube.slides', []);
 
-  // Frames mode state — not persisted because frame image URLs point at
-  // UPLOADS_DIR/<work_dir>/ which gets cleaned up after 1 hour, so stale
-  // persisted entries would 404 anyway.
+  // Frame image URLs point at UPLOADS_DIR/<work_dir>/, which is cleaned up at
+  // startup when it is older than a week (UPLOAD_CLEANUP_HOURS).
   const [frames, setFrames] = usePersistedState<FrameInfo[]>('youtube.frames', []);
   const [, setWorkDir] = usePersistedState('youtube.workDir', '');
   const [selectedFrameIndexList, setSelectedFrameIndexList] = usePersistedState<number[]>(

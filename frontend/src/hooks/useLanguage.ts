@@ -252,6 +252,7 @@ type TextDict = {
     textModel: string;
     visionModel: string;
     modelPlaceholderDefault: string;
+    modelNeedsProvider: string;
     modelAutomatic: (model: string) => string;
     modelNotInstalled: string;
     noAutomaticModel: (memoryGb: number, recommended: string) => string;
@@ -464,7 +465,7 @@ export const UI_TEXT: Record<UILanguage, TextDict> = {
       subtitle: '上传乐谱图片或 PDF，使用 AI 自动提取歌词。',
       backgrounds: '背景',
       noLyrics: '没有找到歌词。请换一张更清楚的图片，或在设置里选择其他模型。',
-      checkPages: '第 {pages} 页的歌词没有分好节。所有页都已按文字重新分页，请对照原谱检查每一张幻灯片。',
+      checkPages: '第 {pages} 页的部分歌词没有分好节，可能有遗漏或位置不对，请对照原谱检查。',
       emptyPages: '第 {pages} 页没有找到歌词，请对照原谱检查。',
     },
     youtube: {
@@ -642,6 +643,7 @@ export const UI_TEXT: Record<UILanguage, TextDict> = {
       textModel: '文本模型',
       visionModel: '视觉模型',
       modelPlaceholderDefault: '自动选择',
+      modelNeedsProvider: '请先选择 provider，这里的模型名称才会生效。',
       modelAutomatic: (model) => `自动选择：${model || '没有合适的模型'}`,
       modelNotInstalled: '未安装',
       noAutomaticModel: (gb, recommended) =>
@@ -671,6 +673,8 @@ export const UI_TEXT: Record<UILanguage, TextDict> = {
         'Install ffmpeg': '安装 ffmpeg',
         'Install poppler to open PDF scores': '安装 poppler，用于打开 PDF 乐谱',
         'Install Ollama and download a model, or add an API key to backend/.env': '安装 Ollama 并下载一个模型，或在 backend/.env 里填写 API key',
+        'Choose the provider of your API key in Settings, or install Ollama and download a model': '在设置里选择你的 API key 对应的服务商，或安装 Ollama 并下载一个模型',
+        'Check the server and the login in OLLAMA_BASE_URL in backend/.env': '检查 backend/.env 里 OLLAMA_BASE_URL 的服务器和登录信息',
         'Add the API key of the provider you chose to backend/.env, or choose another one in Settings': '在 backend/.env 里填写所选服务商的 API key，或在设置里换一个',
         'Choose one of your local models in Settings, or download the one recommended there': '在设置里选择一个已安装的本地模型，或下载那里推荐的模型',
         'Set DATABASE_URL in backend/.env': '在 backend/.env 里设置 DATABASE_URL',
@@ -769,7 +773,7 @@ export const UI_TEXT: Record<UILanguage, TextDict> = {
       subtitle: 'Upload a sheet music image or PDF to extract lyrics using AI.',
       backgrounds: 'Backgrounds',
       noLyrics: 'No lyrics were found. Try a clearer picture, or another model in Settings.',
-      checkPages: 'The lyrics on page {pages} were not divided into verses. All pages were split into slides by their text instead, so please check every slide against the score.',
+      checkPages: 'Some lyrics on page {pages} could not be sorted into verses. Words may be missing or in the wrong place, so please check them against the score.',
       emptyPages: 'No lyrics were found on page {pages}. Please check the score.',
     },
     youtube: {
@@ -950,6 +954,7 @@ export const UI_TEXT: Record<UILanguage, TextDict> = {
       textModel: 'Text model',
       visionModel: 'Vision model',
       modelPlaceholderDefault: 'Automatic',
+      modelNeedsProvider: 'Choose a provider first. A model name works only together with its provider.',
       modelAutomatic: (model) => `Automatic: ${model || 'none suitable'}`,
       modelNotInstalled: 'not installed',
       noAutomaticModel: (gb, recommended) =>
@@ -979,6 +984,8 @@ export const UI_TEXT: Record<UILanguage, TextDict> = {
         'Install ffmpeg': 'Install ffmpeg',
         'Install poppler to open PDF scores': 'Install poppler to open PDF scores',
         'Install Ollama and download a model, or add an API key to backend/.env': 'Install Ollama and download a model, or add an API key to backend/.env',
+        'Choose the provider of your API key in Settings, or install Ollama and download a model': 'Choose the provider of your API key in Settings, or install Ollama and download a model',
+        'Check the server and the login in OLLAMA_BASE_URL in backend/.env': 'Check the server and the login in OLLAMA_BASE_URL in backend/.env',
         'Add the API key of the provider you chose to backend/.env, or choose another one in Settings': 'Add the API key of the provider you chose to backend/.env, or choose another one in Settings',
         'Choose one of your local models in Settings, or download the one recommended there': 'Choose one of your local models in Settings, or download the one recommended there',
         'Set DATABASE_URL in backend/.env': 'Set DATABASE_URL in backend/.env',

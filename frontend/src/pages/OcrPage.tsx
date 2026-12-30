@@ -25,6 +25,7 @@ import {
   type SheetMode,
 } from '../api/client';
 import type { SlideData } from '../types';
+import { pagesToCheckText } from '../utils/pagesToCheck';
 
 const SHEET_MODE_OPTIONS: { value: SheetMode; label: string; hint: string }[] = [
   { value: 'rebuild',   label: '扒谱',      hint: 'homr → Verovio 干净排版，本地横线检测裁切（耗时最长）' },
@@ -236,12 +237,7 @@ export default function OcrPage() {
       setLyrics(filtered);
       setLanguage(data.language as typeof language);
       setPages(data.pages);
-      const toCheck = [
-        [t.checkPages, data.plain_pages] as const,
-        [t.emptyPages, data.empty_pages] as const,
-      ].filter(([, pages]) => pages.length > 0)
-        .map(([text, pages]) => text.replace('{pages}', pages.join(', ')));
-      setError(data.lyrics.trim() ? toCheck.join(' ') : t.noLyrics);
+      setError(data.lyrics.trim() ? pagesToCheckText(data, t) : t.noLyrics);
 
       const allVerses = data.structured?.verses ?? null;
       setStructuredVerses(allVerses);

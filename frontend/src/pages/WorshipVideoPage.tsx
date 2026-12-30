@@ -37,6 +37,7 @@ import {
   readWordLyricsDraft,
   wordLyricsDraftSignature,
 } from '../utils/wordLyricsHandoff';
+import { pagesToCheckText } from '../utils/pagesToCheck';
 
 type LyricsSource = 'paste' | 'pptx' | 'image' | 'youtube';
 type ApiError = {
@@ -283,6 +284,7 @@ export default function WorshipVideoPage() {
         return;
       }
       setLyrics(result.lyrics);
+      setError(pagesToCheckText(result, UI_TEXT[uiLanguage].ocr));
       if (result.title && !title) setTitle(result.title);
       if (result.composer && !composer) setComposer(result.composer);
       if (result.backgrounds.length > 0) {

@@ -6,20 +6,23 @@ import os
 import runpy
 import shutil
 import sys
+import time
 import tomllib
 from contextlib import contextmanager
+from http.client import RemoteDisconnected
 from pathlib import Path
-from types import SimpleNamespace
+from types import ModuleType, SimpleNamespace
 from urllib.error import HTTPError
 
 import pytest
 from fastapi.testclient import TestClient
+from PIL import Image
 
 from app import cli, database, main, optional
 from app.config import settings
 from app.main import app
 from app.routers import library, sheet, videos, youtube
-from app.services import library_service, llm_service, ocr_service, ppt_service, sheet_music_service, video_service
+from app.services import library_service, llm_service, local_ocr, ocr_service, ppt_service, sheet_music_service, video_service, youtube_service
 
 client = TestClient(main.app)
 
@@ -47,6 +50,83 @@ def test_score_that_cannot_be_drawn_is_cropped_instead(monkeypatch, tmp_path):
     monkeypatch.setitem(sys.modules, "cairosvg", None)
     monkeypatch.setattr(sheet_music_service, "run_homr", lambda page, work: tmp_path / "score.musicxml")
     assert sheet_music_service.render_clean_pages([tmp_path / "page.png"], tmp_path / "work") == []
+
+
+def _oemer(monkeypatch, folder, download):
+    oemer = ModuleType("oemer.ete")
+    oemer.MODULE_PATH = str(folder)
+    oemer.CHECKPOINTS_URL = {name: f"https://example.test/{name}"
+                             for name in ("1st_model.onnx", "1st_weights.h5", "2nd_model.onnx", "2nd_weights.h5")}
+    oemer.download_file = download
+    monkeypatch.setitem(sys.modules, "oemer", ModuleType("oemer"))
+    monkeypatch.setitem(sys.modules, "oemer.ete", oemer)
+    monkeypatch.setattr(sheet_music_service, "_OEMER_WEIGHT_SIZES", {"1st_model.onnx": 4, "2nd_model.onnx": 6})
+
+
+@pytest.mark.parametrize("error", [None, ConnectionError, KeyboardInterrupt])
+def test_interrupted_download_of_the_staff_model_is_done_again(monkeypatch, tmp_path, error):
+    sizes = {"1st_model.onnx": 4, "2nd_model.onnx": 6}
+
+    def interrupted(title, url, path):
+        Path(path).write_bytes(b"x" * 3)
+        if error:
+            raise error
+
+    def complete(title, url, path):
+        Path(path).write_bytes(b"x" * sizes[title])
+
+    _oemer(monkeypatch, tmp_path, interrupted)
+    with pytest.raises(error or RuntimeError):
+        sheet_music_service._ensure_oemer_weights()
+    assert not [f for f in tmp_path.rglob("*") if f.is_file()]
+
+    first, second = (tmp_path / "checkpoints" / name / "model.onnx" for name in ("unet_big", "seg_net"))
+    first.write_bytes(b"xx")  # left by an earlier version of the app
+    _oemer(monkeypatch, tmp_path, complete)
+    sheet_music_service._ensure_oemer_weights()
+    assert (first.stat().st_size, second.stat().st_size) == (4, 6)
+    assert len([f for f in tmp_path.rglob("*") if f.is_file()]) == 2  # no .h5 file, which is never read
+    _oemer(monkeypatch, tmp_path, lambda *a: pytest.fail("already complete"))
+    sheet_music_service._ensure_oemer_weights()
+
+
+@pytest.mark.parametrize("fails", ["download", "reading"])
+def test_a_video_without_a_result_does_not_stay_on_disk(monkeypatch, app_folders, fails):
+    if fails == "reading":
+        pytest.importorskip("numpy")
+
+    def run(command, **_kwargs):
+        output = Path(command[-2] if "-o" in command else command[-1])
+        if "-o" in command:
+            output.with_suffix(".mp4.part" if fails == "download" else ".mp4").write_bytes(b"video")
+        else:
+            Image.new("RGB", (32, 18)).save(output.with_name("frame_0001.jpg"))
+        return SimpleNamespace(stderr="", stdout="", returncode=0)
+
+    def unread(*_args):
+        raise ValueError("no words")
+
+    monkeypatch.setattr(youtube_service, "require", lambda extra: None)
+    monkeypatch.setattr(youtube_service, "get_video_title", lambda video_id: "Song")
+    monkeypatch.setattr(youtube_service.subprocess, "run", run)
+    monkeypatch.setattr(youtube_service, "_ocr_frames_with_size", unread)
+    with pytest.raises(ValueError, match="no words" if fails == "reading" else "Failed to download"):
+        youtube_service.extract_frames_from_video("Jbe7OruLk8I")
+    assert list((app_folders / "uploads").iterdir()) == []
+
+
+def test_pictures_are_closed_so_that_windows_can_delete_them(monkeypatch, tmp_path):
+    pytest.importorskip("numpy")
+    frames = [tmp_path / f"{i}.jpg" for i in range(2)]
+    for frame in frames:
+        Image.new("RGB", (32, 18)).save(frame)
+    opened, real_open = [], Image.open
+    monkeypatch.setattr(Image, "open", lambda *a, **k: opened.append(real_open(*a, **k)) or opened[-1])
+    box = [[0, 0], [9, 0], [9, 5], [0, 5]]
+    monkeypatch.setattr(local_ocr, "_get_ocr", lambda: SimpleNamespace(
+        predict=lambda _: [{"rec_texts": ["恩典"], "rec_scores": [0.99], "rec_polys": [box]}]))
+    youtube_service._ocr_frames_with_size(frames)
+    assert len(opened) == 2 and all(picture.fp is None or picture.fp.closed for picture in opened)
 
 
 def test_capabilities_never_include_configured_values(monkeypatch):
@@ -142,6 +222,12 @@ def test_a_model_for_text_only_is_not_ready_for_pictures(monkeypatch):
 
 @pytest.mark.parametrize("answer, downloads", [
     (HTTPError("http://x", 404, "no such page", None, None), 1),  # another local server
+    (HTTPError("http://x", 405, "", None, None), 1), (HTTPError("http://x", 501, "", None, None), 1),
+    (HTTPError("http://x", 400, "", None, None), 1), (HTTPError("http://x", 403, "", None, None), 1),
+    (HTTPError("http://x", 401, "", None, None), 0),
+    (HTTPError("http://x", 500, "", None, None), 0), (HTTPError("http://x", 503, "", None, None), 0),
+    (RemoteDisconnected(), 0),
+    (b'{"models": [{"model": "my-model:7b"}]}', 1),  # not a list in Ollama's form
     (b'{"error": "unexpected endpoint"}', 1), (b"<html>", 1),
     (b'{"models": [{"name": "qwen3.5:9b"}]}', 0),  # known not to be installed
     (b'{"models": []}', 0),
@@ -153,6 +239,7 @@ def test_a_named_image_model_is_tried_unless_it_is_known_to_be_missing(monkeypat
             raise answer
         return io.BytesIO(answer)
 
+    monkeypatch.setattr(llm_service, "_installed_cache", None)
     monkeypatch.setattr(optional, "is_installed", lambda extra: True)
     monkeypatch.setattr(optional, "node_version", lambda: (24, 0))
     monkeypatch.setattr(optional.shutil, "which", lambda name: name)
@@ -162,11 +249,61 @@ def test_a_named_image_model_is_tried_unless_it_is_known_to_be_missing(monkeypat
     monkeypatch.setattr(youtube, "extract_frames_from_video",
                         lambda *a, **k: done.append(a) or {"title": "", "frames": [], "work_dir": ""})
     chosen = {"X-LLM-Vision-Provider": "ollama", "X-LLM-Vision-Model": "my-model:7b"}
+    client.get("/api/llm/ollama-models", headers=chosen)  # opening Settings first changes nothing
     r = client.post("/api/youtube/extract-frames", json={"url": "https://youtu.be/Jbe7OruLk8I"}, headers=chosen)
     assert len(done) == downloads
     assert r.status_code == (200 if downloads else 503)
     if isinstance(answer, bytes) and not downloads:
         assert "my-model:7b is not installed" in r.json()["detail"]
+
+
+@pytest.mark.parametrize("answer, step, message", [
+    (HTTPError("http://x", 401, "", None, None), optional.CHECK_SERVER, "refused the login"),
+    (HTTPError("http://x", 403, "", None, None), optional.CHECK_SERVER, "refused the login"),
+    (HTTPError("http://x", 500, "", None, None), optional.CHECK_SERVER, "error 500"),
+    (HTTPError("http://x", 404, "", None, None), optional.CHECK_SERVER, "does not list its models"),
+    (ConnectionRefusedError(), optional.CHOOSE_AI, "is not answering"),
+])
+def test_what_is_wrong_with_the_model_server_is_said(monkeypatch, answer, step, message):
+    def urlopen(*_args, **_kwargs):
+        raise answer
+
+    for name in ("OLLAMA_TEXT_MODEL", "OLLAMA_VISION_MODEL", "LLM_TEXT_MODEL", "LLM_VISION_MODEL"):
+        monkeypatch.setattr(settings, name, "")
+    monkeypatch.setattr(settings, "LLM_VISION_PROVIDER", "ollama")
+    monkeypatch.setattr(llm_service, "is_any_key_set", lambda: False)
+    monkeypatch.setattr(llm_service, "_installed_cache", None)
+    monkeypatch.setattr(llm_service, "_no_answer", None)
+    monkeypatch.setattr(llm_service.urllib.request, "urlopen", urlopen)
+    assert llm_service.model_problem("vision")[0] == step
+    assert message in llm_service.model_problem("vision")[1]
+    shown = client.get("/api/llm/ollama-models").json()
+    assert shown["available"] is False and message in shown["error"]
+    assert shown["server_problem"] is not isinstance(answer, ConnectionRefusedError)
+
+
+def test_a_key_without_a_chosen_provider_points_to_settings(monkeypatch):
+    def urlopen(*_args, **_kwargs):
+        raise ConnectionRefusedError
+
+    monkeypatch.setattr(optional, "is_installed", lambda extra: True)
+    monkeypatch.setattr(optional, "_module_available", lambda name: name != "paddleocr")
+    for name in ("LLM_TEXT_PROVIDER", "LLM_VISION_PROVIDER"):
+        monkeypatch.setattr(settings, name, "ollama")
+    monkeypatch.setattr(llm_service, "is_any_key_set", lambda: True)
+    monkeypatch.setattr(llm_service, "_installed_cache", None)
+    monkeypatch.setattr(llm_service.urllib.request, "urlopen", urlopen)
+    features = _features()
+    assert features["llm"]["to_fix"] == features["llm-images"]["to_fix"] == [optional.CHOOSE_PROVIDER]
+    # The command line cannot see Settings: it may be done there already.
+    doctor = {f["feature"]: f for f in optional.report(settings_known=False)}
+    for name in ("llm", "llm-images", "youtube-frames"):
+        assert optional.CHOOSE_PROVIDER in doctor[name]["to_fix"]
+    assert doctor["llm"]["ready"] is True
+    # A server that fails is not hidden by the key.
+    monkeypatch.setattr(llm_service, "model_problem", lambda kind: (optional.CHECK_SERVER, ""))
+    doctor = {f["feature"]: f for f in optional.report(settings_known=False)}
+    assert doctor["llm"]["to_fix"] == [optional.CHECK_SERVER]
 
 
 def test_unreadable_library_is_explained_and_can_be_switched_off(monkeypatch):
@@ -386,13 +523,41 @@ def test_restart_keeps_the_pictures_of_a_video_draft(app_folders):
                        "uploads/yt_1/slide_001.jpg", *pictures)
     with TestClient(app):
         assert all(files[name].is_file() for name in pictures)
-        assert not files["uploads/yt_1/slide_001.jpg"].exists()
+        assert not files["uploads/yt_1/slide_001.jpg"].exists()  # very old
 
     # Without a draft nothing needs them any more.
     shutil.rmtree(app_folders / "uploads/video_jobs/analyses/a1")
     _old_files(app_folders, *pictures)
     with TestClient(app):
         assert not any(files[name].exists() for name in pictures)
+
+
+def test_restart_keeps_the_pictures_an_open_page_may_use(app_folders):
+    """Only the browser knows about a deck that is not finished yet."""
+    pictures = ("uploads/extracted_bgs/s1/slide_001.jpg", "uploads/sheet/s2/crop_00.png",
+                "uploads/yt_1/slide_001.jpg")
+    files = _old_files(app_folders, "output/deck.pptx", *pictures)
+    for days, kept in ((6, True), (8, False)):
+        for path in app_folders.rglob("*"):
+            os.utime(path, (time.time() - days * 86400,) * 2)
+        with TestClient(app):
+            assert [files[name].exists() for name in pictures] == [kept] * 3
+            assert not files["output/deck.pptx"].exists()
+
+
+def test_restart_removes_what_an_interrupted_task_left(app_folders):
+    working = ("uploads/yt_1/video.mp4", "uploads/yt_1/video.f137.mp4.part", "uploads/yt_1/frames/frame_0001.jpg",
+               "uploads/ocr_1.pdf", "uploads/extract_1.pptx", "uploads/extract_ocr_1.png",
+               "uploads/extract_convert_1/a.pptx")
+    pictures = ("uploads/yt_1/slide_001.jpg", "uploads/yt_1/bg_001.jpg", "uploads/sheet/s2/crop_00.png",
+                "uploads/sheet/s2/upload.pdf", "uploads/extracted_bgs/s1/slide_001.jpg")
+    files = _old_files(app_folders, *working, *pictures)
+    for hours, kept in ((0.5, True), (2, False)):
+        for path in app_folders.rglob("*"):
+            os.utime(path, (time.time() - hours * 3600,) * 2)
+        with TestClient(app):
+            assert [files[name].exists() for name in working] == [kept] * len(working)
+            assert all(files[name].exists() for name in pictures)
 
 
 def test_restart_keeps_what_a_saved_song_needs(app_folders, monkeypatch):
@@ -436,7 +601,7 @@ def test_video_and_subtitles_always_share_a_name(tmp_path):
 def test_every_step_that_is_not_a_command_is_translated():
     text = (settings.FRONTEND_DIR / "src/hooks/useLanguage.ts").read_text(encoding="utf-8")
     for step in (optional.INSTALL_NODE, optional.INSTALL_FFMPEG, optional.INSTALL_POPPLER,
-                 optional.CHOOSE_AI, optional.ADD_KEY, optional.CHOOSE_MODEL, optional.SET_DATABASE, optional.START_DATABASE,
+                 optional.CHOOSE_AI, optional.CHOOSE_PROVIDER, optional.CHECK_SERVER, optional.ADD_KEY, optional.CHOOSE_MODEL, optional.SET_DATABASE, optional.START_DATABASE,
                  optional.RESUME_CLEANUP):
         assert text.count(f"'{step}':") == 2
 

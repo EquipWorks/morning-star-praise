@@ -160,6 +160,7 @@ uv run --project backend msp doctor
    - **翻译：** 在 API 模式下没有选文本 provider 时，程序会用 `backend/.env` 里 `LLM_TEXT_PROVIDER` 后面写的服务商，旧的示例文件写的是 `gemini`。没有这一行时，现在使用本地模型，不再使用 Gemini；有这一行但后面是空的，翻译现在会关闭。
    - **图片：** 只有视觉 provider 是 Gemini 时，才会由它扩展背景、帮忙去掉 YouTube 画面上的文字。以前只要填了 Google key，图片就会发给它。
    - **想用 Gemini，** 请在设置里选 API 模式，把文本 provider、视觉 provider 或两者都选为 Gemini，然后保存。**只想用本地模型，** 请选本地模式并保存。
+   - **模型名称：** 模型名称现在只和它的服务商一起生效。如果你在设置里填了模型名称，而 provider 还是“—”，请把 provider 也选上。`backend/.env` 里有 `LLM_TEXT_MODEL` 或 `LLM_VISION_MODEL` 的话，请也写上对应的服务商，或改在设置里选择模型。
 7. **`backend/.env` 里 `OLLAMA_TEXT_MODEL` 和 `OLLAMA_VISION_MODEL` 后面都没有写模型的话，可以跳过这一步。** 旧的示例文件写的是 `gemma4:e4b` 和 `qwen3-vl:8b`，除非你在设置里选了模型，程序会一直使用它们。想让程序自动选择，请把设置里的模型选为“**自动选择**”，删掉 `=` 后面的名称，下载[适合你电脑的模型](#哪个模型适合你的电脑)，再重启程序。
 8. **只有用自己的程序或 AI agent 调用本应用 API 时需要看：** 请求里没有指定服务商时，程序会用 `backend/.env` 里写的：翻译看 `LLM_TEXT_PROVIDER`，图片看 `LLM_VISION_PROVIDER`。没有这一行时使用本地模型（翻译以前会用 Gemini）；有这一行但后面是空的，对应的功能现在会关闭。
 
@@ -271,7 +272,7 @@ Claude Code、Codex 等 agent 可以替你制作幻灯片，也可以按你们�
 
 - 内置背景（约 190 MB），以及网页所需的组件（约 230 MB）
 - 制作视频时：生成视频的组件（约 680 MB）、Remotion 在第一次生成视频时下载的浏览器（约 300 MB；Mac 上如果装有 Chrome 就直接使用）和语音模型
-- 识别较难的扫描谱时：第一次使用会下载约 220 MB 的模型文件
+- 识别较难的扫描谱时：第一次使用会下载约 110 MB 的模型文件
 - AI 模型。
 
 ### 配置
@@ -285,7 +286,7 @@ Claude Code、Codex 等 agent 可以替你制作幻灯片，也可以按你们�
 | `FRONTEND_URL` | 允许访问的前端地址，默认为 `http://localhost:5173` |
 | `LLM_TEXT_PROVIDER` | `openai`、`anthropic`、`gemini`、`minimax`、`qwen`、`glm`、`ollama`，留空则关闭。网页设置优先 |
 | `LLM_VISION_PROVIDER` | 用于 OCR 和图片分析的服务商，也可以留空 |
-| `LLM_TEXT_MODEL` / `LLM_VISION_MODEL` | 可选，指定模型名称。对所有服务商都有效，更换服务商前请先清空 |
+| `LLM_TEXT_MODEL` / `LLM_VISION_MODEL` | 可选，为上面两个服务商指定模型名称，更换服务商时请一起改。在设置里选了别的服务商时不会使用 |
 | `OPENAI_API_KEY` | OpenAI API key |
 | `ANTHROPIC_API_KEY` | Anthropic API key |
 | `GOOGLE_API_KEY` | Gemini API key |
@@ -339,7 +340,7 @@ Claude Code、Codex 等 agent 可以替你制作幻灯片，也可以按你们�
 
 - 投影或分享受版权保护的歌词、乐谱、录音，以及由它们制作的成品，须由你自行取得许可。
 - 上传的文件、成品和草稿都留在你的电脑上。只有你选择的云端模型处理文字或图片时，程序才会把这些内容发出去。[你使用的 AI agent](#本地或云端模型) 可能会把读到的内容发给它自己的服务商。
-- **成品做好后请马上下载。** 程序每次启动时，会删除一小时以前的成品和上传文件，只保留诗歌库和视频草稿用到的。只要还有分析过音频的视频草稿，从 PPT 提取的背景图和乐谱截图都会保留。你加进背景库的背景一直保留。用 `msp slides` 或由 agent 制作的文件不会被删除。
+- **成品做好后请马上下载。** 程序每次启动时，会删除一小时以前的成品，以及一周以前上传的乐谱和图片，只保留诗歌库和视频草稿用到的。任务中断时留下的视频等临时文件，也是一小时后删除。只要还有分析过音频的视频草稿，从 PPT 提取的背景图和乐谱截图都会保留。你加进背景库的背景一直保留。用 `msp slides` 或由 agent 制作的文件不会被删除。
 - **清除当前内容**会清空当前页面。在视频页，它还会删除诗歌库没有用到的分析文件和视频；如果读不到诗歌库，这些文件会保留。加入的乐谱也会删除，除非存过的诗歌还在使用。在其他页面，已生成的 PowerPoint 文件要等下次启动时才清理。
 - 生成视频用的 [Remotion](https://www.remotion.dev/docs/license) 有自己的许可证。个人、非营利机构和不超过三名雇员的营利组织可以免费使用，更大的需要付费。
 
