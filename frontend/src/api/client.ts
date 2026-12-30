@@ -759,3 +759,23 @@ export async function getOllamaModels(): Promise<OllamaModels> {
   const { data } = await api.get<OllamaModels>('/llm/ollama-models');
   return data;
 }
+
+export interface FeatureStatus {
+  feature: 'slides' | 'video' | 'sheet' | 'youtube' | 'llm' | 'library';
+  ready: boolean;
+  to_fix: string[];
+}
+
+let _capabilities: Promise<FeatureStatus[]> | null = null;
+
+/** Optional parts only change when the server restarts, so ask once. */
+export function getCapabilities(): Promise<FeatureStatus[]> {
+  _capabilities ??= api
+    .get<{ features: FeatureStatus[] }>('/capabilities')
+    .then(({ data }) => data.features)
+    .catch((error) => {
+      _capabilities = null;
+      throw error;
+    });
+  return _capabilities;
+}

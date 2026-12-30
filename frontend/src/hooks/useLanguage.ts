@@ -258,6 +258,9 @@ type TextDict = {
     noApiKeysConfigured: string;
     noApiKeysHint: string;
   };
+  featureNotice: {
+    intro: string;
+  };
   slideDeck: {
     preview: (n: number) => string;
     clickToChangeHint: string;
@@ -625,10 +628,13 @@ export const UI_TEXT: Record<UILanguage, TextDict> = {
       providerMissingKey: '缺少 API key',
       howToConfigure: '如何配置',
       howToConfigureBody: (envVar, getKeyUrl) =>
-        `1. 申请 key: ${getKeyUrl}\n2. 编辑 backend/.env，加一行：${envVar}=<你的key>\n3. 重启后端（./praise.sh 或直接 Ctrl+C 后 python run.py）`,
+        `1. 申请 key: ${getKeyUrl}\n2. 编辑 backend/.env，加一行：${envVar}=<你的key>\n3. 重新启动本程序`,
       restartRequired: '改完 .env 后需重启后端才生效。',
       noApiKeysConfigured: '.env 里没有任何可用的 API key，无法启用 API 模式。',
       noApiKeysHint: '在 backend/.env 里设置 OPENAI_API_KEY / ANTHROPIC_API_KEY / GOOGLE_API_KEY 等任意一个，重启后端后再回来。',
+    },
+    featureNotice: {
+      intro: '这个页面还需要下面的可选组件才能完整使用。请在项目文件夹里完成这些步骤，然后重新启动：',
     },
     slideDeck: {
       preview: (n) => `预览（${n} 张 slide）`,
@@ -904,10 +910,13 @@ export const UI_TEXT: Record<UILanguage, TextDict> = {
       providerMissingKey: 'API key missing',
       howToConfigure: 'How to configure',
       howToConfigureBody: (envVar, getKeyUrl) =>
-        `1. Get a key from: ${getKeyUrl}\n2. Edit backend/.env and add: ${envVar}=<your-key>\n3. Restart the backend (./praise.sh or Ctrl+C then python run.py)`,
+        `1. Get a key from: ${getKeyUrl}\n2. Edit backend/.env and add: ${envVar}=<your-key>\n3. Restart the app`,
       restartRequired: 'Backend restart needed after editing .env.',
       noApiKeysConfigured: 'No usable API keys in .env — API mode is unavailable.',
       noApiKeysHint: 'Set OPENAI_API_KEY, ANTHROPIC_API_KEY, GOOGLE_API_KEY, or another provider key in backend/.env, then restart the backend.',
+    },
+    featureNotice: {
+      intro: 'This page still needs the optional parts below. Do these steps in the project folder, then restart:',
     },
     slideDeck: {
       preview: (n) => `Preview (${n} slides)`,
