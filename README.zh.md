@@ -367,6 +367,7 @@ npm run lint
 cd ../frontend
 npm ci
 npm run lint
+npm test
 npm run build
 ```
 

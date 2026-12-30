@@ -74,7 +74,7 @@ Word import (`docx_lyrics_service.py`) has a large regression suite. Do not chan
 
 ```bash
 cd backend && uv run pytest -q -m "not network"   # add --extra all to test every feature
-cd frontend && npm ci && npm run lint
+cd frontend && npm ci && npm run lint && npm test
 cd remotion && npm ci && npm run lint
 cd frontend && npm run build                      # needs remotion's packages too
 ```
