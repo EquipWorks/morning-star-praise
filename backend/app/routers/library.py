@@ -11,6 +11,7 @@ from __future__ import annotations
 from fastapi import APIRouter, HTTPException, Query
 
 from app.config import settings
+from app.paths import file_inside
 from app.services import library_service
 
 router = APIRouter()
@@ -36,9 +37,7 @@ async def get_library_item(item_id: int):
     # Flag freshness so the frontend can gray out the Download button when the
     # output file has been manually removed, or disable the editor when the
     # analysis cache is gone.
-    file_exists = False
-    if item.get("filename"):
-        file_exists = (settings.OUTPUT_DIR / item["filename"]).exists()
+    file_exists = file_inside(settings.OUTPUT_DIR, item.get("filename") or "") is not None
     analysis_exists = False
     if item.get("analysis_id"):
         analysis_exists = (

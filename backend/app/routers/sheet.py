@@ -24,6 +24,7 @@ from fastapi.responses import FileResponse
 
 from app.config import settings
 from app.optional import MissingExtraError
+from app.paths import file_inside
 from app.services import sheet_music_service
 
 logger = logging.getLogger(__name__)
@@ -128,12 +129,8 @@ async def analyze_sheet(
 
 @router.get("/preview/{session_id}/{name}")
 def get_preview(session_id: str, name: str):
-    d = _session_dir(session_id)
-    # Defense in depth: ``name`` must be a basename, no traversal.
-    if "/" in name or "\\" in name or name.startswith("."):
-        raise HTTPException(status_code=400, detail="Invalid name")
-    path = d / name
-    if not path.exists() or not path.is_file():
+    path = file_inside(_session_dir(session_id), name)
+    if not path:
         raise HTTPException(status_code=404, detail="Preview not found")
     return FileResponse(path, media_type="image/png", filename=name)
 

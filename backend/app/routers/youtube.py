@@ -10,6 +10,7 @@ logger = logging.getLogger(__name__)
 
 from app.config import settings
 from app.optional import require
+from app.paths import file_inside
 from app.services.youtube_service import (
     extract_video_id,
     extract_lyrics_from_subtitles,
@@ -98,9 +99,8 @@ def extract_frames(request: FrameGenerateRequest):
 
 @router.get("/frame/{work_dir}/{filename}")
 async def get_frame(work_dir: str, filename: str):
-    file_path = (settings.UPLOADS_DIR / work_dir / filename).resolve()
-    if not file_path.is_relative_to(settings.UPLOADS_DIR.resolve()):
-        raise HTTPException(status_code=400, detail="Invalid path")
-    if not file_path.exists():
+    # Other uploads share this folder; only frames are served from here.
+    file_path = file_inside(settings.UPLOADS_DIR, work_dir, filename) if work_dir.startswith("yt_") else None
+    if not file_path:
         raise HTTPException(status_code=404, detail="Frame not found")
     return FileResponse(str(file_path), media_type="image/jpeg")
