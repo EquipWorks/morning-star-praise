@@ -44,7 +44,7 @@ You should be able to run the project end-to-end on a machine with **no API keys
 
 See **Built with** in [README.md](./README.md). Three workspaces:
 
-- `backend/` — FastAPI, Python 3.11 to 3.13
+- `backend/` — FastAPI, Python 3.14 by default (`backend/.python-version`), 3.13 at least
 - `frontend/` — React 19 + Vite + TypeScript + Tailwind v4
 - `remotion/` — Shared Remotion composition (imported by both the CLI renderer and the in-browser `@remotion/player`)
 
@@ -64,7 +64,7 @@ The architectural notes in [CLAUDE.md](./CLAUDE.md) cover the trickier corners (
 ### Python (`backend/`)
 
 - Follow PEP 8. Aim for type hints on public functions.
-- Run `uv run pytest` from `backend/` before opening a PR. New features should add a test in `backend/tests/`.
+- Run `uv run pytest` from `backend/` before opening a PR. CI also runs it on Python 3.13, the oldest supported version: `uv run --isolated --python 3.13 --extra all pytest -q` does the same without replacing your environment. New features should add a test in `backend/tests/`.
 - New routers go in `backend/app/routers/`, new business logic in `backend/app/services/`. Keep routers thin (request parsing + service call); push logic into services.
 - Import optional packages inside the function that uses them, after `require("<extra>")`. The base install must start without them; CI checks both.
 - Don't introduce sync I/O in async request handlers. Use `asyncio.to_thread` or run the heavy work in a background job (`video_job_service` is the existing pattern).

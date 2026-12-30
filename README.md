@@ -49,7 +49,7 @@ You can also paste lyrics, or extract them from YouTube, PowerPoint, images, and
 
 Works on Windows, macOS, and Linux ([what we tested](#what-we-tested)). Install two things first:
 
-- [uv](https://docs.astral.sh/uv/getting-started/installation/), which brings the right Python with it
+- [uv](https://docs.astral.sh/uv/getting-started/installation/) 0.9 or newer, which brings the right Python (3.14) with it: if you do not have it, uv downloads its own copy and leaves the Python you have alone
 - [Node.js](https://nodejs.org) 22.12 or newer
 
 Then [download the ZIP](https://github.com/EquipWorks/morning-star-praise/archive/refs/heads/main.zip) and unzip it, or run `git clone https://github.com/EquipWorks/morning-star-praise.git`. Open the folder that contains `backend` (after unzipping it may be one level further in), open a new terminal there, and run:
@@ -77,7 +77,7 @@ Only for the features in this table. Stop the app, run the command in the same f
 | Translation and reading images | `uv sync --project backend --inexact --extra llm` | [Ollama or an API key](#set-up-an-ai-model). To read PDFs, also the sheet music part and poppler |
 | Songs Library | `uv sync --project backend --inexact --extra library` | [A PostgreSQL database](#database) |
 
-If PowerShell says that running scripts is disabled, use `npm.cmd` in place of `npm`. `--extra all` installs every Python part at once. To see which parts are ready on your computer and what the others still need, run:
+If PowerShell says that running scripts is disabled, use `npm.cmd` in place of `npm`. `--extra all` installs every Python part at once. On a Mac, use macOS 14 or newer for the optional parts. If it has an Intel processor, "Harder scans" also needs Python 3.13: first run `uv python pin --project backend 3.13`, then the `uv sync` commands for all the parts you use. The AI part may need developer tools there, because one of its packages has no ready-made version for Intel Macs. To see which parts are ready on your computer and what the others still need, run:
 
 ```bash
 uv run --project backend msp doctor
@@ -150,7 +150,10 @@ So a computer sold with 24 GB gets the 9B model, and one with 32 GB gets Qwen3.8
 
 1. Get the new code: run `git pull`, or download and unzip the new ZIP.
 2. A new ZIP gives you a new folder. Copy these from the old one if they exist: `backend/.env`, `backend/output`, `backend/agent_output`, `backend/uploads`, and your own backgrounds, the files starting with `custom_` in `backend/data/backgrounds/defaults`. They keep working, but the names and tags you gave them are not copied. When the new app starts, it deletes files in `backend/output` older than one hour, unless the Songs Library or a video draft uses them: **save the others somewhere else first.**
-3. Run your `uv sync` commands from the table again. If you make videos, also run `npm ci --prefix remotion` again. `msp serve` updates everything else itself.
+3. Stop the app and update uv: run `uv self update`, or use the program you installed it with. Then run your `uv sync` commands from the table again. If you make videos, also run `npm ci --prefix remotion` again. `msp serve` updates everything else itself.
+   - **The app now uses Python 3.14, and 3.13 is the oldest that works.** uv takes care of this: it downloads Python 3.14 if necessary and makes the folder `backend/.venv` anew. The optional parts were in that folder, so they are missing until you have run your `uv sync` commands. "Harder scans" also downloads its model files again. Your own files and settings are not touched.
+   - If you use `praise.sh`, run `uv sync --project backend --extra all`. If you use the Mac service, stop it first, run your `uv sync` commands or, for slides only, `uv sync --project backend`, and then run its `restart`.
+   - To use Python 3.13 instead, run `uv python pin --project backend 3.13` before the `uv sync` commands. Do this again after each update from a ZIP.
 4. If you used the app at `localhost:5173` before and now start it with `msp serve`, it opens at `localhost:8000`, and the browser keeps your settings separately for each address. **Choose your models and defaults again in Settings.** To see the old ones, or use the old address from now on, start the app with `uv run --project backend msp serve --port 5173`. An unfinished draft is only in the browser tab where you made it, so finish it before you update. With the Mac service or `praise.sh`, the address stays the same.
 5. If `DATABASE_URL` is in your `backend/.env`, old results are cleaned up only when the app can read the Songs Library. Install the Songs Library part. If you do not use it, [save your files first](#database), then remove the line.
 6. **Skip this step if there is no API key in your `backend/.env`** (`your-gemini-key` from the old example file is not one). A key alone no longer sends anything to a cloud provider:
@@ -166,7 +169,7 @@ So a computer sold with 24 GB gets the 9B model, and one with 32 GB gets Qwen3.8
 - **On your network:** the app has no login, so it listens only on your own computer. To let other devices use it, set `BACKEND_HOST=0.0.0.0` in `backend/.env`, and do this only on a network you trust.
 - **With separate development servers** on macOS or Linux: see [`CONTRIBUTING.md`](CONTRIBUTING.md), then run `./praise.sh`.
 - **As a service on a Mac:** `./scripts/morning-star-service.sh install`, after the same setup. It starts again after login. The script also takes `status`, `restart`, `logs`, `stop`, `start`, and `uninstall`.
-- **Updating an older pip install:** activate your environment in `backend/` and run `pip install -r requirements.txt` again. It still installs everything.
+- **Updating an older pip install:** activate your environment in `backend/` and run `pip install -r requirements.txt` again. It still installs everything. If `python --version` shows less than 3.13, install Python 3.14 (3.13 on a Mac with an Intel processor) and make a new environment with it first.
 
 ## Use it with your own AI agent
 
@@ -304,7 +307,7 @@ Keep `.env` out of version control. API keys never belong in commits, browser st
 
 | Layer | Technology |
 |---|---|
-| Backend | FastAPI, Python 3.11 to 3.13, `faster-whisper`, `python-pptx`, `python-docx`, `yt-dlp` |
+| Backend | FastAPI, Python 3.14 (3.13 also works), `faster-whisper`, `python-pptx`, `python-docx`, `yt-dlp` |
 | Frontend | React 19, Vite, TypeScript, Tailwind CSS v4 |
 | Video | Remotion 4. One composition serves command-line rendering, the browser player, and Remotion Studio |
 | Storage | Files for drafts and results, `sessionStorage` and `localStorage` in the browser, and an optional PostgreSQL library |
@@ -342,7 +345,7 @@ Keep `.env` out of version control. API keys never belong in commits, browser st
 
 ## What we tested
 
-Automatic checks run the slides-only install on Windows, macOS, and Linux, and every part together on Linux only. By hand, we made slides and a short video on Windows, and installed the slides-only app from scratch on Linux. We saved slides to the Songs Library in a real PostgreSQL database and opened them again.
+Automatic checks run the slides-only install on Windows, macOS, and Linux with Python 3.14, and every part together on Linux only, with Python 3.13 and with 3.14. By hand, we made slides and a short video on Windows, and installed the slides-only app from scratch on Linux. We saved slides to the Songs Library in a real PostgreSQL database and opened them again.
 
 We have not tried:
 

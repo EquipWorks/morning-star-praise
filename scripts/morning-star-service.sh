@@ -38,9 +38,10 @@ require_runtime() {
     exit 1
   fi
   if [[ ! -x "$PYTHON_BIN" ]]; then
-    echo "Backend virtual environment not found: $PYTHON_BIN" >&2
+    echo "backend/.venv not found. Run first, in the project folder: uv sync --project backend" >&2
     exit 1
   fi
+  (cd "$BACKEND_DIR" && "$PYTHON_BIN" -c "import app") || exit 1  # says what to do if Python is too old
   if [[ -z "$NPM_BIN" || ! -x "$NPM_BIN" ]]; then
     echo "npm was not found. Install Node.js before installing the service." >&2
     exit 1

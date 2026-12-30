@@ -1,5 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Leo Song
+import app  # noqa: F401  # first, so that a too old Python gets a clear message
+
 import uvicorn
 
 from app.config import BASE_DIR, settings

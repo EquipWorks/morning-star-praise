@@ -15,18 +15,23 @@ concurrency:
 
 jobs:
   backend:
-    name: Backend (${{ matrix.install }}, ${{ matrix.os }})
+    name: Backend (${{ matrix.install }}, ${{ matrix.os }}, Python ${{ matrix.python }})
     strategy:
       fail-fast: false
       matrix:
         include:
-          # What most people install, on the systems they use.
-          - { os: ubuntu-latest, install: slides only, extras: "" }
-          - { os: windows-latest, install: slides only, extras: "" }
-          - { os: macos-latest, install: slides only, extras: "" }
-          - { os: ubuntu-latest, install: everything, extras: "--extra all" }
+          # What most people install, on the systems they use, with the Python
+          # that uv gives them (backend/.python-version).
+          - { os: ubuntu-latest, python: "3.14", install: slides only, extras: "" }
+          - { os: windows-latest, python: "3.14", install: slides only, extras: "" }
+          - { os: macos-latest, python: "3.14", install: slides only, extras: "" }
+          - { os: ubuntu-latest, python: "3.14", install: everything, extras: "--extra all" }
+          # The oldest supported Python.
+          - { os: ubuntu-latest, python: "3.13", install: everything, extras: "--extra all" }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
+    env:
+      UV_PYTHON: ${{ matrix.python }}
     defaults:
       run:
         working-directory: backend
@@ -36,6 +41,7 @@ jobs:
           persist-credentials: false
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       - run: uv sync --locked ${{ matrix.extras }}
+      - run: uv run --no-sync python --version
       # The "network" test reads live YouTube captions and depends on YouTube.
       - run: uv run --no-sync pytest -q -m "not network"
 
