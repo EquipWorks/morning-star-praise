@@ -237,9 +237,9 @@ def _words(value, *, remarks: bool = False) -> list[str]:
 # In a verse without a slide, several texts under these are still no lyrics.
 _NEVER_SUNG = _NAMES | frozenset(
     "tune hymnal publisher credit credits copyright license ccli style genre instrument instruments dynamics".split())
-# Keys, chords and times, such as "F# minor", "G/B" or "3/4".
+# Keys, chords and times, such as "F# minor", "[G/B]", "CM7" or "3/4".
 _NOTATION_RE = re.compile(
-    r"(?:[A-G](?:maj|min|dim|aug|sus|add|[m\d#b♯♭°ø+()/A-G-])*|[Mm]ajor|[Mm]inor|N\.?C\.?|[\W\d_]+)")
+    r"\W*(?:[A-Ha-h](?:maj|min?|dim|aug|sus|add|alt|omit|no|[mMbøΔA-H\W\d])*|[IV]+|[Mm]ajor|[Mm]inor|N\.?C\.?|x\d|repeat)?[\W\d_]*")
 
 
 def _is_plain_label(text: str) -> bool:
@@ -266,7 +266,7 @@ def _hides_words(verse) -> bool:
         if plain_name in _VERSE_NAMES:
             for part in inner if isinstance(inner, list) else [inner]:
                 if isinstance(part, str) and plain_name in ("voice", "voices"):
-                    part = part.replace(",", " ")  # "soprano, alto"
+                    part = re.split(r"[,;&\n]", part)  # "Soprano 1, Soprano 2"
                 if _hides_words(part) if isinstance(part, dict) else not all(map(_is_plain_label, _texts(part))):
                     return True
         elif isinstance(inner, (dict, list)) or (isinstance(inner, str) and "\n" in inner.strip()):

@@ -261,7 +261,8 @@ def test_a_verse_without_a_slide_does_not_hide_words(monkeypatch, tmp_path, vers
 @pytest.mark.parametrize("verse", [
     {"label": "间奏"}, {"label": "Interlude (piano)"}, {"number": "2."}, {"key": "G"}, {"key": ["G", "F# minor"]},
     {"chords": ["Am", "G/B", "Dsus4", "C"]}, {"chords": "| G | C |\n| Am7 | D |"},
-    {"voices": ["soprano", "alto"]}, {"voices": "soprano, alto"}, {"composer": ["A. Smith", "B. Jones"]},
+    {"chords": ["CM7", "[G]", "(D)", "E7alt", "G7(omit3)", "CΔ7", "G–D", "am", "Hm", "IV", "N.C.", "x2"]},
+    {"voices": ["soprano", "alto"]}, {"voices": "Soprano 1, Soprano 2"}, {"voices": "soprano; alto"}, {"composer": ["A. Smith", "B. Jones"]},
     {"title": {"zh": "奇異恩典", "en": "Amazing Grace"}}, {"section": {"name": "Interlude", "time": "3/4"}},
 ])
 def test_an_empty_section_needs_no_check(monkeypatch, tmp_path, verse):
