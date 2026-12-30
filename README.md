@@ -130,7 +130,7 @@ Only the Songs Library needs one.
 
 On disk, the Python packages take about 60 MB for slides only and about 940 MB for everything. Not included in that (sizes measured on Windows):
 
-- the bundled backgrounds and the packages for the web pages (about 230 MB)
+- the bundled backgrounds (about 190 MB) and the packages for the web pages (about 230 MB)
 - for videos: the renderer's packages (about 680 MB), a browser that Remotion downloads for the first video (about 300 MB; on a Mac the app uses Chrome if you have it), and the speech model
 - for harder scans: about 220 MB of model files on first use
 - AI models.
@@ -234,7 +234,7 @@ Slides, and videos from supplied lyrics, need no API key. YouTube features conne
 
 | Mode | Models | Where the data goes |
 |---|---|---|
-| Local | Ollama models chosen in Settings | It goes only to your Ollama, normally on this computer |
+| Local | Ollama models chosen in Settings | It goes only to your Ollama, normally on this computer. Ollama also offers cloud models, with `cloud` in the name; those run on its servers |
 | API | OpenAI, Anthropic, Gemini, MiniMax, Qwen, or GLM | The text or image for that request goes to the provider you chose, which may charge for it |
 
 When Gemini is your vision provider, it also widens uploaded backgrounds that are not 16:9. Otherwise this happens on your computer. To choose a model, the browser sends only the names of the provider and model, never a key. API keys stay on the server, and Settings offers only providers that have a key.
@@ -250,7 +250,7 @@ The app runs without any configuration. To change something, copy `backend/.env.
 | `FRONTEND_URL` | Allowed frontend origin; defaults to `http://localhost:5173` |
 | `LLM_TEXT_PROVIDER` | `openai`, `anthropic`, `gemini`, `minimax`, `qwen`, `glm`, `ollama`, or empty. Settings in the web pages come first |
 | `LLM_VISION_PROVIDER` | Provider used for OCR and image analysis |
-| `LLM_TEXT_MODEL` / `LLM_VISION_MODEL` | Optional provider-specific model overrides |
+| `LLM_TEXT_MODEL` / `LLM_VISION_MODEL` | Optional model names. They apply to every provider, so clear them before you switch |
 | `OPENAI_API_KEY` | OpenAI API key |
 | `ANTHROPIC_API_KEY` | Anthropic API key |
 | `GOOGLE_API_KEY` | Gemini API key |

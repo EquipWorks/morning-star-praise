@@ -130,7 +130,7 @@ uv run --project backend msp doctor
 
 只做幻灯片时，Python 组件约占 60 MB 磁盘空间；全部安装约 940 MB。这不包括以下内容（大小在 Windows 上测得）：
 
-- 内置背景，以及网页所需的组件（约 230 MB）
+- 内置背景（约 190 MB），以及网页所需的组件（约 230 MB）
 - 制作视频时：生成视频的组件（约 680 MB）、Remotion 在第一次生成视频时下载的浏览器（约 300 MB；Mac 上如果装有 Chrome 就直接使用）和语音模型
 - 识别较难的扫描谱时：第一次使用会下载约 220 MB 的模型文件
 - AI 模型。
@@ -234,7 +234,7 @@ Claude Code、Codex 等 agent 可以替你制作幻灯片，也可以按你们�
 
 | 模式 | 模型 | 数据去向 |
 |---|---|---|
-| 本地 | 在设置中选择的 Ollama 模型 | 只发给你的 Ollama，通常就在这台电脑上 |
+| 本地 | 在设置中选择的 Ollama 模型 | 只发给你的 Ollama，通常就在这台电脑上。Ollama 也提供云端模型，名称里带有 `cloud`，它们在 Ollama 的服务器上运行 |
 | API | OpenAI、Anthropic、Gemini、MiniMax、通义千问或 GLM | 该次请求的文字或图片会发给你选择的服务商，对方可能收费 |
 
 视觉服务商选择 Gemini 时，上传的背景如果不是 16:9，也会由 Gemini 扩展画面；其他情况下都在你的电脑上处理。选择模型时，浏览器只发送服务商和模型的名称，不发送 key。API key 始终留在后端，设置页只显示已配置 key 的服务商。
@@ -250,7 +250,7 @@ Claude Code、Codex 等 agent 可以替你制作幻灯片，也可以按你们�
 | `FRONTEND_URL` | 允许访问的前端地址，默认为 `http://localhost:5173` |
 | `LLM_TEXT_PROVIDER` | `openai`、`anthropic`、`gemini`、`minimax`、`qwen`、`glm`、`ollama`，或留空。网页设置优先 |
 | `LLM_VISION_PROVIDER` | 用于 OCR 和图片分析的服务商 |
-| `LLM_TEXT_MODEL` / `LLM_VISION_MODEL` | 可选，指定该服务商的模型 |
+| `LLM_TEXT_MODEL` / `LLM_VISION_MODEL` | 可选，指定模型名称。对所有服务商都有效，更换服务商前请先清空 |
 | `OPENAI_API_KEY` | OpenAI API key |
 | `ANTHROPIC_API_KEY` | Anthropic API key |
 | `GOOGLE_API_KEY` | Gemini API key |
