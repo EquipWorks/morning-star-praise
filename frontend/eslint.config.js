@@ -27,6 +27,7 @@ export default defineConfig([
     ignores: ['src/api/client.ts'],
     rules: {
       'no-restricted-imports': ['error', { name: 'axios', message: 'Use src/api/client.ts.' }],
+      'no-restricted-globals': ['error', { name: 'fetch', message: 'Use src/api/client.ts.' }],
     },
   },
 ])

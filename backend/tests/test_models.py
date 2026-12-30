@@ -188,6 +188,38 @@ def gemini_calls(monkeypatch):
     return calls
 
 
+@pytest.mark.parametrize("env", ["gemini", "openai", "anthropic"])
+@pytest.mark.parametrize("url, kwargs", [
+    ("/api/lyrics/translate", {"json": {"text": "Amazing grace", "target": "zh-hans"}}),
+    ("/api/ocr/extract", {"files": {"file": ("a.png", b"x", "image/png")}}),
+])
+def test_local_choice_beats_cloud_settings_and_keys(monkeypatch, env, url, kwargs):
+    pytest.importorskip("openai")
+    used = []
+
+    def client(provider):
+        used.append(provider)
+        reply = SimpleNamespace(
+            choices=[SimpleNamespace(message=SimpleNamespace(content="恩典"))], usage=None)
+        create = lambda **_: reply  # noqa: E731
+        return SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(create=create)))
+
+    monkeypatch.setattr(llm_service, "_openai_compat_client", client)
+    monkeypatch.setattr(llm_service, "_gemini_client", lambda: used.append("gemini"))
+    monkeypatch.setattr(llm_service, "_anthropic_client", lambda: used.append("anthropic"))
+    for name in ("OPENAI_API_KEY", "ANTHROPIC_API_KEY", "GOOGLE_API_KEY"):
+        monkeypatch.setattr(settings, name, "test-key")
+    monkeypatch.setattr(settings, "LLM_TEXT_PROVIDER", env)
+    monkeypatch.setattr(settings, "LLM_VISION_PROVIDER", env)
+    monkeypatch.setattr(settings, "OLLAMA_TEXT_MODEL", "any")
+    monkeypatch.setattr(settings, "OLLAMA_VISION_MODEL", "any")
+    monkeypatch.setattr(settings, "OLLAMA_REASONING_EFFORT", "")
+    headers = {"X-LLM-Text-Provider": "ollama", "X-LLM-Vision-Provider": "ollama"}
+    response = TestClient(app).post(url, headers=headers, **kwargs)
+    assert response.status_code == 200, response.text
+    assert set(used) == {"ollama"}
+
+
 @pytest.mark.parametrize("env, chosen, sent", [
     ("gemini", "ollama", 0),  # Settings beat backend/.env
     ("ollama", None, 0),
