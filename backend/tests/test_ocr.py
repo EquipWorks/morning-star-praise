@@ -252,6 +252,7 @@ def test_the_name_of_music_without_words_makes_no_slide(monkeypatch, tmp_path, n
     {"lines": [], "key": ["第一行", "第二行"]},
     {"lines": [], "key": "第一行\n第二行"},
     {"lines": [], "stanza": "A song, a song!"},
+    {"lines": [], "key": ["I am", "I am"]}, {"lines": [], "voices": "Song, song"}, {"lines": [], "chords": ["第一行"]},
 ])
 def test_a_verse_without_a_slide_does_not_hide_words(monkeypatch, tmp_path, verse):
     result = _read_picture(monkeypatch, tmp_path, json.dumps({"verses": [{"number": 1, "lines": EN}, verse]}))

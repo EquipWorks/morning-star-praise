@@ -237,9 +237,11 @@ def _words(value, *, remarks: bool = False) -> list[str]:
 # In a verse without a slide, several texts under these are still no lyrics.
 _NEVER_SUNG = _NAMES | frozenset(
     "tune hymnal publisher credit credits copyright license ccli style genre instrument instruments dynamics".split())
-# Keys, chords and times, such as "F# minor", "[G/B]", "CM7" or "3/4".
-_NOTATION_RE = re.compile(
-    r"\W*(?:[A-Ha-h](?:maj|min?|dim|aug|sus|add|alt|omit|no|[mMbøΔA-H\W\d])*|[IV]+|[Mm]ajor|[Mm]inor|N\.?C\.?|x\d|repeat)?[\W\d_]*")
+# Keys, chords and times without their signs, such as "F# minor", "G/B" or "3/4".
+_NOTATION_RE = re.compile(r"\d*(?:[A-G](?:maj|min|dim|aug|sus|add|[mb\dA-G])*|[Mm]ajor|[Mm]inor|NC)?")
+# Under "chords", also "CM7", "Hm", "E7alt", "IV" or "x2". Elsewhere this could be "I am".
+_CHORD_RE = re.compile(
+    r"\d*(?:[A-Ha-h](?:maj|min?|dim|aug|sus|add|alt|omit|no|[mMbøΔA-H\d])*|[IViv]+\d*|NC|x\d+|[Rr]epeat)?")
 
 
 def _is_plain_label(text: str) -> bool:
@@ -252,9 +254,9 @@ def _is_plain_label(text: str) -> bool:
 def _hides_words(verse) -> bool:
     """A second look at a verse that made no slide: could any of its text be
     lyrics that _words takes for a description or a label?"""
-    def sung(value) -> bool:
+    def sung(value, notation=_NOTATION_RE) -> bool:
         return any(not (_is_plain_label(line) or _QUIET_REMARK_RE.fullmatch(line)
-                        or all(_NOTATION_RE.fullmatch(word) for word in re.split(r"[\s|,]+", line) if word))
+                        or all(notation.fullmatch(re.sub(r"[\W_]", "", word)) for word in re.split(r"[\s|,]+", line)))
                    for text in _texts(value) for line in map(str.strip, text.splitlines()))
 
     if not isinstance(verse, dict):
@@ -266,11 +268,12 @@ def _hides_words(verse) -> bool:
         if plain_name in _VERSE_NAMES:
             for part in inner if isinstance(inner, list) else [inner]:
                 if isinstance(part, str) and plain_name in ("voice", "voices"):
-                    part = re.split(r"[,;&\n]", part)  # "Soprano 1, Soprano 2"
+                    pieces = [piece.strip().lower() for piece in re.split(r"[,;&\n]", part)]
+                    part = pieces if len(set(pieces)) == len(pieces) else part  # "Soprano 1, Soprano 2"
                 if _hides_words(part) if isinstance(part, dict) else not all(map(_is_plain_label, _texts(part))):
                     return True
         elif isinstance(inner, (dict, list)) or (isinstance(inner, str) and "\n" in inner.strip()):
-            if sung(inner):
+            if sung(inner, _CHORD_RE if plain_name in ("chord", "chords") else _NOTATION_RE):
                 return True
     return False
 
