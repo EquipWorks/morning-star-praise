@@ -178,13 +178,12 @@ def _parse_structured_lyrics(raw: str) -> dict | None:
         return None
     clean: list[dict] = []
     for i, v in enumerate(verses):
-        if not isinstance(v, dict):
-            continue
-        lines = v.get("lines")
-        if not isinstance(lines, list):
-            continue
-        lines_clean = [str(ln).strip() for ln in lines if str(ln).strip()]
+        lines = v.get("lines") if isinstance(v, dict) else None
+        lines_clean = [str(ln).strip() for ln in lines if str(ln).strip()] \
+            if isinstance(lines, list) else []
         if not lines_clean:
+            if _has_words(v):
+                return None  # the text of the whole page, rather than lose this verse
             continue
         try:
             number = int(v.get("number") or i + 1)
@@ -201,11 +200,12 @@ def _parse_structured_lyrics(raw: str) -> dict | None:
 
 
 def _has_words(value) -> bool:
-    """The answer holds any text besides its labels: words under an unexpected
-    name must not be lost."""
+    """The answer holds any text besides labels and credits: words under an
+    unexpected name must not be lost."""
     if isinstance(value, dict):
         return any(_has_words(v) for k, v in value.items()
-                   if k not in ("language", "number", "title", "label"))
+                   if k not in ("language", "number", "title", "label",
+                                "composer", "author", "copyright"))
     if isinstance(value, list):
         return any(_has_words(v) for v in value)
     return isinstance(value, str) and bool(value.strip())

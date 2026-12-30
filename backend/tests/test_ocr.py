@@ -97,7 +97,7 @@ def test_a_page_without_verses_is_not_left_out_of_the_slides(monkeypatch, tmp_pa
     _verses(), _verses((1, [])), _verses(("Chorus", ["", " "])),
     '{"language": "en", "title": "Song", "verses": []}',
     '{"verses": [{"number": 1, "label": "Verse 1", "lines": []}]}',
-    '{"title": "Cover"}', '{"language": "en", "verses": null}', '{"language": "en"}',
+    '{"title": "Cover"}', '{"title": "Cover", "composer": "Someone", "verses": []}', '{"language": "en", "verses": null}', '{"language": "en"}',
 ])
 def test_a_page_of_music_without_words_changes_nothing(monkeypatch, tmp_path, empty):
     result = _read_pages(monkeypatch, tmp_path, _verses((1, [EN[0]])), empty, _verses((1, [EN[1]])))
@@ -112,6 +112,8 @@ def test_a_page_of_music_without_words_changes_nothing(monkeypatch, tmp_path, em
     '{"verses": [{"number": 2, "text": "Third line"}]}',
     '{"verses": [{"number": 2, "content": ["Third line"], "lines": []}]}',
     '{"title": "Song", "lyrics": "Third line"}',
+    '{"verses": [{"number": 1, "lines": ["Second line"]}, {"number": 2, "text": "Third line"}]}',
+    '{"verses": [{"number": 1, "lines": ["Second line"]}, {"number": 2, "lines": "Third line"}]}',
 ])
 def test_words_under_another_name_are_kept_and_named_to_check(monkeypatch, tmp_path, answer):
     result = _read_pages(monkeypatch, tmp_path, _verses((1, [EN[0]])), answer)
