@@ -14,6 +14,7 @@ from app.models import (
     LyricsParseResponse,
 )
 from app.services import docx_lyrics_service
+from app.services.llm_service import LLMError
 from app.services.lyrics_service import parse_lyrics, parse_lyrics_bilingual
 from app.services.chinese_service import convert_chinese
 from app.services.translate_service import translate_lyrics_to_english, translate_lyrics_to_chinese
@@ -117,7 +118,7 @@ def translate_lyrics(request: TranslateRequest):
         return ConvertResponse(text=result)
     except ValueError as e:
         raise HTTPException(status_code=503, detail=str(e))
-    except MissingExtraError:
+    except (MissingExtraError, LLMError):
         raise
     except Exception as e:
         import logging

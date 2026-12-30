@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Leo Song
 """Which model is used when, without contacting any provider."""
+import base64
 import io
 import json
 import sys
@@ -22,8 +23,8 @@ def ollama(monkeypatch):
     """Pretend to be a computer with this much memory and these models."""
     def setup(memory: float, installed: list[str]):
         monkeypatch.setattr(hardware, "memory_gb", lambda: memory)
-        monkeypatch.setattr(settings, "OLLAMA_TEXT_MODEL", "")
-        monkeypatch.setattr(settings, "OLLAMA_VISION_MODEL", "")
+        for name in ("OLLAMA_TEXT_MODEL", "OLLAMA_VISION_MODEL", "LLM_TEXT_MODEL", "LLM_VISION_MODEL"):
+            monkeypatch.setattr(settings, name, "")
         body = json.dumps({"models": [{"name": n} for n in installed]}).encode()
         monkeypatch.setattr(llm_service, "_installed_cache", None)
         monkeypatch.setattr(llm_service.urllib.request, "urlopen", lambda *a, **k: io.BytesIO(body))
@@ -47,48 +48,160 @@ def test_defaults_follow_memory(monkeypatch, memory, model, whisper):
     assert hardware.whisper_model("large-v3") == "large-v3"
 
 
+@pytest.mark.parametrize("pages", [-1, 0])
+def test_unknown_memory_size_does_not_stop_the_app(monkeypatch, pages):
+    monkeypatch.setattr(hardware.sys, "platform", "linux")
+    monkeypatch.setattr(hardware.os, "sysconf", lambda name: 4096 if "SIZE" in name else pages, raising=False)
+    monkeypatch.setattr(hardware, "memory_gb", hardware.memory_gb.__wrapped__)
+    assert hardware.memory_gb() == 0
+    assert hardware.recommended_ollama_model() == "qwen3.5:2b"
+
+
 def test_memory_is_readable_here():
     assert hardware.memory_gb() > 0.5
 
 
-@pytest.mark.parametrize("installed, text, vision", [
-    (["qwen4:35b-a3b", "gemma4:e4b"], "qwen4:35b-a3b", "qwen4:35b-a3b"),
-    (["qwen3.5:4b"], "qwen3.5:4b", "qwen3.5:4b"),
-    (["gemma4:e4b", "qwen3-vl:8b"], "gemma4:e4b", "qwen3-vl:8b"),  # the earlier defaults
+NOTHING = ""  # no automatic choice: a message instead
+
+
+@pytest.mark.parametrize("memory, installed, text, vision", [
+    # the recommended model, or the best other one that fits
+    (64, ["qwen4:35b-a3b", "gemma4:e4b"], "qwen4:35b-a3b", "qwen4:35b-a3b"),
+    (64, ["qwen4:latest"], "qwen4:latest", "qwen4:latest"),  # pulled without a size
+    (64, ["qwen3.8:27b", "gemma4:e4b", "qwen3-vl:8b"], "qwen3.8:27b", "qwen3.8:27b"),
+    (32, ["qwen3.8:latest"], "qwen3.8:latest", "qwen3.8:latest"),
+    (32, ["qwen3.5:9b"], "qwen3.5:9b", "qwen3.5:9b"),
+    (64, ["qwen3.5:4b"], "qwen3.5:4b", "qwen3.5:4b"),
+    (16, ["qwen3.5:9b", "qwen3.5:2b"], "qwen3.5:2b", "qwen3.5:2b"),
+    # the earlier defaults stay in use, except where 9B is recommended
+    (64, ["gemma4:e4b", "qwen3-vl:8b"], "gemma4:e4b", "qwen3-vl:8b"),
+    (32, ["qwen3.5:9b", "gemma4:e4b"], "gemma4:e4b", "qwen3.5:9b"),
+    (32, ["qwen3.5:9b", "qwen3-vl:8b"], "qwen3.5:9b", "qwen3-vl:8b"),
+    (32, ["qwen3.5:9b", "gemma4:e4b", "qwen3-vl:8b"], "gemma4:e4b", "qwen3-vl:8b"),
+    (32, ["qwen3.5:2b", "gemma4:e4b"], "gemma4:e4b", "qwen3.5:2b"),
+    (24, ["qwen3.5:9b", "gemma4:e4b", "qwen3-vl:8b"], "qwen3.5:9b", "qwen3.5:9b"),
+    (8, ["gemma4:e4b", "qwen3-vl:8b"], "gemma4:e4b", "qwen3-vl:8b"),
+    # too large for this computer, or never the default: only when chosen
+    (8, ["qwen3.5:9b"], NOTHING, NOTHING),
+    (16, ["qwen4:35b-a3b"], NOTHING, NOTHING),
+    (8, ["qwen3.5:4b", "qwen3-vl:4b"], NOTHING, NOTHING),
+    (16, ["qwen3.5:4b", "qwen3-vl:4b"], "qwen3.5:4b", "qwen3.5:4b"),
+    (64, ["some-model:latest"], NOTHING, NOTHING),
+    # memory size unknown
+    (0, ["qwen3.5:2b"], "qwen3.5:2b", "qwen3.5:2b"),
+    (0, ["gemma4:e4b", "qwen3-vl:8b"], "gemma4:e4b", "qwen3-vl:8b"),
+    (0, ["qwen3.5:4b"], NOTHING, NOTHING),
+    (0, ["qwen3.5:9b"], NOTHING, NOTHING),
 ])
-def test_uses_an_installed_model(ollama, installed, text, vision):
-    ollama(64, installed)
-    assert llm_service.active_text_model("ollama") == text
-    assert llm_service.active_vision_model("ollama") == vision
+def test_automatic_choice(ollama, memory, installed, text, vision):
+    ollama(memory, installed)
     assert llm_service.provider_defaults("ollama") == (text, vision)
+    for expected, choose in (
+        (text, llm_service.active_text_model), (vision, llm_service.active_vision_model),
+    ):
+        if expected:
+            assert choose("ollama") == expected
+        else:
+            with pytest.raises(llm_service.LLMError) as error:
+                choose("ollama")
+            assert all(name in str(error.value) for name in installed)
+            assert f"ollama pull {hardware.recommended_ollama_model()}" in str(error.value)
 
 
-def test_small_model_does_not_displace_the_earlier_default(ollama):
-    ollama(32, ["qwen3.5:2b", "gemma4:e4b"])
-    assert llm_service.active_text_model("ollama") == "gemma4:e4b"
-
-
-def test_downloaded_models_keep_working_on_a_32_gb_computer(ollama):
-    ollama(32, ["qwen3.5:9b"])
-    assert llm_service.active_vision_model("ollama") == "qwen3.5:9b"
-
-
-def test_strong_model_beats_the_earlier_default(ollama):
-    ollama(64, ["qwen3.8:27b", "gemma4:e4b"])
-    assert llm_service.active_text_model("ollama") == "qwen3.8:27b"
-
-
-def test_recognizes_a_model_pulled_without_a_size(ollama):
-    ollama(64, ["qwen4:latest"])
-    assert llm_service.active_vision_model("ollama") == "qwen4:latest"
-    ollama(32, ["qwen3.8:latest"])
-    assert llm_service.active_vision_model("ollama") == "qwen3.8:latest"
-
-
-def test_never_picks_a_model_too_big_for_the_computer(ollama):
-    ollama(16, ["qwen4:35b-a3b"])
-    with pytest.raises(llm_service.LLMError, match="ollama pull qwen3.5:4b"):
+@pytest.mark.parametrize("memory, installed, message", [
+    (7.8, ["qwen3.5:9b"],
+     "No local model was chosen automatically. This computer has 8 GB of memory. "
+     "Installed: qwen3.5:9b (recommended from 20 GB). Choose it in Settings if you want to try it, "
+     "or run: ollama pull qwen3.5:2b"),
+    (8, ["qwen3.5:4b", "qwen3-vl:4b", "far-away:cloud"],
+     "No local model was chosen automatically. This computer has 8 GB of memory. "
+     "Installed: qwen3-vl:4b (not tested with this app), qwen3.5:4b (recommended from 12 GB). "
+     "Choose one in Settings if you want to try it, or run: ollama pull qwen3.5:2b"),
+    (0, [], "No local model was chosen automatically. The memory size of this computer could not be "
+     "read. Run: ollama pull qwen3.5:2b"),
+])
+def test_message_when_nothing_suits(ollama, memory, installed, message):
+    ollama(memory, installed)
+    with pytest.raises(llm_service.LLMError) as error:
         llm_service.active_text_model("ollama")
+    assert str(error.value) == message
+
+
+def test_settings_can_explain_and_offer_the_installed_models(ollama, monkeypatch):
+    ollama(8, [])
+    can = {"qwen3.5:9b": ["completion", "vision"], "gemma3:1b": ["completion"], "embed:latest": ["embedding"]}
+    monkeypatch.setattr(llm_service, "ask_ollama", lambda path, payload=None, timeout=5: (
+        {"capabilities": can[payload["name"]]} if payload else {"models": [{"name": n} for n in can]}))
+    answer = TestClient(app).get("/api/llm/ollama-models").json()
+    assert answer["memory_gb"] == 8
+    assert answer["recommended"] == "qwen3.5:2b"
+    assert answer["automatic"] == {"text": "", "vision": ""}
+    assert answer["text"] == ["gemma3:1b", "qwen3.5:9b"]
+    assert answer["vision"] == ["qwen3.5:9b"]
+    assert {"name": "qwen3.5:9b", "min_gb": 20} in answer["installed"]
+    assert {"name": "gemma3:1b", "min_gb": None} in answer["installed"]
+
+
+@pytest.mark.parametrize("url, kwargs", [
+    ("/api/lyrics/translate", {"json": {"text": "Amazing grace", "target": "zh-hans"}}),
+    ("/api/ocr/extract", {"files": {"file": ("a.png", b"x", "image/png")}}),
+])
+def test_the_page_gets_the_whole_message(ollama, monkeypatch, url, kwargs):
+    ollama(8, [f"model-{i}:latest" for i in range(20)])
+    monkeypatch.setattr(llm_service, "require", lambda extra: None)
+    local = {"X-LLM-Text-Provider": "ollama", "X-LLM-Vision-Provider": "ollama"}
+    response = TestClient(app).post(url, headers=local, **kwargs)
+    assert response.status_code == 503
+    assert response.json()["detail"].startswith("No local model was chosen")
+    assert response.json()["detail"].endswith("ollama pull qwen3.5:2b")
+
+
+def test_chosen_model_that_is_not_installed_is_named(ollama, monkeypatch):
+    openai = pytest.importorskip("openai")
+    import httpx
+
+    def missing(request):
+        response = httpx.Response(404, request=httpx.Request("POST", "http://x"))
+        raise openai.NotFoundError("model not found", response=response, body=None)
+
+    ollama(64, ["qwen4:35b-a3b"])
+    monkeypatch.setattr(settings, "LLM_TEXT_MODEL", "my-model:7b")
+    calls = _fake_openai(monkeypatch, missing)
+    monkeypatch.setattr(settings, "LLM_TEXT_PROVIDER", "ollama")
+    with pytest.raises(llm_service.LLMError, match="my-model:7b is not installed"):
+        llm_service.generate_text("p")
+    assert {c["model"] for c in calls} == {"my-model:7b"}  # nothing else was tried
+
+
+@pytest.mark.parametrize("address", [
+    "http://church:s3cret%40word@127.0.0.1:9/v1", "http://church:s3cret/word@127.0.0.1:9/v1",
+    "http://church:s3cret@[bad/v1",
+])
+def test_login_in_the_ollama_address_is_never_shown(monkeypatch, caplog, address):
+    def refuse(*args, **kwargs):
+        raise ConnectionRefusedError(address)
+
+    monkeypatch.setattr(settings, "OLLAMA_BASE_URL", address)
+    monkeypatch.setattr(llm_service.urllib.request, "urlopen", refuse)
+    monkeypatch.setattr(llm_service, "_installed_cache", None)
+    monkeypatch.setattr(llm_service, "require", lambda extra: None)
+    api = TestClient(app)
+    local = {"X-LLM-Text-Provider": "ollama"}
+    shown = [api.get("/api/llm/ollama-models").text, api.get("/api/llm/status").text,
+             api.post("/api/lyrics/translate", json={"text": "a"}, headers=local).text, caplog.text]
+    assert "Ollama is not answering" in shown[0]
+    assert not [text for text in shown if "s3cret" in text or "word" in text.replace("password", "")]
+
+
+def test_login_in_the_ollama_address_is_used(monkeypatch):
+    requests = []
+    monkeypatch.setattr(settings, "OLLAMA_BASE_URL", "http://church:s3cret%40word@localhost:1234/v1/")
+    monkeypatch.setattr(llm_service.urllib.request, "urlopen",
+                        lambda request, timeout: requests.append(request) or io.BytesIO(b"{}"))
+    llm_service.ask_ollama("/api/tags")
+    assert requests[0].full_url == "http://localhost:1234/api/tags"
+    login = requests[0].get_header("Authorization").removeprefix("Basic ")
+    assert base64.b64decode(login) == b"church:s3cret@word"
 
 
 def test_configured_model_wins(ollama, monkeypatch):

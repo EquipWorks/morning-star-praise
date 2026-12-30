@@ -246,6 +246,13 @@ type TextDict = {
     textModel: string;
     visionModel: string;
     modelPlaceholderDefault: string;
+    modelAutomatic: (model: string) => string;
+    modelNotInstalled: string;
+    noAutomaticModel: (memoryGb: number, recommended: string) => string;
+    noInstalledModel: string;
+    modelNotTested: string;
+    modelRecommendedFrom: (gb: number) => string;
+    useThisModel: string;
     modelsDir: string;
     modelsDirHint: string;
     modelsRefresh: string;
@@ -622,7 +629,15 @@ export const UI_TEXT: Record<UILanguage, TextDict> = {
       visionProvider: '视觉 provider',
       textModel: '文本模型',
       visionModel: '视觉模型',
-      modelPlaceholderDefault: '请选择',
+      modelPlaceholderDefault: '自动选择',
+      modelAutomatic: (model) => `自动选择：${model || '没有合适的模型'}`,
+      modelNotInstalled: '未安装',
+      noAutomaticModel: (gb, recommended) =>
+        `没有自动选择本地模型。${gb ? `这台电脑有 ${gb} GB 内存。` : '读不到这台电脑的内存大小。'}你可以选用下面已安装的模型试试，或运行：ollama pull ${recommended}`,
+      noInstalledModel: '没有已安装的模型可用。',
+      modelNotTested: '没有在这个应用里测试过',
+      modelRecommendedFrom: (gb) => `建议内存 ${gb} GB 以上`,
+      useThisModel: '使用这个模型',
       modelsDir: 'Ollama 模型目录',
       modelsDirHint: '可选：如果你把 Ollama 模型放在非默认路径（比如外接 SSD），选择目录告诉系统。留空用 Ollama 默认位置。\n默认路径 · macOS: /Users/<你的用户名>/.ollama/models   ·   Windows: C:\\Users\\<Your User Name>\\.ollama\\models',
       modelsRefresh: '刷新',
@@ -914,7 +929,15 @@ export const UI_TEXT: Record<UILanguage, TextDict> = {
       visionProvider: 'Vision provider',
       textModel: 'Text model',
       visionModel: 'Vision model',
-      modelPlaceholderDefault: 'Pick one',
+      modelPlaceholderDefault: 'Automatic',
+      modelAutomatic: (model) => `Automatic: ${model || 'none suitable'}`,
+      modelNotInstalled: 'not installed',
+      noAutomaticModel: (gb, recommended) =>
+        `No local model was chosen automatically. ${gb ? `This computer has ${gb} GB of memory.` : 'The memory size of this computer could not be read.'} You can try one that is installed, listed below, or run: ollama pull ${recommended}`,
+      noInstalledModel: 'No installed model can do this.',
+      modelNotTested: 'not tested with this app',
+      modelRecommendedFrom: (gb) => `recommended from ${gb} GB`,
+      useThisModel: 'Use this model',
       modelsDir: 'Ollama models directory',
       modelsDirHint: 'Optional: if you keep Ollama models in a non-default location (e.g. external SSD), pick the folder. Leave blank for the Ollama default.\nDefault path · macOS: /Users/<Your User Name>/.ollama/models   ·   Windows: C:\\Users\\<Your User Name>\\.ollama\\models',
       modelsRefresh: 'Refresh',

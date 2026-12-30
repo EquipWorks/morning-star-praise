@@ -15,6 +15,7 @@ from fastapi.staticfiles import StaticFiles
 
 from app import optional
 from app.config import settings
+from app.services import llm_service
 from app.routers import ppt, lyrics, backgrounds, youtube, ocr, songs, templates, videos, library, llm, sheet
 
 logger = logging.getLogger(__name__)
@@ -160,8 +161,6 @@ async def llm_header_middleware(request, call_next):
     keys. The backend still reads keys from .env / Secret Manager. Unknown or
     missing headers fall through to the env defaults unchanged.
     """
-    from app.services import llm_service
-
     def _valid(v: str) -> bool:
         return v.lower() in _LLM_PROVIDER_ALLOWED
 
@@ -205,6 +204,11 @@ app.include_router(sheet.router, prefix="/api/sheet", tags=["sheet"])
 @app.exception_handler(optional.MissingExtraError)
 async def missing_extra_handler(_request, exc: optional.MissingExtraError):
     return JSONResponse(status_code=501, content={"detail": str(exc)})
+
+
+@app.exception_handler(llm_service.LLMError)
+async def llm_error_handler(_request, exc: llm_service.LLMError):
+    return JSONResponse(status_code=503, content={"detail": str(exc)})
 
 
 @app.get("/api/capabilities")

@@ -665,6 +665,7 @@ function LLMStatusPill({
   model: string;
   configured: boolean;
 }) {
+  const [uiLanguage] = useUILanguage();
   return (
     <span
       className={`inline-flex items-center gap-1.5 rounded px-2 py-0.5 border ${
@@ -673,7 +674,7 @@ function LLMStatusPill({
       }`}
     >
       <span className="font-medium">{label || '—'}</span>
-      {model && <span className="text-slate-500">{model}</span>}
+      <span className="text-slate-500">{model || (configured && UI_TEXT[uiLanguage].templates.modelNotInstalled)}</span>
       {!configured && <span title="API key missing">⚠</span>}
     </span>
   );

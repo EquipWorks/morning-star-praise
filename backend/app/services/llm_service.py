@@ -36,10 +36,13 @@ import logging
 import re
 import time
 import urllib.request
+from http.client import HTTPException
 from typing import Literal
+from urllib.parse import unquote, urlsplit, urlunsplit
 
+from app import hardware
 from app.config import settings
-from app.hardware import fitting_ollama_models, recommended_ollama_model
+from app.hardware import OLLAMA_MODELS, fitting_ollama_models, recommended_ollama_model
 from app.optional import require
 
 logger = logging.getLogger(__name__)
@@ -132,7 +135,6 @@ DEFAULT_TEXT_MODELS = {
     "minimax": "MiniMax-M3",
     "qwen": "qwen3.7-plus",
     "glm": "glm-4.7-flash",
-    "ollama": settings.OLLAMA_TEXT_MODEL or recommended_ollama_model(),
 }
 
 DEFAULT_VISION_MODELS = {
@@ -142,7 +144,6 @@ DEFAULT_VISION_MODELS = {
     "minimax": "MiniMax-M3",
     "qwen": "qwen3.7-plus",
     "glm": "glm-4.6v-flash",
-    "ollama": settings.OLLAMA_VISION_MODEL or recommended_ollama_model(),
 }
 
 GEMINI_IMAGE_EDIT_MODEL = "gemini-3.1-flash-lite-image"
@@ -172,12 +173,9 @@ def _provider_api_key(provider: str) -> str:
 # Ollama model choice
 # --------------------------------------------------------------------------
 
-# What this app used by default before it matched the model to the computer.
-# Someone who downloaded these must not have to download anything new.
-_EARLIER_OLLAMA_DEFAULTS = {
-    "text": ("gemma4:e4b", "qwen3.5:9b"),
-    "vision": ("qwen3-vl:8b",),
-}
+# What this app used, without asking, before it matched the model to the computer.
+# Someone who still has these keeps them, whatever the memory: they already worked.
+_EARLIER_OLLAMA_DEFAULT = {"text": "gemma4:e4b", "vision": "qwen3-vl:8b"}
 
 
 # "ollama pull qwen4" without a size installs the same model under this name.
@@ -187,8 +185,41 @@ _OLLAMA_LATEST = {
     "qwen3.5:9b": "qwen3.5:latest",
 }
 
+ModelKind = Literal["text", "vision"]
 _INSTALLED_TTL_SEC = 30
 _installed_cache: tuple[float, set[str]] | None = None
+
+
+def _ollama_server() -> tuple[str, dict[str, str]]:
+    """Address of Ollama's own API, safe to show, and the headers for a login in
+    OLLAMA_BASE_URL. The login itself must not reach an error, a page or a log."""
+    url = urlsplit(settings.OLLAMA_BASE_URL.strip().rstrip("/").removesuffix("/v1"))
+    login, _, host = url.netloc.rpartition("@")
+    headers = {}
+    if login:
+        headers["Authorization"] = "Basic " + base64.b64encode(unquote(login).encode()).decode()
+    return urlunsplit((url.scheme, host, url.path, "", "")), headers
+
+
+def ask_ollama(path: str, payload: dict | None = None, timeout: float = 5) -> dict:
+    """One request to Ollama's own API (``/api/...``)."""
+    base = "@"
+    try:
+        base, headers = _ollama_server()
+        request = urllib.request.Request(
+            base + path, headers={**headers, "Content-Type": "application/json"},
+            data=json.dumps(payload).encode() if payload is not None else None,
+        )
+        with urllib.request.urlopen(request, timeout=timeout) as response:
+            return json.load(response)
+    except (OSError, ValueError, HTTPException):
+        pass
+    if "@" in base:  # a login that is not written as a URL needs it
+        base = "the address in OLLAMA_BASE_URL"
+    raise LLMError(
+        f"Ollama is not answering at {base}. Install it from https://ollama.com and "
+        "start it, or choose a cloud provider on the Settings page."
+    )
 
 
 def _installed_ollama_models(timeout: float = 5) -> set[str]:
@@ -196,22 +227,19 @@ def _installed_ollama_models(timeout: float = 5) -> set[str]:
     global _installed_cache
     if _installed_cache and time.monotonic() - _installed_cache[0] < _INSTALLED_TTL_SEC:
         return _installed_cache[1]
-    base = settings.OLLAMA_BASE_URL.rstrip("/").removesuffix("/v1")
-    try:
-        with urllib.request.urlopen(f"{base}/api/tags", timeout=timeout) as response:
-            names = {m["name"] for m in json.load(response).get("models", [])}
-    except (OSError, ValueError) as exc:
-        raise LLMError(
-            f"Ollama is not answering at {base}. Install it from https://ollama.com and "
-            "start it, or choose a cloud provider on the Settings page."
-        ) from exc
-    _installed_cache = (time.monotonic(), names)
+    names = {m["name"] for m in ask_ollama("/api/tags", timeout=timeout).get("models", [])}
+    remember_installed(names)
     return names
+
+
+def remember_installed(names: set[str]) -> None:
+    global _installed_cache
+    _installed_cache = (time.monotonic(), names)
 
 
 def is_any_provider_usable() -> bool:
     """An API key is set, or Ollama is running with at least one model."""
-    if any(_provider_api_key(p) for p in DEFAULT_TEXT_MODELS if p != "ollama"):
+    if any(_provider_api_key(p) for p in DEFAULT_TEXT_MODELS):
         return True
     try:
         return bool(_installed_ollama_models(timeout=1))
@@ -232,42 +260,80 @@ def is_vision_ready() -> bool:
     return (model if ":" in model else f"{model}:latest") in installed
 
 
-def _default_ollama_model(
-    kind: Literal["text", "vision"], installed: set[str] | None = None,
-) -> str:
-    """The model from ``.env``, else the best known one that is installed."""
-    configured = settings.OLLAMA_TEXT_MODEL if kind == "text" else settings.OLLAMA_VISION_MODEL
-    if configured:
+def _configured_ollama_model(kind: ModelKind) -> str:
+    if kind == "text":
+        return settings.LLM_TEXT_MODEL or settings.OLLAMA_TEXT_MODEL
+    return settings.LLM_VISION_MODEL or settings.OLLAMA_VISION_MODEL
+
+
+def _automatic_order(kind: ModelKind) -> list[str]:
+    """Models that may be used without being named, best first: the one
+    recommended for this computer, then the others that fit. The earlier default
+    comes before the small Qwen3.5 models, so nobody is moved off it by those."""
+    recommended, *others = fitting_ollama_models()
+    small = next((i for i, m in enumerate(others) if m.startswith("qwen3.5:")), len(others))
+    return [recommended, *others[:small], _EARLIER_OLLAMA_DEFAULT[kind], *others[small:]]
+
+
+def automatic_ollama_model(kind: ModelKind, installed: set[str]) -> str:
+    """The model from ``.env``, else the best installed one that fits, else ""."""
+    if configured := _configured_ollama_model(kind):
         return configured
-    if installed is None:
-        installed = _installed_ollama_models()
-    # The small Qwen3.5 models come after the earlier defaults: they would be a
-    # step down for someone who already has one of those.
-    fitting = fitting_ollama_models()
-    strong = [m for m in fitting if m == fitting[0] or not m.startswith("qwen3.5:")]
-    for name in (*strong, *_EARLIER_OLLAMA_DEFAULTS[kind], *fitting):
+    for name in _automatic_order(kind):
         for tag in (name, _OLLAMA_LATEST.get(name)):
             if tag in installed:
                 return tag
-    raise LLMError(
-        f"No local model is ready. Run: ollama pull {recommended_ollama_model()}  "
-        "(or pick one you already have on the Settings page)"
-    )
+    return ""
+
+
+def ollama_model_notes(installed: set[str]) -> list[dict]:
+    """Installed local models with the memory each is recommended from, or None
+    for one this app was not tested with. Leaves out models Ollama runs online."""
+    names = {alias: name for name, alias in _OLLAMA_LATEST.items()}
+    minimum = {name: gb for gb, name in OLLAMA_MODELS}
+    return [
+        {"name": tag, "min_gb": minimum.get(names.get(tag, tag))}
+        for tag in sorted(installed) if not tag.endswith("cloud")
+    ]
+
+
+def _no_automatic_model(kind: ModelKind, installed: set[str]) -> str:
+    memory = round(hardware.memory_gb())
+    parts = ["No local model was chosen automatically.",
+             f"This computer has {memory} GB of memory." if memory
+             else "The memory size of this computer could not be read."]
+    choose = ""
+    if notes := ollama_model_notes(installed):
+        parts.append("Installed: " + ", ".join(
+            f"{n['name']} (recommended from {n['min_gb']} GB)" if n["min_gb"]
+            else f"{n['name']} (not tested with this app)" if n["min_gb"] is None
+            else n["name"] for n in notes) + ".")
+        one = "it" if len(notes) == 1 else "one"
+        reads = ", if it can read images," if kind == "vision" else ""
+        choose = f"Choose {one}{reads} in Settings if you want to try it, or run"
+    parts.append(f"{choose or 'Run'}: ollama pull {recommended_ollama_model()}")
+    return " ".join(parts)
+
+
+def _default_ollama_model(kind: ModelKind) -> str:
+    if configured := _configured_ollama_model(kind):  # used as is, and without asking Ollama first
+        return configured
+    installed = _installed_ollama_models()
+    model = automatic_ollama_model(kind, installed)
+    if not model:
+        raise LLMError(_no_automatic_model(kind, installed))
+    return model
 
 
 def provider_defaults(provider: str) -> tuple[str, str]:
-    """(text, vision) models a request without an explicit model would use."""
-    text, vision = DEFAULT_TEXT_MODELS.get(provider, ""), DEFAULT_VISION_MODELS.get(provider, "")
-    if provider == "ollama":
-        # Without a usable model, keep naming the one to download.
-        installed: set[str] = set()
-        with contextlib.suppress(LLMError):
-            installed = _installed_ollama_models(timeout=1)
-        with contextlib.suppress(LLMError):
-            text = _default_ollama_model("text", installed)
-        with contextlib.suppress(LLMError):
-            vision = _default_ollama_model("vision", installed)
-    return text, vision
+    """(text, vision) models a request without an explicit model would use, or
+    "" when no installed local model would be."""
+    if provider != "ollama":
+        return DEFAULT_TEXT_MODELS.get(provider, ""), DEFAULT_VISION_MODELS.get(provider, "")
+    installed: set[str] = set()
+    with contextlib.suppress(LLMError):
+        installed = _installed_ollama_models(timeout=1)
+    return automatic_ollama_model("text", installed), automatic_ollama_model("vision", installed)
 
 
 # --------------------------------------------------------------------------
@@ -298,7 +364,7 @@ def generate_text(
     if not provider:
         raise LLMDisabledError(
             "LLM text features disabled. Set LLM_TEXT_PROVIDER to one of: "
-            + ", ".join(sorted(DEFAULT_TEXT_MODELS.keys()))
+            + ", ".join(sorted([*DEFAULT_TEXT_MODELS, "ollama"]))
         )
 
     require("llm")
@@ -332,7 +398,7 @@ def generate_from_image(
     if not provider:
         raise LLMDisabledError(
             "LLM vision features disabled. Set LLM_VISION_PROVIDER to one of: "
-            + ", ".join(sorted(DEFAULT_VISION_MODELS.keys()))
+            + ", ".join(sorted([*DEFAULT_VISION_MODELS, "ollama"]))
         )
 
     require("llm")
@@ -504,6 +570,20 @@ def _openai_compat_client(provider: str):
 
 
 def _openai_compat_chat(provider: str, model: str, content) -> str:
+    from openai import NotFoundError
+
+    try:
+        return _openai_compat_reply(provider, model, content)
+    except NotFoundError as exc:
+        if provider != "ollama":
+            raise
+        raise LLMError(
+            f"The local model {model} is not installed. Run: ollama pull {model}  "
+            "(or choose another one in Settings)"
+        ) from exc
+
+
+def _openai_compat_reply(provider: str, model: str, content) -> str:
     client = _openai_compat_client(provider)
     request = {"model": model, "messages": [{"role": "user", "content": content}]}
     effort = settings.OLLAMA_REASONING_EFFORT if provider == "ollama" else ""

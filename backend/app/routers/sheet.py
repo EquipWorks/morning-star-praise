@@ -26,6 +26,7 @@ from app.config import settings
 from app.optional import MissingExtraError
 from app.paths import file_inside
 from app.services import sheet_music_service
+from app.services.llm_service import LLMError
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -88,7 +89,7 @@ async def analyze_sheet(
         pages, regions, system_count = sheet_music_service.analyze(
             uploads[0], num_chunks, mode=mode,
         )
-    except MissingExtraError:
+    except (MissingExtraError, LLMError):
         raise
     except Exception as exc:
         logger.exception("Sheet analyze failed")

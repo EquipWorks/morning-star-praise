@@ -40,6 +40,12 @@ function loadStatus(): Promise<LLMStatusResponse> {
   return _statusInflight;
 }
 
+/** Ask again, for this page and every page opened after it. */
+export async function refreshLLMStatus(): Promise<LLMStatusResponse> {
+  _statusCache = await getLLMStatus();
+  return _statusCache;
+}
+
 function findProvider(status: LLMStatusResponse | null, key: string): LLMProviderInfo | undefined {
   return status?.providers.find((p) => p.key === key);
 }

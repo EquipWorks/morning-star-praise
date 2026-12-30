@@ -80,7 +80,7 @@ class Settings:
     # Ollama (local) — the standard port. By number, because Windows spends two
     # seconds on every new connection to "localhost" trying IPv6 first. Blank models
     # are chosen at call time from what is installed and fits this computer;
-    # see llm_service._default_ollama_model.
+    # see llm_service._automatic_order.
     OLLAMA_BASE_URL = get_secret("OLLAMA_BASE_URL", "http://127.0.0.1:11434/v1")
     OLLAMA_TEXT_MODEL = get_secret("OLLAMA_TEXT_MODEL", "")
     OLLAMA_VISION_MODEL = get_secret("OLLAMA_VISION_MODEL", "")

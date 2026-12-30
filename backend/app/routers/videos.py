@@ -28,6 +28,7 @@ from app.models import PaddingStyle
 from app.optional import MissingExtraError, require
 from app.paths import file_inside
 from app.services import ppt_extract_service, video_job_service, video_service
+from app.services.llm_service import LLMError
 from app.services.background_service import assign_backgrounds, build_id_to_path
 
 logger = logging.getLogger(__name__)
@@ -695,7 +696,7 @@ async def extract_lyrics_for_video(file: UploadFile = File(...)):
             else:
                 pptx_path = temp_path
             result = ppt_extract_service.extract_pptx(pptx_path, session_id)
-        except (HTTPException, MissingExtraError):
+        except (HTTPException, MissingExtraError, LLMError):
             raise
         except Exception as exc:
             logger.exception("PPT extraction failed")
@@ -720,7 +721,7 @@ async def extract_lyrics_for_video(file: UploadFile = File(...)):
     temp_path.write_bytes(content)
     try:
         result = extract_lyrics_from_file(temp_path)
-    except MissingExtraError:
+    except (MissingExtraError, LLMError):
         raise
     except Exception as exc:
         logger.exception("OCR extraction failed")

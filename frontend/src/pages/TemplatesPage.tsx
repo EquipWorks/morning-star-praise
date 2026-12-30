@@ -14,12 +14,12 @@ import {
   type LLMSettings,
 } from '../hooks/useLLMSettings';
 import {
-  getLLMStatus,
   getOllamaModels,
   type LLMProviderInfo,
   type LLMStatusResponse,
   type OllamaModels,
 } from '../api/client';
+import { refreshLLMStatus } from '../hooks/useActiveLLM';
 
 type LLMLabels = typeof UI_TEXT['zh']['templates'];
 
@@ -63,15 +63,16 @@ export default function TemplatesPage() {
   const [ollama, setOllama] = useState<OllamaModels | null>(null);
 
   const refreshOllama = () => {
-    getOllamaModels().then(setOllama).catch(() => setOllama(null));
+    getOllamaModels()
+      .then(setOllama)
+      .catch(() => setOllama(null))
+      // After the list, so the other pages also learn about a new model.
+      .then(refreshLLMStatus)
+      .then(setStatus)
+      .catch(() => setStatus(null));
   };
 
-  useEffect(() => {
-    Promise.all([
-      getLLMStatus().then(setStatus).catch(() => setStatus(null)),
-      getOllamaModels().then(setOllama).catch(() => setOllama(null)),
-    ]);
-  }, []);
+  useEffect(refreshOllama, []);
 
   const setTpl = <K extends keyof TemplateDefaults>(key: K, value: TemplateDefaults[K]) =>
     setTemplateDraft((d) => ({ ...d, [key]: value }));
@@ -107,6 +108,10 @@ export default function TemplatesPage() {
         ollama={ollama}
         onRefreshOllama={refreshOllama}
         onSave={() => saveLLM(llmDraft)}
+        onUseModel={(field, model) => {
+          setLLM(field, model);
+          saveLLM({ ...llmSettings, mode: 'local', [field]: model });
+        }}
         labels={t}
       />
 
@@ -236,9 +241,13 @@ function PaddingStylePicker({
   );
 }
 
+/** Choose an installed local model and save it in one step. */
+type UseModel = (field: 'localTextModel' | 'localVisionModel', model: string) => void;
+
 function LLMSection({
-  draft, setField, status, ollama, onRefreshOllama, onSave, labels,
+  draft, setField, status, ollama, onRefreshOllama, onSave, onUseModel, labels,
 }: {
+  onUseModel: UseModel;
   draft: LLMSettings;
   setField: <K extends keyof LLMSettings>(k: K, v: LLMSettings[K]) => void;
   status: LLMStatusResponse | null;
@@ -272,6 +281,7 @@ function LLMSection({
           onChange={setField}
           ollama={ollama}
           onRefresh={onRefreshOllama}
+          onUseModel={onUseModel}
           labels={labels}
         />
       )}
@@ -441,8 +451,9 @@ function APIProviderPicker({
 }
 
 function LocalProviderPicker({
-  draft, onChange, ollama, onRefresh, labels,
+  draft, onChange, ollama, onRefresh, onUseModel, labels,
 }: {
+  onUseModel: UseModel;
   draft: LLMSettings;
   onChange: <K extends keyof LLMSettings>(k: K, v: LLMSettings[K]) => void;
   ollama: OllamaModels | null;
@@ -451,6 +462,11 @@ function LocalProviderPicker({
 }) {
   const textOptions = ollama?.available ? ollama.text : [];
   const visionOptions = ollama?.available ? ollama.vision : [];
+  const automaticLabel = (model: string | undefined) =>
+    ollama?.available
+      ? labels.modelAutomatic(model && !textOptions.includes(model)
+        ? `${model} (${labels.modelNotInstalled})` : model || '')
+      : labels.modelPlaceholderDefault;
 
   return (
     <div className="space-y-4">
@@ -487,17 +503,69 @@ function LocalProviderPicker({
           label={labels.textModel}
           value={draft.localTextModel}
           options={textOptions}
-          placeholder={labels.modelPlaceholderDefault}
+          placeholder={automaticLabel(ollama?.automatic.text)}
+          missingLabel={ollama?.available ? labels.modelNotInstalled : undefined}
           onChange={(v) => onChange('localTextModel', v)}
         />
         <ModelDropdown
           label={labels.visionModel}
           value={draft.localVisionModel}
           options={visionOptions}
-          placeholder={labels.modelPlaceholderDefault}
+          placeholder={automaticLabel(ollama?.automatic.vision)}
+          missingLabel={ollama?.available ? labels.modelNotInstalled : undefined}
           onChange={(v) => onChange('localVisionModel', v)}
         />
       </div>
+
+      {ollama?.available && (
+        <NoAutomaticModel draft={draft} ollama={ollama} onUseModel={onUseModel} labels={labels} />
+      )}
+    </div>
+  );
+}
+
+/** Says why nothing was chosen automatically and offers what is installed. */
+function NoAutomaticModel({
+  draft, ollama, onUseModel, labels,
+}: {
+  draft: LLMSettings;
+  ollama: OllamaModels;
+  onUseModel: UseModel;
+  labels: LLMLabels;
+}) {
+  const kinds = ([
+    { field: 'localTextModel', label: labels.textModel, automatic: ollama.automatic.text, can: ollama.text },
+    { field: 'localVisionModel', label: labels.visionModel, automatic: ollama.automatic.vision, can: ollama.vision },
+  ] as const).filter((k) => !k.automatic && !draft[k.field]);
+  if (kinds.length === 0) return null;
+
+  return (
+    <div className="rounded-lg border border-amber-700/50 bg-amber-900/10 px-4 py-3 text-xs text-amber-200 space-y-3">
+      <p>{labels.noAutomaticModel(ollama.memory_gb, ollama.recommended)}</p>
+      {kinds.map((kind) => {
+        const offered = ollama.installed.filter((m) => kind.can.includes(m.name));
+        return (
+          <div key={kind.field} className="space-y-1.5">
+            <p className="text-slate-300">{kind.label}</p>
+            {offered.length === 0 && <p>{labels.noInstalledModel}</p>}
+            {offered.map((m) => (
+              <div key={m.name} className="flex flex-wrap items-center gap-2">
+                <code className="text-slate-200">{m.name}</code>
+                <span className="text-slate-400">
+                  {m.min_gb === null ? labels.modelNotTested : m.min_gb > 0 && labels.modelRecommendedFrom(m.min_gb)}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => onUseModel(kind.field, m.name)}
+                  className="rounded bg-slate-700 hover:bg-slate-600 text-slate-100 px-2 py-1"
+                >
+                  {labels.useThisModel}
+                </button>
+              </div>
+            ))}
+          </div>
+        );
+      })}
     </div>
   );
 }
@@ -612,8 +680,10 @@ function ProviderSelect({
 }
 
 function ModelDropdown({
-  label, value, options, placeholder, onChange,
+  label, value, options, placeholder, missingLabel, onChange,
 }: {
+  /** Set when the list is known, to mark a choice that is not in it. */
+  missingLabel?: string;
   label: string;
   value: string;
   options: string[];
@@ -634,7 +704,9 @@ function ModelDropdown({
       >
         <option value="">{placeholder}</option>
         {effective.map((m) => (
-          <option key={m} value={m}>{m}</option>
+          <option key={m} value={m}>
+            {missingLabel && !options.includes(m) ? `${m} (${missingLabel})` : m}
+          </option>
         ))}
       </select>
     </div>

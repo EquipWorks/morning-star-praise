@@ -785,6 +785,12 @@ export interface OllamaModels {
   vision: string[];
   /** Model that suits this computer's memory; reads text and images. */
   recommended: string;
+  /** Rounded; 0 when it could not be read. */
+  memory_gb: number;
+  /** What a blank setting uses; '' when nothing installed suits this computer. */
+  automatic: { text: string; vision: string };
+  /** `min_gb`: recommended from this much memory; null = not tested with this app. */
+  installed: { name: string; min_gb: number | null }[];
 }
 
 export async function getOllamaModels(): Promise<OllamaModels> {

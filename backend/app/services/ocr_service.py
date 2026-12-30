@@ -6,6 +6,7 @@ from pathlib import Path
 
 from app.optional import MissingExtraError, require
 from app.services.chinese_service import contains_chinese, is_cjk_char
+from app.services.llm_service import LLMError
 
 
 def _get_mime_type(path: Path) -> str:
@@ -257,8 +258,8 @@ def _extract_lyrics_from_pages(page_images: list[Path], session_id: str) -> dict
     for idx, page_path in enumerate(page_images, start=1):
         try:
             result = extract_lyrics_from_image(page_path, session_id=session_id)
-        except MissingExtraError:
-            raise  # says what to install
+        except (MissingExtraError, LLMError):
+            raise  # says what to do
         except Exception as exc:
             raise RuntimeError(f"Page {idx} of {len(page_images)} failed: {exc}") from exc
         all_lyrics.append(result["lyrics"])
