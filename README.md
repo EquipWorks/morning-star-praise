@@ -1,198 +1,72 @@
-# Morning Star Praise / 晨星赞美
+<p align="center">
+  <a href="https://equipworks.org">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/EquipWorks/.github/main/banners/morning-star-praise-dark.webp">
+      <img src="https://raw.githubusercontent.com/EquipWorks/.github/main/banners/morning-star-praise-light.webp" width="100%" alt="Morning Star Praise, an EquipWorks project">
+    </picture>
+  </a>
+</p>
 
-Morning Star Praise is a local-first workflow for turning confirmed lyrics,
-Word documents, sheet music, audio, and web sources into editable worship
-slides and synchronized lyric videos.
+# Morning Star Praise: worship slides and lyric videos
 
-晨星赞美是一套本地优先的敬拜制作工作流，可将已确认歌词、Word 文档、乐谱、音频和
-网络素材整理为可编辑的敬拜 PPT 与同步歌词视频。
+<p align="center"><b>English</b> · <a href="README.zh.md">简体中文</a></p>
 
-## Who it's for / 适用对象
+<p align="center">
+  <a href="#quick-start"><b>Quick start</b></a> ·
+  <a href="#what-it-does">What it does</a> ·
+  <a href="CONTRIBUTING.md">Contributing</a> ·
+  <a href="https://equipworks.org">EquipWorks</a>
+</p>
 
-This project is for worship teams and church media volunteers who regularly
-prepare multilingual lyrics, slides, or videos and want a repeatable workflow
-without giving up editorial control.
+[![License: GPL v3 or later](https://img.shields.io/badge/license-GPL--3.0--or--later-317c67?labelColor=143c35)](LICENSE)
+[![English and Chinese](https://img.shields.io/badge/interface-English%20%2B%20%E4%B8%AD%E6%96%87-317c67?labelColor=143c35)](README.zh.md)
+[![Runs on your own computer](https://img.shields.io/badge/runs%20on-your%20own%20computer-317c67?labelColor=143c35)](#quick-start)
+[![Backend: FastAPI](https://img.shields.io/badge/backend-FastAPI-416889?labelColor=143c35)](https://fastapi.tiangolo.com/)
+[![Video: Remotion](https://img.shields.io/badge/video-Remotion-416889?labelColor=143c35)](https://www.remotion.dev/)
 
-本项目适合需要长期制作多语种歌词、幻灯片或视频的敬拜团队和教会媒体同工。系统负责
-提取、分段、排版和时间对齐，最终歌词、结构、背景及时间点仍由使用者确认。
+**Turns reviewed lyrics, Word files, sheet music, and recordings into editable worship slides and synchronized lyric videos, on your worship team's own computer.**
 
-- Import a bilingual `.docx`, review every Verse and Chorus, then send the
-  result directly to Slides or Video.
-- Paste lyrics or extract them from YouTube, PowerPoint, images, or PDFs and
-  generate an editable 16:9 `.pptx`.
-- Upload sheet music and place detected score sections above editable lyrics.
-- Upload an audio performance, calibrate every sung cue, then render a 1080p
-  MP4 and SRT without replacing the supplied lyrics with transcription text.
-- Run speech alignment locally and choose either local Ollama models or cloud
-  providers for OCR and translation.
+## Who it's for
 
-- 导入中英双语 `.docx`，逐节校对 Verse 与副歌，再直接发送到幻灯片或视频页面。
-- 粘贴歌词，或从 YouTube、PowerPoint、图片及 PDF 提取内容，生成可编辑的 16:9 PPTX。
-- 上传乐谱，在每张歌词页上方放置自动识别的乐谱片段。
-- 上传实际演唱音频，逐页校准开唱时间，再生成 1080p MP4 与 SRT；转写文字不会覆盖
-  用户提供的歌词。
-- 音频对齐可完全在本地运行；OCR 与翻译可选择 Ollama 或云端模型。
+Worship teams and church media volunteers who regularly prepare multilingual lyrics, slides, or videos, and want a repeatable workflow without giving up editorial control. The software extracts, splits, lays out, and times. A person confirms the final lyrics, structure, backgrounds, and timing.
 
-## Core workflows / 核心工作流
+## What it does
 
-| Workflow | What it does | 主要能力 |
-|---|---|---|
-| Word Lyrics | Deterministically imports bilingual `.docx` files, shows parse confidence and source coverage, requires review for unresolved text, and exports a normalized `_v2.docx`. | 确定性解析双语 `.docx`，显示置信度与原文覆盖率；未归类文字必须人工处理，并可导出规范化 `_v2.docx`。 |
-| Slides | Creates editable PPTX files with separate title metadata, bilingual lyrics, page numbers, reusable backgrounds, and optional score images. | 生成可编辑 PPTX，支持独立标题元数据、双语歌词、页码、背景与乐谱图片。 |
-| Sheet Music | Supports clean notation rebuild, deterministic source cropping, and vision-model crop detection. | 支持重新扒谱排版、本地截图识别及视觉模型截图识别。 |
-| Worship Video | Analyzes audio, expands the actual sung stanza order, previews timing, supports per-slide calibration and backgrounds, then renders MP4 + SRT. | 分析音频并展开实际演唱顺序，预览及逐页校准时间与背景，再生成 MP4 + SRT。 |
-| Local Drafts | Preserves form values, selected files, analysis plans, timing edits, and generated results while navigating; explicit Clear actions remove the current draft. | 页面切换时保留表单、文件、分析、时间调整与成品；仅在用户点击清除时删除当前草稿。 |
-| Songs Library | Stores generated PPT/video records and resumable snapshots when PostgreSQL is available. | PostgreSQL 可用时保存 PPT/视频记录及可恢复快照。 |
-
-### Confirmed lyrics stay authoritative / 以确认歌词为准
-
-Audio transcription is used only to locate where supplied lyrics are sung.
-The text shown in slides, video frames, and subtitles comes from the user's
-reviewed lyrics. This avoids silently publishing Whisper hallucinations or
-formatting changes as final worship text.
-
-音频转写只用于定位已提供歌词的演唱时间。幻灯片、视频画面和字幕中的文字来自用户校对后
-的歌词，系统不会把 Whisper 幻觉或自动改写静默当成最终敬拜歌词。
-
-## Word Lyrics workflow / Word 歌词工作流
-
-The **Lyrics** page accepts one `.docx` file up to 10 MB and parses it locally.
-It understands common bilingual hymn layouts, including:
-
-- Chinese and English language blocks;
-- stanza-interleaved and line-interleaved lyrics;
-- two-column and stanza tables;
-- Word automatic numbering, soft/page breaks, hyperlinks, tracked insertions,
-  and text boxes;
-- labeled or unlabeled verses, multi-digit verse numbers, repeated or
-  referenced refrains, and a final `Amen` ending.
-
-Each import reports the selected layout, alternative candidates, confidence,
-classified fragment count, and any unresolved source text. A low-confidence or
-incomplete result must be reviewed before it can be copied, exported, or sent
-to another workflow. Refrains are expanded after each Verse, while `Amen` is
-emitted once at the end.
-
-**歌词**页面接收一个不超过 10 MB 的 `.docx` 并在本地解析，支持中英文整块、逐节中英、
-逐行中英、表格双栏、Word 自动编号、软换行/分页、超链接、修订插入、文本框、无标签
-Verse、多位数节号、副歌引用及结尾 Amen。页面会显示候选版式、置信度、已归类原文数量
-和未归类片段；低置信度或不完整结果必须人工确认后才能复制、导出或发送。副歌会在每节
-Verse 后展开，Amen 只在最后输出一次。
-
-## Slides and sheet music / 幻灯片与乐谱
-
-Generated presentations use a 16:9 layout and editable text boxes. Chinese and
-English titles, collection names, and composer metadata remain separate, so
-they can be repositioned in PowerPoint. Primary and secondary lyrics can use
-independent font sizes and line spacing.
-
-Three sheet modes are available on the Sheet Music page and in the Video
-workflow:
-
-| Mode | Pipeline | Best for |
-|---|---|---|
-| Rebuild / 扒谱 | `homr` -> MusicXML -> Verovio -> clean render | Printed music that benefits from clean notation |
-| Crop / 截图 | Local staff-line detection -> crop source pixels | Preserving the exact scan, including printed lyrics |
-| AI Crop / 截图 (AI) | Active vision model -> tight score regions | Complex layouts where local detection is insufficient |
-
-`rebuild` falls back to source cropping when OMR or Verovio is unavailable.
-PDF uploads require Poppler. The optional `homr` installation must use Python
-3.11; `oemer` is installed through `backend/requirements.txt` as the local
-staff-detection fallback.
-
-生成的演示文稿采用 16:9 比例和可编辑文本框。中英文歌名、诗集名称及作者信息分别保存，
-便于在 PowerPoint 中继续调整；中英文歌词可分别设置字号和行距。`rebuild` 失败时会自动
-退回原图裁切。PDF 需要 Poppler，可选的 `homr` 环境使用 Python 3.11，`oemer` 则由后端
-依赖安装。
-
-## Worship video timing / 敬拜视频时间校准
-
-The video flow is deliberately split into three stages:
-
-1. **Analyze** — transcribe timing locally with `faster-whisper`, match the
-   supplied stanzas to the performance, expand repeats, and cache the plan.
-2. **Calibrate** — preview the shared Remotion composition, edit the sung start
-   of each slide, set a cue from the current playhead, and override title or
-   lyric backgrounds.
-3. **Render / re-render** — create MP4 and SRT from the cached plan without
-   transcribing the audio again.
-
-Display timing and sung timing are stored separately. By default, a lyric slide
-is fully visible 0.5 seconds before singing starts. After an instrumental gap
-longer than eight seconds, the next slide appears five seconds early. SRT and
-karaoke timing continue to use the actual sung range. User edits are clamped to
-the audio duration and display starts stay monotonic.
-
-视频流程分为“分析 → 校准 → 渲染/重新渲染”。系统缓存分析计划，重新生成时不会再次转写。
-画面时间与实际演唱时间分别保存：普通页面默认提前 0.5 秒完整出现，超过 8 秒的间奏后提前
-5 秒显示下一页；SRT 与卡拉 OK 高亮仍使用实际演唱时间。人工时间点会限制在音频长度内，
-画面开始时间也会保持递增。
-
-Additional video controls include:
-
-- per-slide title and lyric background replacement with image/video filtering
-  and search;
-- stable Verse + Chorus background grouping, including repeated choruses and
-  variable slide counts;
-- independent Chinese/English font sizes and line spacing;
-- optional page numbers, static-background motion, sheet overlays, and a
-  three-second end slide;
-- analysis/output retention while a browser draft references them, plus
-  explicit cleanup when the draft is cleared.
-
-## Pages / 页面
-
-- **Lyrics / 歌词** — import, review, normalize, and hand off bilingual Word lyrics.
-- **Slides / 幻灯片** — format text or bilingual lyrics and generate PPTX.
-- **YouTube** — use caption extraction or frame analysis as a lyric source.
-- **Sheet Music / 乐谱** — OCR lyrics and segment notation for slides.
-- **Video / 视频** — analyze audio, calibrate cues, preview, render, and re-render.
-- **Songs / 诗歌库** — reopen saved PPT and video work.
-- **Settings / 设置** — save browser-local layout defaults and select local or
-  cloud text/vision models.
-
-## Processing modes / 处理模式
-
-The core PPT and supplied-lyrics video workflows do not require an API key.
-`faster-whisper` runs audio alignment locally. Features that require text or
-vision inference can use either Ollama or a configured cloud provider.
-
-| Mode | Text and vision | Data path |
-|---|---|---|
-| Local | Ollama models selected in Settings | Requests stay on the machine |
-| API | OpenAI, Anthropic, Gemini, MiniMax, Qwen, or GLM | Relevant OCR/translation input is sent to the selected provider |
-
-Provider and model names are sent to the backend in request headers, but API
-keys remain server-side. The Settings page only enables cloud providers whose
-keys are configured.
-
-PPT 和“已提供歌词”的视频工作流不需要 API key，音频时间由本机 `faster-whisper` 处理。
-OCR、翻译和部分图片分析可选择 Ollama 或已配置的云端模型。浏览器只发送服务商与模型名称，
-API key 始终保留在后端。
-
-## Stack
-
-| Layer | Technology |
+| Workflow | What it does |
 |---|---|
-| Backend | FastAPI, Python 3.11, `faster-whisper`, `python-pptx`, `python-docx`, `yt-dlp` |
-| Frontend | React 19, Vite, TypeScript, Tailwind CSS v4 |
-| Video | Remotion 4; one composition shared by CLI rendering, the browser player, and Remotion Studio |
-| Storage | Filesystem drafts and outputs, browser `sessionStorage`/`localStorage`, optional PostgreSQL library |
+| Word Lyrics | Imports bilingual `.docx` files by fixed rules, shows how sure it is and how much of the source it placed, asks a person to review anything unresolved, and exports a tidy `_v2.docx`. |
+| Slides | Creates editable 16:9 PowerPoint files with separate title details, bilingual lyrics, page numbers, reusable backgrounds, and optional score images. |
+| Sheet Music | Redraws clean notation, crops the original scan, or lets a vision model find the score. |
+| Worship Video | Analyzes a recording, works out the order actually sung, lets you adjust the timing and background of each slide, then renders a 1080p MP4 and an SRT. |
+| Local Drafts | Keeps forms, files, analysis, timing, and results while you move between pages, until you choose Clear. |
+| Songs Library | Stores finished slides and videos, with snapshots you can resume, when PostgreSQL is available. |
 
-## Setup / 安装
+You can also paste lyrics, or extract them from YouTube, PowerPoint, images, and PDFs.
 
-### Requirements / 环境要求
+**Your confirmed lyrics stay in charge.** Audio transcription is used only to find when the supplied lyrics are sung. The words in slides, video frames, and subtitles come from the lyrics you reviewed, so a transcription error never becomes the published text.
+
+### Pages
+
+- **Lyrics:** import, review, tidy, and hand off bilingual Word lyrics.
+- **Slides:** format lyrics in one or two languages and generate a PPTX.
+- **YouTube:** take lyrics from captions or video frames.
+- **Sheet Music:** read lyrics from a score and cut it into sections for slides.
+- **Video:** analyze audio, adjust timing, preview, render, and render again.
+- **Songs:** reopen saved slides and videos.
+- **Settings:** save layout defaults in this browser and choose local or cloud models.
+
+## Quick start
+
+You need:
 
 - macOS or Linux (Windows through WSL is untested)
-- Python 3.11
-- Node.js 20+
-- `ffmpeg`
-- Chrome or Chromium for Remotion rendering
-- `poppler` for PDF sheet music
-- PostgreSQL 14+ only if the Songs Library is needed
-- Ollama only if local text/vision inference is needed
+- Python 3.11 and Node.js 20 or newer
+- `ffmpeg`, and Chrome or Chromium for video rendering
+- `poppler`, for PDF sheet music
+- PostgreSQL 14 or newer, only for the Songs Library
+- Ollama, only for local text and vision models
 
-macOS system packages:
+**1. Install the system packages.** On macOS:
 
 ```bash
 brew install ffmpeg poppler postgresql@18
@@ -200,13 +74,13 @@ brew services start postgresql@18
 createdb ppt_maker
 ```
 
-On Linux, install the equivalent `ffmpeg`, `poppler-utils`, and PostgreSQL
-packages with the system package manager.
+On Linux, install `ffmpeg`, `poppler-utils`, and PostgreSQL with your package manager.
 
-### Backend / 后端
+**2. Get the code and start the backend.** It runs at [127.0.0.1:8000](http://127.0.0.1:8000).
 
 ```bash
-cd backend
+git clone https://github.com/EquipWorks/morning-star-praise.git
+cd morning-star-praise/backend
 python3.11 -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
@@ -214,71 +88,83 @@ cp .env.example .env
 python run.py
 ```
 
-Backend: [http://127.0.0.1:8000](http://127.0.0.1:8000)
+The first audio analysis downloads the Whisper model. The default, `medium` with `int8`, is meant for a 16 GB laptop. Choose a smaller model in `.env` if memory is limited.
 
-The first audio analysis downloads the configured Whisper model. The default
-`medium` + `int8` configuration is intended for a 16 GB laptop; choose a smaller
-model in `.env` when memory is limited.
-
-首次分析音频会下载所选 Whisper 模型。默认 `medium` + `int8` 面向 16 GB 笔记本；内存
-较小时请在 `.env` 中选择更小的模型。
-
-### Frontend and Remotion / 前端与视频渲染
+**3. In a second terminal, install the video renderer and start the site.** Open [localhost:5173](http://localhost:5173).
 
 ```bash
-cd frontend
+cd morning-star-praise/remotion
+npm install
+cd ../frontend
 npm install
 npm run dev
 ```
 
-In a second terminal, install the Remotion workspace used by the backend
-renderer:
-
-```bash
-cd remotion
-npm install
-```
-
-Frontend: [http://localhost:5173](http://localhost:5173)
-
-### One-command development / 一键开发
-
-After both workspaces are installed and `backend/.venv` exists, run from the
-repository root:
+**After that, one command starts everything** from the repository root:
 
 ```bash
 ./praise.sh
 ```
 
-The launcher uses `backend/.venv/bin/python`, attempts to start a local
-PostgreSQL service when available, starts ports 8000 and 5173, and tails logs in
-`.dev-logs/`. `Ctrl+C` stops both development servers.
+It uses `backend/.venv`, tries to start a local PostgreSQL, opens ports 8000 and 5173, and writes logs to `.dev-logs/`. Press `Ctrl+C` to stop.
 
-该脚本固定使用 `backend/.venv/bin/python`，在可用时尝试启动 PostgreSQL，并启动 8000、
-5173 端口；日志写入 `.dev-logs/`。按 `Ctrl+C` 可停止两个开发服务。
-
-### Persistent macOS service / macOS 常驻服务
+**To keep it running on a Mac,** install it as a user service. It needs no `sudo` and starts again after login.
 
 ```bash
 ./scripts/morning-star-service.sh install
 ```
 
-This builds the frontend and installs user-level LaunchAgents. It does not
-require `sudo` and restarts after login.
+The same script takes `status`, `restart`, `logs`, `stop`, `start`, and `uninstall`.
 
-```bash
-./scripts/morning-star-service.sh status
-./scripts/morning-star-service.sh restart
-./scripts/morning-star-service.sh logs
-./scripts/morning-star-service.sh stop
-./scripts/morning-star-service.sh start
-./scripts/morning-star-service.sh uninstall
-```
+## In detail
 
-## Configuration / 配置
+### Word lyrics
 
-Copy `backend/.env.example` to `backend/.env` and configure only the services
-you use.
+The **Lyrics** page takes one `.docx` file of up to 10 MB and reads it on your computer. It understands common bilingual hymn layouts:
+
+- Chinese and English in separate blocks, or alternating by stanza or by line
+- two-column and stanza tables
+- Word's automatic numbering, line and page breaks, hyperlinks, tracked insertions, and text boxes
+- verses with or without labels, verse numbers of several digits, repeated or referenced refrains, and a final `Amen`.
+
+Each import shows the chosen layout, the alternatives, a confidence level, how many pieces were placed, and any text that was not. A person must review a low-confidence or incomplete result before it can be copied, exported, or sent on. Refrains are written out after each verse, and `Amen` appears once at the end.
+
+### Slides and sheet music
+
+Presentations are 16:9 with editable text boxes. Chinese and English titles, collection names, and composers stay separate, so you can move them in PowerPoint. The two languages can have their own font size and line spacing.
+
+| Sheet mode | How it works | Best for |
+|---|---|---|
+| Rebuild | `homr` reads the score, then MusicXML and Verovio draw it again | Printed music that would look better as clean notation |
+| Crop | Finds the staff lines on your computer and cuts out the original pixels | Keeping the exact scan, with its printed lyrics |
+| AI Crop | A vision model finds the score regions | Complex pages where Crop is not enough |
+
+Rebuild falls back to Crop when `homr` or Verovio is unavailable. The optional `homr` needs Python 3.11. `oemer`, installed with `backend/requirements.txt`, is the local fallback for finding staff lines.
+
+### Video timing
+
+1. **Analyze.** `faster-whisper` transcribes the timing on your computer, matches your stanzas to the performance, writes out repeats, and saves the plan.
+2. **Adjust.** Preview the video, change when each slide starts, set a cue from the playhead, or choose another background for the title or any lyric slide.
+3. **Render.** Create the MP4 and SRT from the saved plan. Rendering again does not transcribe the audio again.
+
+A lyric slide is fully visible half a second before the singing starts. After a gap of more than eight seconds, the next slide appears five seconds early. Subtitles and karaoke highlighting follow the actual singing. Your changes stay within the length of the audio and in order.
+
+You can also search and filter image and video backgrounds, keep one background for each verse and chorus group, show page numbers or the score, add motion to still backgrounds, and add a three-second end slide.
+
+### Local or cloud models
+
+Slides, and videos from supplied lyrics, need no API key. Reading lyrics from images, translation, and some image analysis use a model you choose:
+
+| Mode | Models | Where the data goes |
+|---|---|---|
+| Local | Ollama models chosen in Settings | It stays on your computer |
+| API | OpenAI, Anthropic, Gemini, MiniMax, Qwen, or GLM | The text or image for that request goes to the provider you chose |
+
+The browser sends only the names of the provider and model. API keys stay on the server, and Settings offers only providers that have a key.
+
+### Configuration
+
+Copy `backend/.env.example` to `backend/.env` and fill in only the services you use.
 
 | Variable | Purpose |
 |---|---|
@@ -300,17 +186,23 @@ you use.
 | `WHISPER_CPU_THREADS` / `WHISPER_NUM_WORKERS` | Local transcription concurrency controls |
 | `REMOTION_BROWSER_EXECUTABLE` | Optional absolute path to Chrome/Chromium; macOS Chrome is auto-detected |
 
-Example Ollama setup:
+An example with Ollama:
 
 ```bash
 ollama pull qwen3.5:4b
 ollama pull qwen3-vl:4b
 ```
 
-Keep `.env` out of version control. API keys never belong in commits, browser
-storage, screenshots, or issue reports.
+Keep `.env` out of version control. API keys never belong in commits, browser storage, screenshots, or issue reports.
 
-## Project layout / 项目结构
+### Built with
+
+| Layer | Technology |
+|---|---|
+| Backend | FastAPI, Python 3.11, `faster-whisper`, `python-pptx`, `python-docx`, `yt-dlp` |
+| Frontend | React 19, Vite, TypeScript, Tailwind CSS v4 |
+| Video | Remotion 4. One composition serves command-line rendering, the browser player, and Remotion Studio |
+| Storage | Files for drafts and results, `sessionStorage` and `localStorage` in the browser, and an optional PostgreSQL library |
 
 ```text
 .
@@ -333,9 +225,18 @@ storage, screenshots, or issue reports.
 └── CLAUDE.md              architecture notes
 ```
 
-## Validation / 验证
+## Copyright and privacy
 
-Run all relevant checks before opening a pull request:
+- You are responsible for permission to project or share copyrighted lyrics, sheet music, recordings, and the media you make from them.
+- Uploaded files, results, and drafts stay on your computer, unless you choose a cloud model for that request.
+- Drafts stay when you change pages. **Clear current content** removes the draft and any analysis files that nothing else uses.
+- Large speech, score, and vision models can need more memory than a small computer has. Choose smaller ones when needed.
+
+## Contributing
+
+Read [`CONTRIBUTING.md`](CONTRIBUTING.md) before you start a larger change, and follow the review and smoke test in [`REVIEW.md`](REVIEW.md). [`CLAUDE.md`](CLAUDE.md) explains the design: the shared Remotion composition, audio plans, model routing, and file cleanup.
+
+Run these checks before you open a pull request:
 
 ```bash
 cd backend
@@ -349,50 +250,20 @@ cd ../remotion
 npm run lint
 ```
 
-The backend suite includes one live YouTube caption test. It requires internet
-access and can fail or time out when YouTube is unavailable; report that
-separately from offline test results.
+One backend test reads live YouTube captions. It needs the internet and can fail when YouTube is unavailable, so report it separately. Passing checks do not replace the smoke test. Try the page or endpoint you changed with realistic input, and write in the pull request what you put in, what came out, and one nearby feature you checked.
 
-Compilation is not a substitute for the smoke test required by `REVIEW.md`.
-Exercise the affected endpoint or page with realistic input and record the
-input, observed output, and one adjacent regression check in the PR body.
+## Security
 
-后端测试包含一个真实 YouTube 字幕用例，需要联网，并可能因 YouTube 暂时不可用而失败或
-超时。请将该结果与离线测试分开记录。编译不能代替 `REVIEW.md` 要求的功能烟雾测试；PR
-中应写明实际输入、观察结果及至少一项相邻功能验证。
+Please report a security problem privately, through [GitHub's private report form](https://github.com/EquipWorks/morning-star-praise/security/advisories/new), not in a public issue.
 
-## Data, copyright, and privacy / 数据、版权与隐私
+## License
 
-- Users are responsible for obtaining permission to project or distribute
-  copyrighted lyrics, sheet music, recordings, and generated media.
-- Uploaded files, generated artifacts, and analysis drafts remain local unless
-  a selected cloud model is used for the relevant OCR or translation request.
-- Browser drafts intentionally survive page navigation. Use **Clear current
-  content** to remove the active draft and its unreferenced analysis artifacts.
-- Large speech, OMR, and vision models can exceed the memory available on
-  smaller computers; select smaller models when needed.
-
-- 用户应自行取得歌词、乐谱、录音投影及成品分发所需的版权许可。
-- 除非相关 OCR 或翻译请求主动选择云端模型，上传文件、成品和分析草稿均保留在本机。
-- 页面草稿会在切换页面后继续保留；使用“清除当前内容”可删除当前草稿及未被引用的分析文件。
-- 大型语音、OMR 与视觉模型可能超出小型电脑内存，请按机器配置选择较小模型。
-
-## Contributing / 参与贡献
-
-Read [`CONTRIBUTING.md`](./CONTRIBUTING.md) before starting non-trivial work,
-and follow the review and smoke-test requirements in [`REVIEW.md`](./REVIEW.md).
-Architecture details for Remotion sharing, audio plans, LLM routing, and file
-cleanup are documented in [`CLAUDE.md`](./CLAUDE.md).
-
-开始较大改动前请阅读 [`CONTRIBUTING.md`](./CONTRIBUTING.md)，并遵守
-[`REVIEW.md`](./REVIEW.md) 的代码审查与烟雾测试要求。Remotion 共享组件、音频计划、
-模型路由和文件清理等架构说明见 [`CLAUDE.md`](./CLAUDE.md)。
-
-## License / 许可证
-
-GNU General Public License v3.0 or later (`GPL-3.0-or-later`). See
-[`LICENSE`](./LICENSE).
-
-本项目采用 GNU 通用公共许可证第三版或更高版本，完整条款见 [`LICENSE`](./LICENSE)。
+GNU General Public License v3.0 or later (`GPL-3.0-or-later`). See [`LICENSE`](LICENSE).
 
 Copyright (C) 2026 Leo Song.
+
+## About EquipWorks
+
+Morning Star Praise is a project of [EquipWorks](https://equipworks.org), an AI-native Christian technology ministry that equips churches, Christian ministries, and individuals with free and open-source technology to serve God’s Kingdom. EquipWorks is in its organizational formation stage.
+
+[All projects](https://equipworks.org/portfolio) · [How we work](https://equipworks.org/how-we-work) · [Get involved](https://equipworks.org/get-involved)

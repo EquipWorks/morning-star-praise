@@ -115,7 +115,7 @@ The dispatch logic lives in [`backend/app/services/llm_service.py`](./backend/ap
 
 ## Reporting security vulnerabilities
 
-Do **not** open a public GitHub issue for security bugs. Email the maintainer directly (see the repo's `About` page or commit history). We'll acknowledge within a few days and coordinate a fix + disclosure timeline.
+Do **not** open a public GitHub issue for security bugs. Use [GitHub's private report form](https://github.com/EquipWorks/morning-star-praise/security/advisories/new), or go to **Security → Report a vulnerability**. Only you and the maintainers can see the report. We'll acknowledge it, work on a fix, and agree with you on when to publish it.
 
 ---
 
