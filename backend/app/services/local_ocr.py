@@ -71,7 +71,9 @@ def ocr_image(image_path: Path, session_id: str = "") -> str:
             if result and result != "NONE":
                 return result
     except Exception as e:
-        logger.debug(f"Vision LLM OCR failed, falling back to PaddleOCR: {e}")
+        if _get_ocr() is None:
+            raise  # nothing else can read it, so the reason must not be lost
+        logger.warning("Vision LLM OCR failed, falling back to PaddleOCR: %s", e)
 
     text = ocr_image_local(image_path)
     return text or ""

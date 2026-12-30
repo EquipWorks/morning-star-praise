@@ -9,9 +9,10 @@ from types import SimpleNamespace
 import pytest
 from fastapi.testclient import TestClient
 
-from app import cli, main, optional
+from app import cli, database, main, optional
 from app.config import settings
 from app.main import app
+from app.routers import library, youtube
 from app.services import library_service, llm_service, ocr_service, ppt_service
 
 client = TestClient(main.app)
@@ -38,8 +39,81 @@ def test_harder_scans_also_need_the_sheet_part(monkeypatch):
 def test_capabilities_never_include_configured_values(monkeypatch):
     monkeypatch.setattr(settings, "DATABASE_URL", "postgresql://user:hunter2@localhost/db")
     monkeypatch.setattr(settings, "OPENAI_API_KEY", "sk-secret")
+    monkeypatch.setattr(library_service, "is_readable", lambda: False)
     body = client.get("/api/capabilities").text
     assert "hunter2" not in body and "sk-secret" not in body
+
+
+def _features() -> dict[str, dict]:
+    return {f["feature"]: f for f in client.get("/api/capabilities").json()["features"]}
+
+
+@pytest.mark.parametrize("node, ffmpeg, vision, missing", [
+    ((24, 0), True, True, []),
+    ((0, 0), True, True, [optional.INSTALL_NODE]),
+    ((24, 0), False, True, [optional.INSTALL_FFMPEG]),
+    ((24, 0), True, False, [optional.CHOOSE_AI]),
+])
+def test_video_pictures_need_more_than_subtitles(monkeypatch, node, ffmpeg, vision, missing):
+    monkeypatch.setattr(optional, "is_installed", lambda extra: True)
+    monkeypatch.setattr(optional, "node_version", lambda: node)
+    monkeypatch.setattr(optional.shutil, "which", lambda name: name if ffmpeg else None)
+    monkeypatch.setattr(optional, "_module_available", lambda name: name != "paddleocr")
+    monkeypatch.setattr(llm_service, "is_vision_ready", lambda: vision)
+    features = _features()
+    assert features["youtube"]["ready"] is True
+    assert features["youtube-frames"]["to_fix"] == missing
+
+    downloads = []
+    monkeypatch.setattr(youtube, "extract_frames_from_video",
+                        lambda *a, **k: downloads.append(a) or {"title": "", "frames": [], "work_dir": ""})
+    r = client.post("/api/youtube/extract-frames", json={"url": "https://youtu.be/Jbe7OruLk8I"})
+    assert r.status_code == (501 if missing else 200)
+    assert len(downloads) == (0 if missing else 1)
+    assert all(step in r.text for step in missing)
+
+
+@pytest.mark.parametrize("provider, key, installed, ready", [
+    ("gemini", "", [], False), ("gemini", "test-key", [], True), ("", "", ["qwen3.5:2b"], False),
+    ("ollama", "", [], False), ("ollama", "", ["my-model:latest"], True),
+])
+def test_image_model_is_ready(monkeypatch, provider, key, installed, ready):
+    monkeypatch.setattr(settings, "LLM_VISION_PROVIDER", provider)
+    monkeypatch.setattr(settings, "GOOGLE_API_KEY", key)
+    monkeypatch.setattr(settings, "LLM_VISION_MODEL", "my-model")
+    monkeypatch.setattr(llm_service, "_installed_ollama_models", lambda timeout: set(installed))
+    assert llm_service.is_vision_ready() is ready
+
+
+def test_unreadable_library_is_explained_and_can_be_switched_off(monkeypatch):
+    monkeypatch.setattr(settings, "DATABASE_URL", "postgresql://localhost/db")
+    monkeypatch.setattr(optional, "is_installed", lambda extra: extra != "library")
+    assert _features()["library"]["to_fix"] == [
+        optional.install_command("library"), optional.RESUME_CLEANUP]
+    monkeypatch.setattr(optional, "is_installed", lambda extra: True)
+    monkeypatch.setattr(library_service, "is_readable", lambda: False)
+    assert _features()["library"]["to_fix"] == [optional.START_DATABASE, optional.RESUME_CLEANUP]
+    monkeypatch.setattr(library_service, "is_readable", lambda: True)
+    assert _features()["library"]["ready"] is True
+
+
+@pytest.mark.parametrize("method, url", [
+    ("get", "/api/library"), ("get", "/api/library/1"), ("delete", "/api/library/1"), ("get", "/api/songs"),
+])
+def test_library_without_its_part_names_the_command(no_extras, method, url):
+    r = client.request(method, url)
+    assert r.status_code == 501
+    assert "--extra library" in r.json()["detail"]
+
+
+def test_library_that_cannot_be_read_is_not_an_empty_library(monkeypatch):
+    def unreadable():
+        raise ConnectionError("database is down")
+
+    monkeypatch.setattr(library, "require", lambda extra: None)
+    monkeypatch.setattr(database, "DATABASE_URL", "postgresql://localhost/db")
+    monkeypatch.setattr(database, "get_connection", unreadable)
+    assert client.get("/api/library").status_code == 503
 
 
 @pytest.mark.parametrize("request_args", [
@@ -159,7 +233,8 @@ def test_saved_songs_keep_their_files_when_the_library_cannot_be_read(tmp_path, 
 def test_every_step_that_is_not_a_command_is_translated():
     text = (settings.FRONTEND_DIR / "src/hooks/useLanguage.ts").read_text(encoding="utf-8")
     for step in (optional.INSTALL_NODE, optional.INSTALL_FFMPEG, optional.INSTALL_POPPLER,
-                 optional.CHOOSE_AI, optional.SET_DATABASE):
+                 optional.CHOOSE_AI, optional.SET_DATABASE, optional.START_DATABASE,
+                 optional.RESUME_CLEANUP):
         assert text.count(f"'{step}':") == 2
 
 

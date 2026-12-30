@@ -219,6 +219,19 @@ def is_any_provider_usable() -> bool:
         return False
 
 
+def is_vision_ready() -> bool:
+    """The provider chosen for images has its key, or its local model."""
+    provider = active_vision_provider()
+    if provider != "ollama":
+        return bool(_provider_api_key(provider))
+    try:
+        installed = _installed_ollama_models(timeout=1)
+        model = active_vision_model(provider)
+    except LLMError:
+        return False
+    return (model if ":" in model else f"{model}:latest") in installed
+
+
 def _default_ollama_model(
     kind: Literal["text", "vision"], installed: set[str] | None = None,
 ) -> str:

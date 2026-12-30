@@ -95,5 +95,8 @@ def list_backgrounds() -> list[dict]:
 
 @mcp.tool()
 def check_setup() -> list[dict]:
-    """Show which features of the app work on this computer and what the others need."""
-    return optional.report()
+    """Show which parts of the app are installed and what the others need.
+
+    Looks only at this computer. For AI models, keys and the database, ask the
+    user to run: msp doctor"""
+    return optional.report(check_services=False)

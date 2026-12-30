@@ -13,7 +13,9 @@ def get_connection():
     import psycopg
     from psycopg.rows import dict_row
 
-    return psycopg.connect(DATABASE_URL, row_factory=dict_row)
+    # A computer that is switched off would otherwise hold up every page.
+    timeout = {} if "connect_timeout" in DATABASE_URL else {"connect_timeout": 5}
+    return psycopg.connect(DATABASE_URL, row_factory=dict_row, **timeout)
 
 
 @contextmanager

@@ -8,28 +8,38 @@ DELETE /api/library/{id}       — remove a record (does not delete the output f
 """
 from __future__ import annotations
 
+import logging
+
 from fastapi import APIRouter, HTTPException, Query
 
 from app.config import settings
+from app.optional import require
 from app.paths import file_inside
 from app.services import library_service
 
+logger = logging.getLogger(__name__)
 router = APIRouter()
 
 
 @router.get("")
-async def list_library(
+def list_library(
     search: str = Query(default="", description="Title substring"),
     item_type: str = Query(default="", description="'ppt' or 'video'"),
 ):
     t: library_service.ItemType | None = None
     if item_type in ("ppt", "video"):
         t = item_type  # type: ignore[assignment]
-    return library_service.list_items(search=search, item_type=t)
+    require("library")
+    try:
+        return library_service.list_items(search=search, item_type=t)
+    except Exception as exc:
+        logger.warning("Songs Library is not readable", exc_info=True)
+        raise HTTPException(status_code=503, detail="Database not available") from exc
 
 
 @router.get("/{item_id}")
-async def get_library_item(item_id: int):
+def get_library_item(item_id: int):
+    require("library")
     item = library_service.get_item(item_id)
     if not item:
         raise HTTPException(status_code=404, detail="Not found")
@@ -52,7 +62,8 @@ async def get_library_item(item_id: int):
 
 
 @router.delete("/{item_id}")
-async def delete_library_item(item_id: int):
+def delete_library_item(item_id: int):
+    require("library")
     ok = library_service.delete_item(item_id)
     if not ok:
         raise HTTPException(status_code=503, detail="Database not available")

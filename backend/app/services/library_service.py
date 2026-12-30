@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import json
 import logging
+import time
 from typing import Any, Literal
 
 logger = logging.getLogger(__name__)
@@ -79,27 +80,25 @@ def list_items(
     item_type: ItemType | None = None,
     limit: int = 200,
 ) -> list[dict]:
+    """Newest first. Raises when the database cannot be read: that must not
+    look like an empty library."""
     if not _db_available():
         return []
-    try:
-        from app.database import get_db
+    from app.database import get_db
 
-        with get_db() as conn:
-            q = "SELECT * FROM ppt_library WHERE 1=1"
-            params: list[Any] = []
-            if search:
-                q += " AND title ILIKE %s"
-                params.append(f"%{search}%")
-            if item_type:
-                q += " AND item_type = %s"
-                params.append(item_type)
-            q += " ORDER BY created_at DESC LIMIT %s"
-            params.append(limit)
-            rows = conn.execute(q, params).fetchall()
-            return [_row_to_dict(r) for r in rows]
-    except Exception as e:
-        logger.warning("library list_items failed: %s", e)
-        return []
+    with get_db() as conn:
+        q = "SELECT * FROM ppt_library WHERE 1=1"
+        params: list[Any] = []
+        if search:
+            q += " AND title ILIKE %s"
+            params.append(f"%{search}%")
+        if item_type:
+            q += " AND item_type = %s"
+            params.append(item_type)
+        q += " ORDER BY created_at DESC LIMIT %s"
+        params.append(limit)
+        rows = conn.execute(q, params).fetchall()
+        return [_row_to_dict(r) for r in rows]
 
 
 def get_item(item_id: int) -> dict | None:
@@ -147,6 +146,23 @@ def referenced_artifacts() -> tuple[set[str], set[str]]:
     filenames = {r["filename"] for r in rows if r.get("filename")}
     analysis_ids = {r["analysis_id"] for r in rows if r.get("analysis_id")}
     return filenames, analysis_ids
+
+
+_READABLE_TTL_SEC = 60
+_readable: tuple[float, bool] | None = None
+
+
+def is_readable() -> bool:
+    """Whether the configured database answers. Remembered for a minute, because
+    every page asks."""
+    global _readable
+    if not _readable or time.monotonic() - _readable[0] > _READABLE_TTL_SEC:
+        try:
+            referenced_artifacts()
+            _readable = (time.monotonic(), True)
+        except Exception:
+            _readable = (time.monotonic(), False)
+    return _readable[1]
 
 
 def _row_to_dict(row: dict) -> dict:

@@ -10,7 +10,8 @@ from types import SimpleNamespace
 import pytest
 from PIL import Image
 
-from app.services import llm_service, ocr_service
+from app.config import settings
+from app.services import llm_service, local_ocr, ocr_service, youtube_service
 
 ZH = ["奇異恩典，何等甘甜，", "我罪已得赦免；"]
 EN = ["Amazing grace! how sweet the sound", "That saved a wretch like me!"]
@@ -63,3 +64,33 @@ def test_two_pdfs_read_at_once_keep_their_own_pages(monkeypatch, tmp_path):
                                 [tmp_path / "one.pdf", tmp_path / "two.pdf"]))
     assert [r["lyrics"] for r in results] == ["one", "two"]
     assert list(tmp_path.iterdir()) == []  # no page is left behind
+
+
+@pytest.mark.parametrize("answers, message", [
+    (["恩典", None], None),  # one unreadable picture does not lose the others
+    ([None, None, None, None], "no such model"),
+    (["NONE", "NONE"], "No lyrics were found"),
+])
+def test_video_without_readable_pictures_says_why(monkeypatch, tmp_path, answers, message):
+    pytest.importorskip("numpy")
+    replies = iter(answers)
+
+    def read(*_args, **_kwargs):
+        reply = next(replies)
+        if reply is None:
+            raise llm_service.LLMError("no such model")
+        return reply
+
+    monkeypatch.setattr(settings, "LLM_VISION_PROVIDER", "ollama")
+    monkeypatch.setattr(local_ocr, "_get_ocr", lambda: None)
+    monkeypatch.setattr(llm_service, "generate_from_image", read)
+    frames = [tmp_path / f"{i}.jpg" for i in range(len(answers))]
+    for frame in frames:
+        frame.write_bytes(b"x")
+    if message:
+        with pytest.raises(ValueError, match=message):
+            youtube_service._ocr_frames_with_size(frames)
+        assert next(replies, "all") == (None if answers[0] is None else "all")  # gave up early
+    else:
+        texts, _ = youtube_service._ocr_frames_with_size(frames)
+        assert texts == {str(frames[0]): "恩典"}

@@ -584,7 +584,7 @@ export const UI_TEXT: Record<UILanguage, TextDict> = {
       filterVideo: '视频',
       emptyTitle: '还没有已生成的作品',
       emptyBody: '每次成功生成 PPT 或视频后都会自动保存到这里。',
-      dbUnavailable: '诗歌库需要 Postgres 数据库（参见 README 的“数据库”一节）。',
+      dbUnavailable: '现在无法读取歌曲库。它需要一个 PostgreSQL 数据库（参见 README 的“数据库”一节）。',
       download: '下载',
       resume: '恢复会话',
       delete: '删除',
@@ -638,13 +638,15 @@ export const UI_TEXT: Record<UILanguage, TextDict> = {
       noApiKeysHint: '在 backend/.env 里设置 OPENAI_API_KEY / ANTHROPIC_API_KEY / GOOGLE_API_KEY 等任意一个，重启后端后再回来。',
     },
     featureNotice: {
-      intro: '这个页面还需要下面的可选组件才能完整使用。请在项目文件夹里完成这些步骤，然后重新启动：',
+      intro: '这个页面的部分功能还需要下面的可选组件。请在项目文件夹里完成这些步骤，然后重新启动：',
       steps: {
         'Install Node.js 22.12 or newer': '安装 Node.js 22.12 或更新版本',
         'Install ffmpeg': '安装 ffmpeg',
         'Install poppler to open PDF scores': '安装 poppler，用于打开 PDF 乐谱',
         'Install Ollama and download a model, or add an API key to backend/.env': '安装 Ollama 并下载一个模型，或在 backend/.env 里填写 API key',
         'Set DATABASE_URL in backend/.env': '在 backend/.env 里设置 DATABASE_URL',
+        'Start the database that DATABASE_URL in backend/.env points to': '启动 backend/.env 里 DATABASE_URL 指向的数据库',
+        'Old results are kept until the Songs Library can be read. If you do not use it, remove DATABASE_URL from backend/.env': '在能读取歌曲库之前，旧结果会一直保留，不会自动清理。如果你不用歌曲库，请从 backend/.env 里删掉 DATABASE_URL',
       },
     },
     slideDeck: {
@@ -874,7 +876,7 @@ export const UI_TEXT: Record<UILanguage, TextDict> = {
       filterVideo: 'Video',
       emptyTitle: 'Nothing here yet',
       emptyBody: 'Successful PPT and video renders appear here automatically.',
-      dbUnavailable: 'Songs Library requires a PostgreSQL database (see the Database section in README).',
+      dbUnavailable: 'The Songs Library cannot be read now. It needs a PostgreSQL database (see the Database section in README).',
       download: 'Download',
       resume: 'Resume',
       delete: 'Delete',
@@ -928,13 +930,15 @@ export const UI_TEXT: Record<UILanguage, TextDict> = {
       noApiKeysHint: 'Set OPENAI_API_KEY, ANTHROPIC_API_KEY, GOOGLE_API_KEY, or another provider key in backend/.env, then restart the backend.',
     },
     featureNotice: {
-      intro: 'This page still needs the optional parts below. Do these steps in the project folder, then restart:',
+      intro: 'Some features on this page still need the optional parts below. Do these steps in the project folder, then restart:',
       steps: {
         'Install Node.js 22.12 or newer': 'Install Node.js 22.12 or newer',
         'Install ffmpeg': 'Install ffmpeg',
         'Install poppler to open PDF scores': 'Install poppler to open PDF scores',
         'Install Ollama and download a model, or add an API key to backend/.env': 'Install Ollama and download a model, or add an API key to backend/.env',
         'Set DATABASE_URL in backend/.env': 'Set DATABASE_URL in backend/.env',
+        'Start the database that DATABASE_URL in backend/.env points to': 'Start the database that DATABASE_URL in backend/.env points to',
+        'Old results are kept until the Songs Library can be read. If you do not use it, remove DATABASE_URL from backend/.env': 'Old results are kept until the Songs Library can be read. If you do not use it, remove DATABASE_URL from backend/.env',
       },
     },
     slideDeck: {

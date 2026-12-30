@@ -14,6 +14,7 @@ from mcp import Client, StdioServerParameters, stdio_client  # noqa: E402
 
 from app import mcp_server  # noqa: E402
 from app.config import settings  # noqa: E402
+from app.services import library_service, llm_service  # noqa: E402
 
 LYRICS = "奇异恩典，何等甘甜\n我罪已得赦免\n\n前我失丧，今被寻回\n瞎眼今得看见"
 
@@ -74,3 +75,16 @@ def test_no_tool_accepts_a_path_or_a_key():
     assert names == {
         "title", "title_en", "composer", "lyrics", "translation", "max_lines", "backgrounds", "panel",
     }
+
+
+def test_setup_check_uses_no_key_network_or_database(monkeypatch):
+    used = []
+    monkeypatch.setattr(llm_service, "_provider_api_key", lambda provider: used.append(provider) or "")
+    monkeypatch.setattr(llm_service.urllib.request, "urlopen", lambda *a, **k: used.append(a))
+    monkeypatch.setattr(library_service, "referenced_artifacts", lambda: used.append("database"))
+    monkeypatch.setattr(library_service, "_readable", None)
+    monkeypatch.setattr(settings, "DATABASE_URL", "postgresql://localhost/db")
+    result = ask(mcp_server.mcp, "check_setup")
+    assert not result.is_error
+    assert {f["feature"] for f in result.structured_content["result"]} >= {"slides", "llm", "library"}
+    assert used == []

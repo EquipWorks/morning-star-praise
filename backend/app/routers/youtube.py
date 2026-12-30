@@ -9,7 +9,7 @@ from pydantic import BaseModel
 logger = logging.getLogger(__name__)
 
 from app.config import settings
-from app.optional import require
+from app.optional import frame_reading_steps, require
 from app.paths import file_inside
 from app.services.youtube_service import (
     extract_video_id,
@@ -74,7 +74,12 @@ def extract_frames(request: FrameGenerateRequest):
     video_id = extract_video_id(request.url)
     if not video_id:
         raise HTTPException(status_code=400, detail="Invalid YouTube URL")
-    require("youtube")
+    missing = frame_reading_steps()
+    if missing:  # before downloading a whole video
+        raise HTTPException(
+            status_code=501,
+            detail="Reading the pictures of a video still needs these steps: " + "; ".join(missing),
+        )
     try:
         result = extract_frames_from_video(
             video_id,

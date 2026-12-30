@@ -100,6 +100,11 @@ INSTALL_FFMPEG = "Install ffmpeg"
 INSTALL_POPPLER = "Install poppler to open PDF scores"
 CHOOSE_AI = "Install Ollama and download a model, or add an API key to backend/.env"
 SET_DATABASE = "Set DATABASE_URL in backend/.env"
+START_DATABASE = "Start the database that DATABASE_URL in backend/.env points to"
+RESUME_CLEANUP = (
+    "Old results are kept until the Songs Library can be read. "
+    "If you do not use it, remove DATABASE_URL from backend/.env"
+)
 
 
 def _feature(
@@ -111,17 +116,45 @@ def _feature(
     return {"feature": name, "ready": not missing, "to_fix": [*missing, *hints]}
 
 
-def report() -> list[dict]:
-    """Every feature with ``ready`` and the exact steps that are left."""
+def frame_reading_steps(check_services: bool = True) -> list[str]:
+    """What is still missing to read lyrics from the pictures of a YouTube video."""
+    from app.services.llm_service import is_vision_ready
+
+    steps = [] if is_installed("youtube") else [install_command("youtube")]
+    if node_version() < MIN_NODE:
+        steps.append(INSTALL_NODE)
+    if not shutil.which("ffmpeg"):
+        steps.append(INSTALL_FFMPEG)
+    if not _module_available("paddleocr"):  # reads text without a model, if someone has it
+        if not is_installed("llm"):
+            steps.append(install_command("llm"))
+        if check_services and not is_vision_ready():
+            steps.append(CHOOSE_AI)
+    return steps
+
+
+def _library_steps(check_services: bool) -> list[str]:
+    if not check_services:
+        return []
+    if not settings.DATABASE_URL:
+        return [SET_DATABASE]
+    if not is_installed("library"):
+        return [RESUME_CLEANUP]  # after the install command
+    from app.services.library_service import is_readable
+
+    return [] if is_readable() else [START_DATABASE, RESUME_CLEANUP]
+
+
+def report(check_services: bool = True) -> list[dict]:
+    """Every feature with ``ready`` and the exact steps that are left.
+
+    Without ``check_services`` it looks only at what is installed here, not at
+    API keys, Ollama or the database."""
     from app.services.llm_service import is_any_provider_usable
 
-    old_node = node_version() < MIN_NODE
-    video = [INSTALL_NODE] if old_node else []
+    video = [INSTALL_NODE] if node_version() < MIN_NODE else []
     if not npm_packages_current(settings.REMOTION_PROJECT_DIR):
         video.append(npm_ci_command("remotion"))
-    youtube = [INSTALL_NODE] if old_node else []
-    if not shutil.which("ffmpeg"):
-        youtube.append(INSTALL_FFMPEG)
 
     return [
         _feature("slides", None),
@@ -129,8 +162,10 @@ def report() -> list[dict]:
         _feature("sheet", "sheet", hints=[] if shutil.which("pdftoppm") else [INSTALL_POPPLER]),
         _feature("sheet-omr", "sheet-omr",
                  [] if is_installed("sheet") else [install_command("sheet")]),
-        _feature("youtube", "youtube", youtube),
-        _feature("llm", "llm", [] if is_any_provider_usable() else [CHOOSE_AI]),
-        _feature("library", "library", [] if settings.DATABASE_URL else [SET_DATABASE]),
+        _feature("youtube", "youtube"),
+        _feature("youtube-frames", None, frame_reading_steps(check_services)),
+        _feature("llm", "llm",
+                 [] if not check_services or is_any_provider_usable() else [CHOOSE_AI]),
+        _feature("library", "library", _library_steps(check_services)),
         _feature("mcp", "mcp"),
     ]
