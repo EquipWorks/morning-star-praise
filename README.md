@@ -153,7 +153,12 @@ So a computer sold with 24 GB gets the 9B model, and one with 32 GB gets Qwen3.8
 3. Run your `uv sync` commands from the table again. If you make videos, also run `npm ci --prefix remotion` again. `msp serve` updates everything else itself.
 4. If you used the app at `localhost:5173` before and now start it with `msp serve`, it opens at `localhost:8000`, and the browser keeps your settings separately for each address. **Choose your models and defaults again in Settings.** To see the old ones, or use the old address from now on, start the app with `uv run --project backend msp serve --port 5173`. An unfinished draft is only in the browser tab where you made it, so finish it before you update. With the Mac service or `praise.sh`, the address stays the same.
 5. If `DATABASE_URL` is in your `backend/.env`, old results are cleaned up only when the app can read the Songs Library. Install the Songs Library part. If you do not use it, [save your files first](#database), then remove the line.
-6. Translation now uses a local model unless a cloud provider is chosen. If you used Gemini without choosing it, select it as the text provider in Settings.
+6. **Skip this step if there is no API key in your `backend/.env`.** A key alone no longer sends anything to a cloud provider:
+   - **Translation:** if you use API mode in Settings but chose no text provider, the app uses the one named after `LLM_TEXT_PROVIDER` in `backend/.env`. The old example file named `gemini` there. Without that line, translation now uses a local model instead of Gemini.
+   - **Pictures:** Gemini widens backgrounds and helps to remove text from YouTube pictures only when it is your vision provider. Before, a Google key was enough.
+   - **To use Gemini,** choose API mode in Settings, select Gemini as the text provider, the vision provider, or both, and save.
+7. **Skip this step if no model is named after `OLLAMA_TEXT_MODEL` or `OLLAMA_VISION_MODEL` in your `backend/.env`.** The old example file named `gemma4:e4b` and `qwen3-vl:8b`, and the app keeps using what is named there unless you choose a model in Settings. To let the app choose, delete the names after `=`, then download the [model that fits your computer](#which-models-fit-your-computer).
+8. **Only for people whose own programs call the app's API:** a request that names no provider uses the one in `backend/.env`: `LLM_TEXT_PROVIDER` for translation, `LLM_VISION_PROVIDER` for pictures. If none is named there, translation now uses a local model too, instead of Gemini.
 
 ## Other ways to run it
 
@@ -331,7 +336,7 @@ Keep `.env` out of version control. API keys never belong in commits, browser st
 
 - You are responsible for permission to project or share copyrighted lyrics, sheet music, recordings, and the media you make from them.
 - Uploaded files, results, and drafts stay on your computer. The app sends text and images out only when a cloud model you chose works on them. [An AI agent you use](#local-or-cloud-models) may send what it reads to its own provider.
-- **Download finished files right away.** Each time the app starts, it deletes results and uploads older than one hour, except those in the Songs Library or in a video draft. Backgrounds taken from a PowerPoint file and score crops stay while there is any video draft. Backgrounds you uploaded to the background collection always stay. Files made with `msp slides` or by an agent are kept.
+- **Download finished files right away.** Each time the app starts, it deletes results and uploads older than one hour, except those in the Songs Library or in a video draft. Backgrounds taken from a PowerPoint file and score crops stay while there is any video draft whose audio you have analyzed. Backgrounds you uploaded to the background collection always stay. Files made with `msp slides` or by an agent are kept.
 - **Clear current content** empties the page. On the Video page it also deletes the analysis files and videos that the Songs Library does not use; if the library cannot be read, they stay. A score you added is deleted too, unless a saved song uses it. On the other pages, finished PowerPoint files stay until the cleanup at startup.
 - [Remotion](https://www.remotion.dev/docs/license), which makes the videos, has its own license. It is free for individuals, non-profits, and for-profit organizations with up to three employees; larger ones need a paid license.
 
@@ -355,7 +360,7 @@ On Linux, Chinese text in videos may need a Chinese font such as Noto Sans CJK.
 
 Read [`CONTRIBUTING.md`](CONTRIBUTING.md) before you start a larger change, and follow the review and smoke test in [`REVIEW.md`](REVIEW.md). [`CLAUDE.md`](CLAUDE.md) explains the design: the shared Remotion composition, audio plans, model routing, and file cleanup.
 
-Run these checks before you open a pull request:
+Run these checks before you open a pull request (`npm test` needs Node.js 22.18 or newer):
 
 ```bash
 cd backend
