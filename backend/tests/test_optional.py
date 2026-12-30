@@ -357,6 +357,9 @@ def test_restart_keeps_what_a_saved_song_needs(app_folders, monkeypatch):
             "extractedBgs": [{"filename": "s1/slide_001.jpg"}], "sheetSession": "s2"}},
         {"filename": "deck.pptx", "analysis_id": None, "input_snapshot": json.dumps({"workDir": "yt_1"})},
         {"filename": "older.pptx", "analysis_id": None, "input_snapshot": None},
+        # Not written by the pages, but one such entry must not stop the cleanup.
+        {"filename": None, "analysis_id": None, "input_snapshot": {"extractedBgs": 3}},
+        {"filename": None, "analysis_id": None, "input_snapshot": {"extractedBgs": ["a.jpg", None]}},
     ]
 
     @contextmanager

@@ -162,9 +162,12 @@ def referenced_uploads() -> set[str]:
     folders: set[str] = set()
     for row in rows:
         snapshot = _row_snapshot(row)
+        # Anything can call the API, so an entry may have another form than the pages write.
+        pictures = snapshot.get("extractedBgs")
+        pictures = pictures if isinstance(pictures, list) else []
         folders |= {str(snapshot[key]) for key in ("sheetSession", "workDir") if snapshot.get(key)}
         folders |= {
-            str(bg.get("filename", "")).split("/")[0] for bg in snapshot.get("extractedBgs") or []
+            str(bg.get("filename", "")).split("/")[0] for bg in pictures if isinstance(bg, dict)
         }
     return folders - {""}
 
