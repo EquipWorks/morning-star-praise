@@ -153,12 +153,12 @@ uv run --project backend msp doctor
 3. 把上表里你用到的 `uv sync` 命令再运行一次。如果你制作视频，也再运行一次 `npm ci --prefix remotion`。其余部分由 `msp serve` 自动更新。
 4. 如果你以前在 `localhost:5173` 使用，现在改用 `msp serve`，地址就是 `localhost:8000`，而浏览器按地址分别保存设置。**请在设置里重新选择模型和默认值。** 想看看旧设置，或以后继续用旧地址，请用 `uv run --project backend msp serve --port 5173` 启动。没做完的草稿只保存在当时的那个浏览器标签页里，请先做完再更新。继续使用 Mac 服务或 `praise.sh` 的话，地址不变。
 5. 如果 `backend/.env` 里有 `DATABASE_URL`，程序要能读到诗歌库才会清理旧成品。请安装“诗歌库”组件；不用诗歌库的话，请[先保存文件](#数据库)，再删掉这一行。
-6. **`backend/.env` 里没有填任何 API key 的话，可以跳过这一步。** 只填了 key，程序不会再因此把内容发给云端服务商：
-   - **翻译：** 如果你在设置里用 API 模式，但没有选文本 provider，程序会用 `backend/.env` 里 `LLM_TEXT_PROVIDER` 后面写的服务商，旧的示例文件写的是 `gemini`。没有这一行时，翻译现在使用本地模型，不再使用 Gemini。
-   - **图片：** 只有视觉 provider 选了 Gemini，才会由它扩展背景、帮忙去掉 YouTube 画面上的文字。以前只要有 Google key 就会用它。
-   - **想用 Gemini，** 请在设置里选 API 模式，把文本 provider、视觉 provider 或两者都选为 Gemini，然后保存。
-7. **`backend/.env` 里 `OLLAMA_TEXT_MODEL` 和 `OLLAMA_VISION_MODEL` 后面都没有写模型的话，可以跳过这一步。** 旧的示例文件写的是 `gemma4:e4b` 和 `qwen3-vl:8b`。除非你在设置里选了模型，程序会一直使用这里写的。想让程序自动选择，请删掉 `=` 后面的名称，再下载[适合你电脑的模型](#哪个模型适合你的电脑)。
-8. **只有用自己的程序调用本应用 API 的人需要看：** 请求里没有指定服务商时，程序会用 `backend/.env` 里写的：翻译看 `LLM_TEXT_PROVIDER`，图片看 `LLM_VISION_PROVIDER`。那里也没有写时，翻译现在同样使用本地模型，不再使用 Gemini。
+6. **`backend/.env` 里没有填任何 API key 的话，可以跳过这一步**（旧示例文件里的 `your-gemini-key` 不算）。只填了 key，程序不会再因此把内容发给云端服务商：
+   - **翻译：** 在 API 模式下没有选文本 provider 时，程序会用 `backend/.env` 里 `LLM_TEXT_PROVIDER` 后面写的服务商，旧的示例文件写的是 `gemini`。没有这一行时，现在使用本地模型，不再使用 Gemini；有这一行但后面是空的，翻译现在会关闭。
+   - **图片：** 只有视觉 provider 是 Gemini 时，才会由它扩展背景、帮忙去掉 YouTube 画面上的文字。以前只要填了 Google key，图片就会发给它。
+   - **想用 Gemini，** 请在设置里选 API 模式，把文本 provider、视觉 provider 或两者都选为 Gemini，然后保存。**只想用本地模型，** 请选本地模式并保存。
+7. **`backend/.env` 里 `OLLAMA_TEXT_MODEL` 和 `OLLAMA_VISION_MODEL` 后面都没有写模型的话，可以跳过这一步。** 旧的示例文件写的是 `gemma4:e4b` 和 `qwen3-vl:8b`，除非你在设置里选了模型，程序会一直使用它们。想让程序自动选择，请让设置里的模型保持“**自动选择**”，删掉 `=` 后面的名称，下载[适合你电脑的模型](#哪个模型适合你的电脑)，再重启程序。
+8. **只有用自己的程序或 AI agent 调用本应用 API 时需要看：** 请求里没有指定服务商时，程序会用 `backend/.env` 里写的：翻译看 `LLM_TEXT_PROVIDER`，图片看 `LLM_VISION_PROVIDER`。没有这一行时使用本地模型（翻译以前会用 Gemini）；有这一行但后面是空的，对应的功能现在会关闭。
 
 ## 其他运行方式
 
