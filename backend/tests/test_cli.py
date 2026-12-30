@@ -145,6 +145,21 @@ def test_file_written_in_the_meantime_is_kept(tmp_path, capsys, monkeypatch):
     assert out.read_bytes() == b"from another program"
 
 
+def test_half_a_file_does_not_stay(tmp_path, capsys, monkeypatch):
+    (tmp_path / "zh.txt").write_text(ZH, encoding="utf-8")
+    out = tmp_path / "deck.pptx"
+
+    def disk_full(source, target):
+        target.write(source.read(100))
+        raise OSError("No space left on device")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(cli.shutil, "copyfileobj", disk_full)
+        code, _ = run(capsys, "slides", str(tmp_path / "zh.txt"), "-o", str(out))
+    assert code == cli.EXIT_BAD_INPUT and not out.exists()
+    assert run(capsys, "slides", str(tmp_path / "zh.txt"), "-o", str(out))[0] == 0
+
+
 @pytest.mark.parametrize("english, warned", [(EN, False), (EN.split("\n\n")[0], True)])
 def test_different_verse_counts_are_pointed_out(tmp_path, capsys, english, warned):
     (tmp_path / "zh.txt").write_text(ZH, encoding="utf-8")

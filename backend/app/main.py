@@ -264,7 +264,7 @@ def _page(path: str) -> Path | None:
 async def page_or_error(request: Request, exc: StarletteHTTPException):
     """Every address the API does not know is a page of the web app."""
     path = request.url.path.removeprefix("/")
-    if exc.status_code != 404 or request.method not in ("GET", "HEAD") or path.startswith(("api/", "static/")):
+    if exc.status_code != 404 or request.method not in ("GET", "HEAD") or f"{path}/".startswith(("api/", "static/")):
         return await http_exception_handler(request, exc)
     file = _page(path)
     if file is None:

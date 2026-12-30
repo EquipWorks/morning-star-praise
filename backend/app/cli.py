@@ -54,7 +54,12 @@ def _save(made: Path, output: Path, *, replace: bool) -> None:
         return
     try:
         with open(made, "rb") as source, open(output, "xb") as target:
-            shutil.copyfileobj(source, target)
+            try:
+                shutil.copyfileobj(source, target)
+            except BaseException:  # half a file must not stay, a full disk for example
+                target.close()
+                output.unlink()
+                raise
     except FileExistsError as exc:
         raise FileExistsError(_ALREADY_THERE.format(output)) from exc
     finally:
