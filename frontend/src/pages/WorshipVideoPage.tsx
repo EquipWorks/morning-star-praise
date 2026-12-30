@@ -411,11 +411,12 @@ export default function WorshipVideoPage() {
     // Run audio analysis and sheet upload in parallel so the user isn't
     // waiting on two serial round-trips. Sheet upload is optional; a failure
     // there just leaves crops empty.
-    const sheetUploadPromise = sheetFile
-      ? (sheetSession
-          ? Promise.resolve({ session_id: sheetSession })
-          : uploadSheet(sheetFile).catch(() => null))
-      : Promise.resolve(null);
+    // A video opened from the Songs Library has the score, but not its file.
+    const sheetUploadPromise = sheetSession
+      ? Promise.resolve({ session_id: sheetSession })
+      : sheetFile
+        ? uploadSheet(sheetFile).catch(() => null)
+        : Promise.resolve(null);
     try {
       const [result, sheetUpload] = await Promise.all([
         analyzeWorshipAudio(audioFile, lyrics, language, maxLines, maxWidth),
@@ -1080,12 +1081,12 @@ export default function WorshipVideoPage() {
               onClick={() => sheetInputRef.current?.click()}
               className="bg-slate-700 hover:bg-slate-600 text-white px-4 py-2 rounded-lg text-sm font-medium transition-colors"
             >
-              {sheetFile ? '换一张乐谱' : '选择乐谱'}
+              {sheetFile || sheetSession ? '换一张乐谱' : '选择乐谱'}
             </button>
-            {sheetFile && (
+            {(sheetFile || sheetSession) && (
               <>
                 <span className="text-sm text-slate-300 truncate max-w-[200px]">
-                  {sheetFile.name}
+                  {sheetFile?.name ?? (uiLanguage === 'zh' ? '已保存的乐谱' : 'Saved score')}
                 </span>
                 <button
                   onClick={() => handleSheetFileChange(null)}

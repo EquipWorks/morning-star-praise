@@ -318,6 +318,7 @@ export default function OcrPage() {
       if (verses.length > 0) {
         // A draft from an earlier version has crops but no count.
         const systems = systemCount || Math.round(sheetCrops.length / structuredVerses.length);
+        setSystemCount(systems);
         const expanded = systems > 0
           ? expandVersesBySystem(verses, systems, filtered)
           : verses.flatMap((v) => v.lines);
