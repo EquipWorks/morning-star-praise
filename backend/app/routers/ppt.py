@@ -18,7 +18,7 @@ router = APIRouter()
 
 def _resolve_bg_url(url: str) -> Path | None:
     """The bundled background or video frame behind a URL this app handed out."""
-    folder, _, name = url.rpartition("/")
+    folder, _, name = (url or "").rpartition("/")
     if folder == "/static/backgrounds" and Path(name).suffix.lower() in ALL_EXTENSIONS:
         return file_inside(settings.BACKGROUNDS_DIR, name)
     frame = re.fullmatch(r"/api/youtube/frame/(yt_\w+)", folder)

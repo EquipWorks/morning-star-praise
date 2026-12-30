@@ -102,3 +102,50 @@ def test_downloads_only_serve_files_of_this_app(folder, touched, url, name):
 def test_static_folders_never_reach_for_another_computer(touched, folder_url, name):
     assert client.get(f"{folder_url}/{name}").status_code == 404
     assert not [p for p in touched if p.startswith(("\\\\computer", "//computer"))]
+
+
+def test_only_some_slides_may_have_their_own_background(monkeypatch):
+    made = []
+    monkeypatch.setattr(ppt, "generate_pptx", lambda **k: made.append(k["background_paths"]) or "x.pptx")
+    name = next(p.name for p in settings.BACKGROUNDS_DIR.iterdir() if p.suffix == ".jpg")
+    slides = [{"text": "a", "background_url": f"/static/backgrounds/{name}"}, {"text": "b"}]
+    r = TestClient(app).post("/api/ppt/generate", json={"title": "t", "slides": slides})
+    assert r.status_code == 200
+    assert [p and p.name for p in made[0]] == [name, name, None]
+
+
+def test_a_second_analysis_keeps_the_pictures_of_the_first(monkeypatch, tmp_path):
+    from types import SimpleNamespace
+
+    from app.routers import sheet
+
+    monkeypatch.setattr(sheet, "SHEET_ROOT", tmp_path)
+    (tmp_path / "s1").mkdir()
+    (tmp_path / "s1" / "upload.png").write_bytes(b"x")
+    region = SimpleNamespace(page=0, y_top=0, y_bottom=1, x_left=0, x_right=1)
+    monkeypatch.setattr(sheet.sheet_music_service, "analyze", lambda src, n, mode: (["p"], [region], 1))
+    monkeypatch.setattr(sheet.sheet_music_service, "crop_region", lambda page, r, out: out.write_bytes(b"x"))
+    api = TestClient(app)
+    crops = [api.post("/api/sheet/analyze", data={"session_id": "s1", "num_chunks": 1, "mode": mode})
+             .json()["crops"][0] for mode in ("crop", "rebuild")]
+    assert crops[0]["filename"] != crops[1]["filename"]
+    assert all(api.get(c["url"]).status_code == 200 for c in crops)
+
+
+def test_library_knows_the_page_and_the_subtitles(folder, monkeypatch):
+    from app.routers import library
+
+    kept = []
+    monkeypatch.setattr(ppt, "generate_pptx", lambda **k: "x.pptx")
+    monkeypatch.setattr(ppt.library_service, "record_item", lambda **k: kept.append(k))
+    client.post("/api/ppt/generate", json={
+        "title": "t", "slides": [{"text": "a"}], "source_page": "ocr", "input_snapshot": {"title": "t"}})
+    assert (kept[0]["source_page"], kept[0]["input_snapshot"]) == ("ocr", {"title": "t"})
+
+    (folder / "out" / "song.mp4").write_bytes(b"x")
+    monkeypatch.setattr(library, "require", lambda extra: None)
+    monkeypatch.setattr(library.library_service, "get_item",
+                        lambda item_id: {"item_type": "video", "filename": "song.mp4"})
+    assert client.get("/api/library/1").json()["srt_filename"] is None
+    (folder / "out" / "song.srt").write_bytes(b"x")
+    assert client.get("/api/library/1").json()["srt_filename"] == "song.srt"

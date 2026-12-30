@@ -99,9 +99,11 @@ async def analyze_sheet(
 
     # Materialize one crop PNG per region so the frontend can preview and PPT
     # generation can slot it straight in. Filenames encode the chunk index.
+    # A song saved after an earlier analysis still shows the pictures of that one.
+    analysis = uuid.uuid4().hex[:8]
     crops: list[dict] = []
     for i, region in enumerate(regions):
-        out = d / f"crop_{i:02d}.png"
+        out = d / f"crop_{analysis}_{i:02d}.png"
         sheet_music_service.crop_region(pages[region.page], region, out)
         crops.append({
             "chunk_idx": i,
