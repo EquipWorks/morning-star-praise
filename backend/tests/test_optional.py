@@ -12,7 +12,7 @@ from fastapi.testclient import TestClient
 from app import cli, main, optional
 from app.config import settings
 from app.main import app
-from app.services import library_service, ppt_service
+from app.services import library_service, llm_service, ocr_service, ppt_service
 
 client = TestClient(main.app)
 
@@ -107,13 +107,22 @@ def test_page_requests_never_reach_for_another_computer(tmp_path, monkeypatch, u
 @pytest.mark.parametrize("url, kwargs", [
     ("/api/lyrics/translate", {"json": {"text": "Amazing grace", "target": "zh-hans"}}),
     ("/api/ocr/extract", {"files": {"file": ("a.png", b"x", "image/png")}}),
+    ("/api/ocr/extract", {"files": {"file": ("a.pdf", b"x", "application/pdf")}}),
 ])
-def test_ai_features_without_their_part_name_the_command(monkeypatch, url, kwargs):
+@pytest.mark.parametrize("provider", ["ollama", "gemini"])
+def test_ai_features_without_their_part_name_the_command(monkeypatch, url, kwargs, provider):
+    """With the settings of a new install: Ollama and its models are missing too."""
     monkeypatch.setattr(optional, "is_installed", lambda extra: extra != "llm")
-    monkeypatch.setattr(settings, "OLLAMA_TEXT_MODEL", "any")
-    monkeypatch.setattr(settings, "OLLAMA_VISION_MODEL", "any")
-    headers = {"X-LLM-Text-Provider": "ollama", "X-LLM-Vision-Provider": "ollama"}
-    r = client.post(url, headers=headers, **kwargs)
+    monkeypatch.setattr(ocr_service, "_pdf_to_images", lambda pdf, folder: [Path(__file__)])
+    for name in ("OLLAMA_TEXT_MODEL", "OLLAMA_VISION_MODEL", "LLM_TEXT_MODEL", "LLM_VISION_MODEL"):
+        monkeypatch.setattr(settings, name, "")
+
+    def not_running(*_args, **_kwargs):
+        raise ConnectionRefusedError
+
+    monkeypatch.setattr(llm_service, "_installed_cache", None)
+    monkeypatch.setattr(llm_service.urllib.request, "urlopen", not_running)
+    r = client.post(url, headers={"X-LLM-Text-Provider": provider, "X-LLM-Vision-Provider": provider}, **kwargs)
     assert r.status_code == 501, r.text
     assert "--extra llm" in r.json()["detail"]
 

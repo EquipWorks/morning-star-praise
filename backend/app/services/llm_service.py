@@ -288,6 +288,7 @@ def generate_text(
             + ", ".join(sorted(DEFAULT_TEXT_MODELS.keys()))
         )
 
+    require("llm")
     model = active_text_model(provider)
     if provider == "gemini":
         return _gemini_text(prompt, model, session_id=session_id, action=action)
@@ -321,6 +322,7 @@ def generate_from_image(
             + ", ".join(sorted(DEFAULT_VISION_MODELS.keys()))
         )
 
+    require("llm")
     model = model_override or active_vision_model(provider)
     if provider == "gemini":
         return _gemini_vision(
