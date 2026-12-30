@@ -30,7 +30,7 @@ export default function FeatureNotice({ path }: { path: string }) {
       <p>{t.intro}</p>
       <ul className="space-y-1">
         {missing.flatMap((f) => f.to_fix).map((step) => (
-          <li key={step}><code className="select-all">{step}</code></li>
+          <li key={step}>{t.steps[step] ?? <code className="select-all">{step}</code>}</li>
         ))}
       </ul>
     </div>

@@ -6,6 +6,7 @@ from fastapi import APIRouter, File, HTTPException, UploadFile
 from fastapi.responses import Response
 from pydantic import BaseModel
 
+from app.optional import MissingExtraError
 from app.models import (
     DocxLyricsExportRequest,
     DocxLyricsImportResponse,
@@ -116,6 +117,8 @@ def translate_lyrics(request: TranslateRequest):
         return ConvertResponse(text=result)
     except ValueError as e:
         raise HTTPException(status_code=503, detail=str(e))
+    except MissingExtraError:
+        raise
     except Exception as e:
         import logging
         logging.getLogger(__name__).exception("Translation failed")

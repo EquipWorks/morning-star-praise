@@ -763,7 +763,7 @@ export async function getOllamaModels(): Promise<OllamaModels> {
 }
 
 export interface FeatureStatus {
-  feature: 'slides' | 'video' | 'sheet' | 'youtube' | 'llm' | 'library';
+  feature: 'slides' | 'video' | 'sheet' | 'sheet-omr' | 'youtube' | 'llm' | 'library' | 'mcp';
   ready: boolean;
   to_fix: string[];
 }

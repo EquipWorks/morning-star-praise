@@ -2,6 +2,8 @@
 # Copyright (C) 2026 Leo Song
 import asyncio
 import os
+import runpy
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
@@ -58,8 +60,10 @@ def test_video_background_works_without_ffmpeg(monkeypatch):
     assert r.status_code == 200
 
 
-def test_server_only_listens_on_this_computer_by_default():
-    assert settings.BACKEND_HOST == "127.0.0.1"
+def test_server_only_listens_on_this_computer_by_default(monkeypatch):
+    monkeypatch.delenv("BACKEND_HOST", raising=False)
+    fresh = runpy.run_path(str(Path(optional.__file__).with_name("config.py")))
+    assert fresh["settings"].BACKEND_HOST == "127.0.0.1"
 
 
 def test_built_pages_are_served_without_exposing_other_files(tmp_path, monkeypatch):
@@ -93,6 +97,20 @@ def test_page_requests_never_reach_for_another_computer(tmp_path, monkeypatch, u
     assert touched and not [p for p in touched if "other-computer" in p]
 
 
+@pytest.mark.parametrize("url, kwargs", [
+    ("/api/lyrics/translate", {"json": {"text": "Amazing grace", "target": "zh-hans"}}),
+    ("/api/ocr/extract", {"files": {"file": ("a.png", b"x", "image/png")}}),
+])
+def test_ai_features_without_their_part_name_the_command(monkeypatch, url, kwargs):
+    monkeypatch.setattr(optional, "is_installed", lambda extra: extra != "llm")
+    monkeypatch.setattr(settings, "OLLAMA_TEXT_MODEL", "any")
+    monkeypatch.setattr(settings, "OLLAMA_VISION_MODEL", "any")
+    headers = {"X-LLM-Text-Provider": "ollama", "X-LLM-Vision-Provider": "ollama"}
+    r = client.post(url, headers=headers, **kwargs)
+    assert r.status_code == 501, r.text
+    assert "--extra llm" in r.json()["detail"]
+
+
 def test_saved_songs_keep_their_files_when_the_library_cannot_be_read(tmp_path, monkeypatch):
     work = tmp_path / "uploads" / "video_jobs"
     saved = [tmp_path / "output" / "song.pptx", work / "analyses" / "a1" / "plan.json"]
@@ -120,3 +138,10 @@ def test_saved_songs_keep_their_files_when_the_library_cannot_be_read(tmp_path, 
         os.utime(path, (0, 0))
     with TestClient(app):
         assert [file.is_file() for file in saved] == [False, True]
+
+
+def test_every_step_that_is_not_a_command_is_translated():
+    text = (settings.FRONTEND_DIR / "src/hooks/useLanguage.ts").read_text(encoding="utf-8")
+    for step in (optional.INSTALL_NODE, optional.INSTALL_FFMPEG, optional.INSTALL_POPPLER,
+                 optional.CHOOSE_AI, optional.SET_DATABASE):
+        assert text.count(f"'{step}':") == 2

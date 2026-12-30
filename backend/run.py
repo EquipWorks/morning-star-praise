@@ -2,7 +2,9 @@
 # Copyright (C) 2026 Leo Song
 import uvicorn
 
-from app.config import settings
+from app.config import BASE_DIR, settings
 
 if __name__ == "__main__":
-    uvicorn.run("app.main:app", host=settings.BACKEND_HOST, port=settings.BACKEND_PORT, reload=True)
+    uvicorn.run("app.main:app", host=settings.BACKEND_HOST, port=settings.BACKEND_PORT,
+                # Watching the whole folder would keep scanning .venv.
+                reload=True, reload_dirs=[str(BASE_DIR / "app")])

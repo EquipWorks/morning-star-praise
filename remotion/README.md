@@ -3,7 +3,7 @@
 This is the Remotion video project used by the **Worship Video Maker** feature
 of the PPT Maker app. The Python backend (`backend/app/services/video_service.py`)
 runs Whisper transcription, aligns lyrics to the audio timeline, then invokes
-`npx remotion render` on the composition defined here to produce the final MP4.
+the Remotion command line on the composition defined here to produce the final MP4.
 
 ## Structure
 

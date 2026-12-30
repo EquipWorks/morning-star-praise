@@ -23,6 +23,7 @@ from fastapi import APIRouter, HTTPException, UploadFile, File, Form
 from fastapi.responses import FileResponse
 
 from app.config import settings
+from app.optional import MissingExtraError
 from app.services import sheet_music_service
 
 logger = logging.getLogger(__name__)
@@ -86,6 +87,8 @@ async def analyze_sheet(
         pages, regions, system_count = sheet_music_service.analyze(
             uploads[0], num_chunks, mode=mode,
         )
+    except MissingExtraError:
+        raise
     except Exception as exc:
         logger.exception("Sheet analyze failed")
         # Include exception type so frontend can tell "OMR model missing" from

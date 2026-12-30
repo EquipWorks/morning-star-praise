@@ -9,6 +9,7 @@ logger = logging.getLogger(__name__)
 from pydantic import BaseModel
 
 from app.config import settings
+from app.optional import MissingExtraError
 from app.services.ocr_service import extract_lyrics_from_file
 
 router = APIRouter()
@@ -60,7 +61,7 @@ def extract_from_sheet_music(file: UploadFile = File(...)):
     try:
         result = extract_lyrics_from_file(temp_path)
         return OcrResponse(**result)
-    except HTTPException:
+    except (HTTPException, MissingExtraError):
         raise
     except Exception as exc:
         logger.exception("OCR extraction failed")

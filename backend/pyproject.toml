@@ -22,12 +22,12 @@ dependencies = [
 # Audio timing for lyric videos (rendering also needs ../remotion and Chrome).
 video = ["faster-whisper==1.2.1"]
 # Cut scanned scores into slides. pdf2image also needs poppler.
-sheet = ["numpy", "opencv-python", "pdf2image==1.17.0"]
+sheet = ["numpy", "opencv-python<5.1", "pdf2image==1.17.0"]
 # Neural fallback for scans where plain staff detection finds nothing. Heavy:
 # it downloads about 500 MB of model files on first use.
 sheet-omr = ["oemer==0.1.5"]
 # yt-dlp[default] brings the script YouTube downloads need; Node 22+ runs it.
-youtube = ["yt-dlp[default]==2026.12.12", "youtube-transcript-api==1.2.6", "numpy", "opencv-python"]
+youtube = ["yt-dlp[default]==2026.12.12", "youtube-transcript-api==1.2.6", "numpy", "opencv-python<5.1"]
 # openai also talks to Ollama, MiniMax, Qwen and GLM.
 llm = ["openai>=3.76,<4", "anthropic>=2.25,<3", "google-genai==1.14.0"]
 library = ["psycopg[binary]==3.2.9"]
@@ -37,6 +37,12 @@ all = ["morning-star-praise[video,sheet,sheet-omr,youtube,llm,library,mcp]"]
 
 [dependency-groups]
 dev = ["pytest==9.2.0", "httpx2>=2.10"]
+
+[tool.uv]
+# Older Macs. opencv-python 5.1 needs macOS 15; newer onnxruntime releases need
+# macOS 14 and have no Intel Mac build.
+required-environments = ["sys_platform == 'darwin' and platform_machine == 'x86_64'"]
+constraint-dependencies = ["onnxruntime<1.24; sys_platform == 'darwin'"]
 
 [project.scripts]
 msp = "app.cli:main"

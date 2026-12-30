@@ -25,7 +25,7 @@ from pydantic import BaseModel
 
 from app.config import settings
 from app.models import PaddingStyle
-from app.optional import require
+from app.optional import MissingExtraError, require
 from app.services import ppt_extract_service, video_job_service, video_service
 from app.services.background_service import assign_backgrounds, build_id_to_path
 
@@ -727,7 +727,7 @@ async def extract_lyrics_for_video(file: UploadFile = File(...)):
             else:
                 pptx_path = temp_path
             result = ppt_extract_service.extract_pptx(pptx_path, session_id)
-        except HTTPException:
+        except (HTTPException, MissingExtraError):
             raise
         except Exception as exc:
             logger.exception("PPT extraction failed")
@@ -752,6 +752,8 @@ async def extract_lyrics_for_video(file: UploadFile = File(...)):
     temp_path.write_bytes(content)
     try:
         result = extract_lyrics_from_file(temp_path)
+    except MissingExtraError:
+        raise
     except Exception as exc:
         logger.exception("OCR extraction failed")
         raise HTTPException(status_code=500, detail=f"OCR extraction failed: {exc}")

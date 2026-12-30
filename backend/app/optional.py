@@ -12,8 +12,10 @@ from __future__ import annotations
 import re
 import shutil
 import subprocess
+from collections.abc import Iterable
 from functools import lru_cache
 from importlib.util import find_spec
+from pathlib import Path
 
 from app.config import settings
 
@@ -27,7 +29,7 @@ EXTRAS: dict[str, tuple[str, ...]] = {
     "library": ("psycopg",),
     "mcp": ("mcp",),
 }
-MIN_NODE_FOR_YOUTUBE = 22
+MIN_NODE = 22
 
 
 class MissingExtraError(RuntimeError):
@@ -77,35 +79,50 @@ def node_major() -> int:
     return int(match.group(1)) if match else 0
 
 
-def _feature(name: str, extra: str | None, problems: list[str]) -> dict:
-    missing = list(problems)
-    if extra and not is_installed(extra):
-        missing.insert(0, install_command(extra))
-    return {"feature": name, "ready": not missing, "to_fix": missing}
+def npm_packages_current(folder: Path) -> bool:
+    """``npm ci`` ran in this folder since its lock file last changed."""
+    installed = folder / "node_modules" / ".package-lock.json"
+    lock = folder / "package-lock.json"
+    return installed.is_file() and installed.stat().st_mtime >= lock.stat().st_mtime
+
+
+# Steps that are not commands. The web page translates them (featureNotice.steps
+# in useLanguage.ts), so keep both in step.
+INSTALL_NODE = "Install Node.js 22 or newer"
+INSTALL_FFMPEG = "Install ffmpeg"
+INSTALL_POPPLER = "Install poppler to open PDF scores"
+CHOOSE_AI = "Install Ollama and download a model, or add an API key to backend/.env"
+SET_DATABASE = "Set DATABASE_URL in backend/.env"
+
+
+def _feature(
+    name: str, extra: str | None, problems: Iterable[str] = (), hints: Iterable[str] = (),
+) -> dict:
+    """``hints`` widen a feature that already works; ``problems`` block it."""
+    missing = [install_command(extra)] if extra and not is_installed(extra) else []
+    missing += problems
+    return {"feature": name, "ready": not missing, "to_fix": [*missing, *hints]}
 
 
 def report() -> list[dict]:
     """Every feature with ``ready`` and the exact steps that are left."""
-    ffmpeg = shutil.which("ffmpeg") is not None
-    video: list[str] = []
-    if not node_major():
-        video.append("Install Node.js 22 or newer")
-    if not (settings.REMOTION_PROJECT_DIR / "node_modules").is_dir():
-        video.append("npm ci --prefix remotion")
+    from app.services.llm_service import is_any_provider_usable
 
-    youtube: list[str] = []
-    if node_major() < MIN_NODE_FOR_YOUTUBE:
-        youtube.append("Install Node.js 22 or newer")
-    if not ffmpeg:
-        youtube.append("Install ffmpeg")
+    old_node = node_major() < MIN_NODE
+    video = [INSTALL_NODE] if old_node else []
+    if not npm_packages_current(settings.REMOTION_PROJECT_DIR):
+        video.append("npm ci --prefix remotion")
+    youtube = [INSTALL_NODE] if old_node else []
+    if not shutil.which("ffmpeg"):
+        youtube.append(INSTALL_FFMPEG)
 
     return [
-        _feature("slides", None, []),
+        _feature("slides", None),
         _feature("video", "video", video),
-        _feature("sheet", "sheet", [] if shutil.which("pdftoppm") else [
-            "Install poppler (only needed for PDF scores)"]),
+        _feature("sheet", "sheet", hints=[] if shutil.which("pdftoppm") else [INSTALL_POPPLER]),
+        _feature("sheet-omr", "sheet-omr"),
         _feature("youtube", "youtube", youtube),
-        _feature("llm", "llm", []),
-        _feature("library", "library", [] if settings.DATABASE_URL else [
-            "Set DATABASE_URL in backend/.env"]),
+        _feature("llm", "llm", [] if is_any_provider_usable() else [CHOOSE_AI]),
+        _feature("library", "library", [] if settings.DATABASE_URL else [SET_DATABASE]),
+        _feature("mcp", "mcp"),
     ]
