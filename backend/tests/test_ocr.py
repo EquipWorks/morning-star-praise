@@ -1,0 +1,162 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Leo Song
+"""Turning a vision model's answer into lyrics, without calling a model."""
+import json
+import sys
+import threading
+from concurrent.futures import ThreadPoolExecutor
+from types import SimpleNamespace
+
+import pytest
+from PIL import Image
+
+from app.config import settings
+from app.services import llm_service, local_ocr, ocr_service, youtube_service
+
+ZH = ["奇異恩典，何等甘甜，", "我罪已得赦免；"]
+EN = ["Amazing grace! how sweet the sound", "That saved a wretch like me!"]
+PAIRS = [f"{zh}\n{en}" for zh, en in zip(ZH, EN)]
+
+
+@pytest.mark.parametrize("lines, expected", [
+    ([ZH[0], EN[0], ZH[1], EN[1]], PAIRS),  # alternating
+    (ZH + EN, PAIRS),  # one block per language
+    (ZH, ZH),
+    (EN, EN),
+    ([*ZH, EN[0]], [*ZH, EN[0]]),  # no exact match: a person decides
+    ([EN[0], ZH[0]], [EN[0], ZH[0]]),
+    ([f"{ZH[0]} {EN[0]}"], [f"{ZH[0]} {EN[0]}"]),
+])
+def test_a_chinese_line_stays_with_its_translation(monkeypatch, tmp_path, lines, expected):
+    reply = json.dumps({"language": "zh-hant", "verses": [{"number": 1, "lines": lines}]})
+    monkeypatch.setattr(llm_service, "generate_from_image", lambda *a, **k: reply)
+    page = tmp_path / "page.png"
+    page.write_bytes(b"x")
+    result = ocr_service.extract_lyrics_from_image(page)
+    assert result["structured"]["verses"] == [{"number": 1, "lines": expected}]
+    # Nothing is lost or added in the plain text either.
+    assert sorted(result["lyrics"].splitlines()[1:]) == sorted("\n".join(expected).splitlines())
+
+
+def test_the_model_is_asked_for_both_languages():
+    # Without this, models often return only one language of a bilingual page.
+    assert "extract BOTH completely" in ocr_service.OCR_PROMPT
+
+
+def test_two_pdfs_read_at_once_keep_their_own_pages(monkeypatch, tmp_path):
+    both_opened = threading.Barrier(2, timeout=10)
+
+    def convert_from_path(path, dpi):
+        return [Image.new("RGB", (8, 8), "red" if "one" in path else "blue")]
+
+    def read_page(path, session_id=""):
+        both_opened.wait()
+        with Image.open(path) as page:
+            red, _, blue = page.getpixel((4, 4))
+        both_opened.wait()
+        return {"lyrics": "one" if red > blue else "two", "language": "en"}
+
+    monkeypatch.setitem(sys.modules, "pdf2image", SimpleNamespace(convert_from_path=convert_from_path))
+    monkeypatch.setattr(ocr_service, "require", lambda extra: None)
+    monkeypatch.setattr(ocr_service, "extract_lyrics_from_image", read_page)
+    with ThreadPoolExecutor(2) as pool:
+        results = list(pool.map(ocr_service.extract_lyrics_from_file,
+                                [tmp_path / "one.pdf", tmp_path / "two.pdf"]))
+    assert [r["lyrics"] for r in results] == ["one", "two"]
+    assert list(tmp_path.iterdir()) == []  # no page is left behind
+
+
+def _read_pages(monkeypatch, tmp_path, *answers):
+    replies = iter(answers)
+    monkeypatch.setattr(llm_service, "generate_from_image", lambda *a, **k: next(replies))
+    pages = [tmp_path / f"{i}.png" for i in range(len(answers))]
+    for page in pages:
+        page.write_bytes(b"x")
+    return ocr_service._extract_lyrics_from_pages(pages, "")
+
+
+def _read_picture(monkeypatch, tmp_path, answer):
+    monkeypatch.setattr(llm_service, "generate_from_image", lambda *a, **k: answer)
+    page = tmp_path / "page.png"
+    page.write_bytes(b"x")
+    return ocr_service.extract_lyrics_from_file(page)
+
+
+def _verses(*verses):
+    return json.dumps({"language": "en", "verses": [{"number": n, "lines": lines} for n, lines in verses]})
+
+
+def test_a_page_without_verses_is_not_left_out_of_the_slides(monkeypatch, tmp_path):
+    result = _read_pages(monkeypatch, tmp_path, _verses((1, [EN[0]])), EN[1])
+    assert "structured" not in result  # the page then splits the whole text
+    assert result["lyrics"] == f"{EN[0]}\n\n{EN[1]}"
+    assert result["plain_pages"] == [2]
+
+
+@pytest.mark.parametrize("empty", [
+    _verses(), _verses((1, [])), _verses(("Chorus", ["", " "])),
+    '{"language": "en", "title": "Song", "verses": []}',
+    '{"verses": [{"number": 1, "label": "Verse 1", "lines": []}]}',
+    '{"title": "Cover"}', '{"title": "Cover", "composer": "Someone", "verses": []}', '{"language": "en", "verses": null}', '{"language": "en"}',
+])
+def test_a_page_of_music_without_words_changes_nothing(monkeypatch, tmp_path, empty):
+    result = _read_pages(monkeypatch, tmp_path, _verses((1, [EN[0]])), empty, _verses((1, [EN[1]])))
+    assert [v["lines"] for v in result["structured"]["verses"]] == [[EN[0]], [EN[1]]]
+    assert result["empty_pages"] == [2]
+    assert "plain_pages" not in result and "{" not in result["lyrics"]
+    alone = _read_picture(monkeypatch, tmp_path, empty)
+    assert alone["lyrics"] == "" and "plain_pages" not in alone
+
+
+@pytest.mark.parametrize("answer", [
+    '{"verses": [{"number": 2, "text": "Third line"}]}',
+    '{"verses": [{"number": 2, "content": ["Third line"], "lines": []}]}',
+    '{"title": "Song", "lyrics": "Third line"}',
+    '{"verses": [{"number": 1, "lines": ["Second line"]}, {"number": 2, "text": "Third line"}]}',
+    '{"verses": [{"number": 1, "lines": ["Second line"]}, {"number": 2, "lines": "Third line"}]}',
+])
+def test_words_under_another_name_are_kept_and_named_to_check(monkeypatch, tmp_path, answer):
+    result = _read_pages(monkeypatch, tmp_path, _verses((1, [EN[0]])), answer)
+    assert EN[0] in result["lyrics"] and "Third line" in result["lyrics"]
+    assert (result["plain_pages"], result["empty_pages"]) == ([2], [])
+    for alone in (_read_pages(monkeypatch, tmp_path, answer),
+                  _read_picture(monkeypatch, tmp_path, answer)):
+        assert "Third line" in alone["lyrics"] and alone["plain_pages"] == [1]
+
+
+@pytest.mark.parametrize("number", ["Chorus", [1], None, "2"])
+def test_a_verse_can_have_a_name_instead_of_a_number(monkeypatch, tmp_path, number):
+    result = _read_pages(monkeypatch, tmp_path, _verses((1, [EN[0]]), (number, [EN[1]])))
+    assert result["structured"]["verses"][1] == {"number": 2, "lines": [EN[1]]}
+
+
+@pytest.mark.parametrize("answers, message", [
+    (["恩典", None], None),  # one unreadable picture does not lose the others
+    ([None, "NONE"], "no such model"),
+    ([None, None, None, None], "no such model"),
+    (["NONE", "NONE"], "Only Chinese is read"),
+])
+def test_video_without_readable_pictures_says_why(monkeypatch, tmp_path, answers, message):
+    pytest.importorskip("numpy")
+    replies = iter(answers)
+
+    def read(*_args, **_kwargs):
+        reply = next(replies)
+        if reply is None:
+            raise llm_service.LLMError("no such model")
+        return reply
+
+    monkeypatch.setattr(settings, "LLM_VISION_PROVIDER", "ollama")
+    monkeypatch.setattr(local_ocr, "_get_ocr", lambda: None)
+    monkeypatch.setattr(llm_service, "generate_from_image", read)
+    frames = [tmp_path / f"{i}.jpg" for i in range(len(answers))]
+    for frame in frames:
+        frame.write_bytes(b"x")
+    if message:
+        with pytest.raises(ValueError, match=message):
+            youtube_service._ocr_frames_with_size(frames)
+        assert next(replies, "all") == (None if len(answers) > 2 else "all")  # gave up early
+    else:
+        texts, _, unread = youtube_service._ocr_frames_with_size(frames)
+        assert texts == {str(frames[0]): "恩典"}
+        assert unread == 1  # and the page says so

@@ -6,6 +6,7 @@ import tempfile
 import uuid
 from pathlib import Path
 
+from PIL import Image
 from pptx import Presentation
 from pptx.util import Inches, Pt, Emu
 from pptx.dml.color import RGBColor
@@ -128,8 +129,11 @@ def _enable_video_autoplay_loop(slide, shape_id: int) -> None:
     sld.append(new_timing)
 
 
-def _extract_video_poster(video_path: Path) -> Path | None:
+def _extract_video_poster(video_path: Path) -> Path:
     """Extract the first frame of a video as a JPEG to use as PPT poster frame.
+
+    Falls back to a plain dark image when ffmpeg is missing or fails; the
+    video itself still plays in slideshow mode.
 
     Without an explicit poster, python-pptx falls back to a 120x55 media icon
     placeholder that PowerPoint then stretches to the slide size — users see a
@@ -147,14 +151,16 @@ def _extract_video_poster(video_path: Path) -> Path | None:
         "-q:v", "2",
         str(tmp),
     ]
-    result = subprocess.run(cmd, capture_output=True, text=True)
-    if result.returncode != 0 or not tmp.exists() or tmp.stat().st_size == 0:
-        logger.warning(
-            "Failed to extract poster from %s: %s",
-            video_path.name, (result.stderr or "")[-300:],
+    try:
+        result = subprocess.run(
+            cmd, capture_output=True, text=True, encoding="utf-8", errors="replace",
         )
-        tmp.unlink(missing_ok=True)
-        return None
+        error = result.stderr[-300:] if result.returncode != 0 else ""
+    except FileNotFoundError:
+        error = "ffmpeg is not installed"
+    if error or tmp.stat().st_size == 0:
+        logger.warning("No poster frame for %s: %s", video_path.name, error)
+        Image.new("RGB", (1280, 720), (17, 24, 39)).save(tmp, "JPEG")
     return tmp
 
 
@@ -166,12 +172,11 @@ def _add_video_background(slide, video_path: Path, slide_width, slide_height):
         movie = slide.shapes.add_movie(
             str(video_path),
             0, 0, slide_width, slide_height,
-            poster_frame_image=str(poster) if poster else None,
+            poster_frame_image=str(poster),
             mime_type=mime,
         )
     finally:
-        if poster is not None:
-            poster.unlink(missing_ok=True)
+        poster.unlink(missing_ok=True)
     _enable_video_autoplay_loop(slide, movie.shape_id)
     return movie
 
@@ -722,6 +727,7 @@ def generate_pptx(
 
     # Save
     filename = f"worship_{uuid.uuid4().hex[:8]}.pptx"
+    settings.OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
     output_path = settings.OUTPUT_DIR / filename
     prs.save(str(output_path))
 

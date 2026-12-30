@@ -4,7 +4,8 @@ import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useUILanguage, UI_TEXT } from '../hooks/useLanguage';
 import { usePersistedState } from '../hooks/usePersistedState';
-import { RESUME_KEY_PREFIX } from '../hooks/useResumeSnapshot';
+import { forgetStoredFiles, hasStoredFile } from '../hooks/usePersistedFile';
+import { hasUnsavedWork, PAGE_FILES, restorePageSnapshot, videoPageFields } from '../utils/pageSnapshot';
 import {
   deleteLibraryItem,
   getLibraryItem,
@@ -32,6 +33,7 @@ export default function SongsLibraryPage() {
   const [filter, setFilter] = usePersistedState<LibraryItemType | ''>('library.filter', '');
   const [loading, setLoading] = useState(true);
   const [dbDown, setDbDown] = useState(false);
+  const [storageFull, setStorageFull] = useState(false);
   const navigate = useNavigate();
 
   const fetchItems = async () => {
@@ -59,28 +61,36 @@ export default function SongsLibraryPage() {
   };
 
   const handleResume = async (item: LibraryItem) => {
+    const page = item.source_page;
+    const files = PAGE_FILES[page];
+    if ((hasUnsavedWork(page) || await hasStoredFile(files)) && !window.confirm(t.replaceConfirm)) return;
     // Grab fresh detail so Resume reflects the current file/analysis availability.
     let snapshot: Record<string, unknown> = item.input_snapshot || {};
     let analysisExists = false;
+    let srtFilename: string | null = null;
     try {
       const detail = await getLibraryItem(item.id);
       snapshot = detail.input_snapshot || snapshot;
       analysisExists = detail.analysis_exists;
+      srtFilename = detail.srt_filename;
     } catch {
       /* fall back to cached snapshot on DB blip */
     }
-    const payload = {
-      snapshot,
-      source_page: item.source_page,
-      analysis_id: item.analysis_id,
-      analysis_exists: analysisExists,
-      filename: item.filename,
-    };
-    window.sessionStorage.setItem(
-      RESUME_KEY_PREFIX + item.source_page,
-      JSON.stringify(payload),
-    );
-    navigate(PAGE_ROUTE[item.source_page]);
+    try {
+      restorePageSnapshot(page, page === 'worship-video'
+        ? videoPageFields({
+            snapshot,
+            analysisId: analysisExists ? item.analysis_id : null,
+            filename: item.filename,
+            srtFilename,
+          })
+        : snapshot);
+    } catch {
+      setStorageFull(true);
+      return;
+    }
+    await forgetStoredFiles(files);
+    navigate(PAGE_ROUTE[page]);
   };
 
   const handleDelete = async (item: LibraryItem) => {
@@ -144,6 +154,12 @@ export default function SongsLibraryPage() {
       {dbDown && (
         <div className="bg-yellow-900/30 border border-yellow-700 rounded-lg px-4 py-3 text-yellow-300 text-sm">
           {t.dbUnavailable}
+        </div>
+      )}
+
+      {storageFull && (
+        <div role="alert" className="bg-red-900/30 border border-red-700 rounded-lg px-4 py-3 text-red-300 text-sm">
+          {t.storageFull}
         </div>
       )}
 

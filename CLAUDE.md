@@ -1,3 +1,5 @@
+@AGENTS.md
+
 # Architecture & development notes
 
 Internal notes on the codebase's trickier corners. Skim this before changing the Whisper alignment pipeline, the Remotion composition, the `/analyze` → `/create` → `/rerender` flow, or the LLM dispatch logic. New contributors: see [CONTRIBUTING.md](./CONTRIBUTING.md) for workflow; this file is for the *why* behind specific design choices.
@@ -8,9 +10,10 @@ All commands run from the sub-project directory, not the repo root.
 
 **Backend** (`backend/`)
 ```bash
-python run.py                          # dev server on :8000 (uvicorn --reload)
-pytest                                  # full test suite
-pytest tests/test_api.py::test_name    # single test
+uv sync --extra all                         # once: every optional feature
+uv run python run.py                        # dev server on :8000 (uvicorn --reload)
+uv run pytest                               # full test suite
+uv run pytest tests/test_api.py::test_name  # single test
 ```
 
 **Frontend** (`frontend/`)
@@ -29,6 +32,12 @@ npm run build                           # remotion bundle
 
 ## Architecture
 
+### Optional parts and the built app
+
+The base install only makes slides. Heavy packages are extras in `backend/pyproject.toml`, imported inside the functions that need them; `app/optional.py` maps each extra to its modules, and `require("video")` turns a missing one into a 501 that names the install command. Never import an extra's package at module level, or the base install stops starting.
+
+`msp serve` builds `frontend/dist` and FastAPI serves it, so users need one process and one port. Vite on :5173 is for development only. Pages are served from the 404 handler, not from a catch-all route, which would hide unknown API addresses.
+
 ### The Remotion composition is shared between three contexts
 
 `remotion/src/WorshipVideo.tsx` is imported by:
@@ -43,7 +52,7 @@ Because the same file is rendered in three places, its props must use URLs that 
 
 The hardest logic in the codebase. Flow:
 
-1. **`analyze_audio`** — runs `faster-whisper` (large-v3, VAD **off** because music confuses VAD; hallucinations handled by `_strip_hallucinated_repeats`). Returns an `AudioPlan` dataclass.
+1. **`analyze_audio`** — runs `faster-whisper` (`WHISPER_MODEL`; by default sized to the computer in `app/hardware.py`; VAD **off** because music confuses VAD; hallucinations handled by `_strip_hallucinated_repeats`). Returns an `AudioPlan` dataclass.
 2. **`_CharTimeCurve`** — wraps `difflib.SequenceMatcher` over normalized user lyrics vs. normalized whisper chars. Answers "at what second does user-char `i` start being sung?" for any `i`. This is O(n²) to build, so `_build_char_curve` + `curve_cache` dict is passed between `finalize_plan_timings` and `compute_chunk_units` to build once per render.
 3. **Stanza occurrences** — user writes each stanza once; audio may repeat chorus. `identify_stanza_sequence` does a greedy char-window search over the whisper transcription so `V/C` written expands to `V/C/V/C` sung.
 4. **`AudioPlan` persists on disk** — `plan_to_dict` / `plan_from_dict` are the JSON boundary. `/analyze` writes `backend/data/video_work/analyses/<id>/plan.json` + the audio file; `/create` and `/rerender` load from that cache so nothing re-transcribes. `plan.timed` is memoized onto the plan to share alignment across the `/analyze` → `/create` boundary.
@@ -55,7 +64,7 @@ The hardest logic in the codebase. Flow:
 
 ### Background cleanup (`backend/app/main.py`)
 
-`_cleanup_old_files` runs once at startup. It recurses **one level** into container dirs like `analyses/` because the parent's mtime refreshes every time a new child is added — a top-level-only sweep would never delete the grandchildren. If you add a new cache dir, it needs to be registered in the `lifespan` hook.
+`_cleanup_old_files` runs once at startup. It recurses **one level** into container dirs like `analyses/` because the parent's mtime refreshes every time a new child is added — a top-level-only sweep would never delete the grandchildren. If you add a new cache dir, add it to `_remove_old_results`, which also collects what video drafts and the Songs Library still need. When the library is configured but cannot be read, nothing is removed.
 
 ### Frontend state + i18n
 

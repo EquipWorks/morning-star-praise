@@ -23,6 +23,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal, Protocol
 
+from app.optional import is_installed, require
+
 logger = logging.getLogger(__name__)
 
 
@@ -123,6 +125,15 @@ def run_homr(image_path: Path, work_dir: Path) -> Path | None:
         return None
     out_xml = staged.with_suffix(".musicxml")
     return out_xml if out_xml.exists() else None
+
+
+def _can_draw_musicxml() -> bool:
+    try:
+        import cairosvg  # noqa: F401
+        import verovio  # noqa: F401
+    except (ImportError, OSError):  # OSError: CairoSVG without the Cairo library
+        return False
+    return True
 
 
 def render_musicxml_to_pngs(musicxml_path: Path, output_dir: Path) -> list[Path]:
@@ -251,7 +262,7 @@ def _ensure_oemer_weights() -> None:
     chk_path = os.path.join(MODULE_PATH, "checkpoints/unet_big/model.onnx")
     if os.path.exists(chk_path):
         return
-    logger.warning("oemer weights missing — downloading (~500 MB, one-time)")
+    logger.warning("oemer weights missing — downloading (~220 MB, one-time)")
     for title, url in CHECKPOINTS_URL.items():
         save_dir = "unet_big" if title.startswith("1st") else "seg_net"
         save_dir = os.path.join(MODULE_PATH, "checkpoints", save_dir)
@@ -264,7 +275,7 @@ def _ensure_oemer_weights() -> None:
 
 class OemerBackend:
     """oemer-based OMR. Exposes staff bounding boxes in the original image
-    coordinate system. Model weights (~500 MB) download on first use."""
+    coordinate system. Model weights (~220 MB) download on first use."""
 
     def detect_staffs(self, image_paths: list[Path]) -> list[StaffBox]:
         import tempfile
@@ -334,6 +345,7 @@ class CvStaffBackend:
     """
 
     def detect_staffs(self, image_paths: list[Path]) -> list[StaffBox]:
+        require("sheet")
         import cv2
         import numpy as np
 
@@ -499,6 +511,7 @@ def prepare_pages(upload_path: Path) -> list[Path]:
     if suffix in {".jpg", ".jpeg", ".png", ".webp"}:
         return [upload_path]
     if suffix == ".pdf":
+        require("sheet")
         from pdf2image import convert_from_path
 
         parent = upload_path.parent
@@ -673,6 +686,10 @@ def render_clean_pages(upload_pages: list[Path], work_dir: Path) -> list[Path]:
     """
     import types
 
+    if not _can_draw_musicxml():
+        # Whatever a score reader finds could not be drawn, so do not run one.
+        logger.info("Verovio or CairoSVG not installed; cropping the original scan")
+        return []
     work_dir.mkdir(parents=True, exist_ok=True)
     clean_pages: list[Path] = []
 
@@ -685,6 +702,9 @@ def render_clean_pages(upload_pages: list[Path], work_dir: Path) -> list[Path]:
 
         # Fallback: oemer. Keep the app usable when homr isn't set up.
         if xml_path is None:
+            if not is_installed("sheet-omr"):
+                logger.info("oemer not installed; cropping the original scan")
+                continue
             try:
                 _apply_oemer_numpy_shim()
                 _ensure_oemer_weights()
@@ -885,7 +905,7 @@ def _cached_omr(
     if from_clean_render and not staffs:
         logger.info("CV staff detector found no clean-render staves; falling back to blank-band segmentation")
         staffs = HomrBackend().detect_staffs(pages)
-    elif mode in {"crop", "rebuild"} and not staffs:
+    elif mode in {"crop", "rebuild"} and not staffs and is_installed("sheet-omr"):
         logger.info("CV staff detector found no source staves; falling back to oemer")
         staffs = OemerBackend().detect_staffs(pages)
     ordered = _filter_and_sort_staffs(staffs, widths)

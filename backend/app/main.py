@@ -1,17 +1,24 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Leo Song
 import logging
+import mimetypes
 import os
 import shutil
 import time
 from contextlib import asynccontextmanager
+from functools import lru_cache
 from pathlib import Path
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
+from fastapi.exception_handlers import http_exception_handler
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
+from starlette.exceptions import HTTPException as StarletteHTTPException
 
+from app import optional
 from app.config import settings
+from app.services import llm_service
 from app.routers import ppt, lyrics, backgrounds, youtube, ocr, songs, templates, videos, library, llm, sheet
 
 logger = logging.getLogger(__name__)
@@ -75,6 +82,31 @@ def _cleanup_old_files(
             shutil.rmtree(entry.path, ignore_errors=True)
 
 
+def _remove_old_results() -> None:
+    """Clean up at startup, but keep what a saved song or a video draft still
+    needs to be downloaded or continued."""
+    from app.services import library_service
+
+    try:
+        kept_files, kept_analyses = library_service.referenced_artifacts()
+        kept_uploads = library_service.referenced_uploads()
+    except Exception as exc:
+        # Saved songs must not lose their files because the database is down or
+        # its driver is not installed.
+        logger.warning("Old results are kept, because the Songs Library is not readable: %s", exc)
+        return
+    draft_files, draft_analyses = videos.referenced_draft_artifacts()
+    hours = settings.OUTPUT_CLEANUP_HOURS
+    _cleanup_old_files(settings.OUTPUT_DIR, hours, kept_files | draft_files)
+    # Inside uploads, but swept on its own because its entries are analyses.
+    _cleanup_old_files(settings.VIDEO_WORK_DIR, hours, kept_analyses | draft_analyses)
+    kept_uploads.add(settings.VIDEO_WORK_DIR.name)
+    if draft_analyses:
+        # Only the browser knows which pictures and score crops a draft uses.
+        kept_uploads |= {settings.EXTRACTED_BG_DIR.name, sheet.SHEET_ROOT.name}
+    _cleanup_old_files(settings.UPLOADS_DIR, hours, kept_uploads)
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     # Ensure directories exist
@@ -84,39 +116,20 @@ async def lifespan(app: FastAPI):
     settings.VIDEO_WORK_DIR.mkdir(parents=True, exist_ok=True)
     settings.EXTRACTED_BG_DIR.mkdir(parents=True, exist_ok=True)
 
-    # Cleanup old generated files on startup — but protect anything the
-    # Songs Library still references (outputs + their analysis_id caches)
-    # so 'Download' and 'Resume session' stay alive for persisted history.
-    protected_files: set[str] = set()
-    protected_analyses: set[str] = set()
-    try:
-        from app.services import library_service
-        library_files, library_analyses = library_service.referenced_artifacts()
-        protected_files.update(library_files)
-        protected_analyses.update(library_analyses)
-    except Exception:
-        logger.exception("Could not read library artifact references during cleanup")
-    try:
-        draft_files, draft_analyses = videos.referenced_draft_artifacts()
-        protected_files.update(draft_files)
-        protected_analyses.update(draft_analyses)
-    except Exception:
-        logger.exception("Could not read browser draft references during cleanup")
-    _cleanup_old_files(settings.OUTPUT_DIR, settings.OUTPUT_CLEANUP_HOURS, protected_files)
-    _cleanup_old_files(settings.UPLOADS_DIR, settings.OUTPUT_CLEANUP_HOURS)
-    _cleanup_old_files(
-        settings.VIDEO_WORK_DIR, settings.OUTPUT_CLEANUP_HOURS, protected_analyses,
-    )
-    _cleanup_old_files(settings.EXTRACTED_BG_DIR, settings.OUTPUT_CLEANUP_HOURS)
+    # Without DATABASE_URL there is nothing to try; connecting anyway would hold
+    # up startup until the attempt timed out.
+    if settings.DATABASE_URL:
+        try:
+            from app.database import init_tables
+            init_tables()
+            logger.info("Database tables initialized")
+        except Exception as e:
+            logger.warning("Database not available, running without persistence: %s", e)
 
-    # Initialize database tables (optional — only if PostgreSQL is available)
     try:
-        from app.database import init_tables
-        init_tables()
-        logger.info("Database tables initialized")
-    except Exception as e:
-        logger.warning(f"Database not available, running without persistence: {e}")
-
+        _remove_old_results()
+    except Exception:
+        logger.exception("Old results could not be cleaned up")
     yield
 
 
@@ -146,8 +159,6 @@ async def llm_header_middleware(request, call_next):
     keys. The backend still reads keys from .env / Secret Manager. Unknown or
     missing headers fall through to the env defaults unchanged.
     """
-    from app.services import llm_service
-
     def _valid(v: str) -> bool:
         return v.lower() in _LLM_PROVIDER_ALLOWED
 
@@ -188,6 +199,22 @@ app.include_router(llm.router, prefix="/api/llm", tags=["llm"])
 app.include_router(sheet.router, prefix="/api/sheet", tags=["sheet"])
 
 
+@app.exception_handler(optional.MissingExtraError)
+async def missing_extra_handler(_request, exc: optional.MissingExtraError):
+    return JSONResponse(status_code=501, content={"detail": str(exc)})
+
+
+@app.exception_handler(llm_service.LLMError)
+async def llm_error_handler(_request, exc: llm_service.LLMError):
+    return JSONResponse(status_code=503, content={"detail": str(exc)})
+
+
+@app.get("/api/capabilities")
+def capabilities():
+    """Which features work on this install, and the steps left for the rest."""
+    return {"features": optional.report()}
+
+
 @app.get("/api/health")
 async def health():
     return {"status": "ok"}
@@ -205,3 +232,47 @@ async def get_usage(session_id: str):
     from app.services.usage_tracker import get_session
     session = get_session(session_id)
     return session.summary()
+
+
+# ``msp serve`` builds the pages once and serves them from here, so using the
+# app takes one process. In development Vite serves them instead.
+_DIST_DIR = (settings.FRONTEND_DIR / "dist").resolve()
+# Some Windows programs register .js as plain text, which browsers refuse to run.
+mimetypes.add_type("text/javascript", ".js")
+
+
+@lru_cache(maxsize=1)
+def _built_pages(dist: Path, _built_at: int) -> dict[str, Path]:
+    """The files of one build, by their address. Requests are looked up here
+    instead of building a path from them: on Windows just resolving a path like
+    //host/share contacts that computer."""
+    return {f.relative_to(dist).as_posix(): f for f in dist.rglob("*") if f.is_file()}
+
+
+def _page(path: str) -> Path | None:
+    """The file for an address; a route of the web app such as /slides is index.html."""
+    index = _DIST_DIR / "index.html"
+    try:
+        built_at = index.stat().st_mtime_ns  # written by every build
+    except OSError:
+        return None
+    file = _built_pages(_DIST_DIR, built_at).get(path)
+    return file if file and file.is_file() else index
+
+
+@app.exception_handler(StarletteHTTPException)
+async def page_or_error(request: Request, exc: StarletteHTTPException):
+    """Every address the API does not know is a page of the web app."""
+    path = request.url.path.removeprefix("/")
+    if exc.status_code != 404 or request.method not in ("GET", "HEAD") or f"{path}/".startswith(("api/", "static/")):
+        return await http_exception_handler(request, exc)
+    file = _page(path)
+    if file is None:
+        return JSONResponse(
+            status_code=404, content={"detail": "The web page is not built. Run: msp serve"})
+    if file.name != "index.html":
+        return FileResponse(file)
+    if path.startswith("assets/"):  # a page from before an update asks for code that is gone
+        return await http_exception_handler(request, exc)
+    # It names the files of its build, so a remembered copy breaks after an update.
+    return FileResponse(file, headers={"Cache-Control": "no-cache"})

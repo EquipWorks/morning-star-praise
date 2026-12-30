@@ -8,27 +8,39 @@ DELETE /api/library/{id}       — remove a record (does not delete the output f
 """
 from __future__ import annotations
 
+import logging
+from pathlib import Path
+
 from fastapi import APIRouter, HTTPException, Query
 
 from app.config import settings
+from app.optional import require
+from app.paths import file_inside
 from app.services import library_service
 
+logger = logging.getLogger(__name__)
 router = APIRouter()
 
 
 @router.get("")
-async def list_library(
+def list_library(
     search: str = Query(default="", description="Title substring"),
     item_type: str = Query(default="", description="'ppt' or 'video'"),
 ):
     t: library_service.ItemType | None = None
     if item_type in ("ppt", "video"):
         t = item_type  # type: ignore[assignment]
-    return library_service.list_items(search=search, item_type=t)
+    require("library")
+    try:
+        return library_service.list_items(search=search, item_type=t)
+    except Exception as exc:
+        logger.warning("Songs Library is not readable", exc_info=True)
+        raise HTTPException(status_code=503, detail="Database not available") from exc
 
 
 @router.get("/{item_id}")
-async def get_library_item(item_id: int):
+def get_library_item(item_id: int):
+    require("library")
     item = library_service.get_item(item_id)
     if not item:
         raise HTTPException(status_code=404, detail="Not found")
@@ -36,9 +48,9 @@ async def get_library_item(item_id: int):
     # Flag freshness so the frontend can gray out the Download button when the
     # output file has been manually removed, or disable the editor when the
     # analysis cache is gone.
-    file_exists = False
-    if item.get("filename"):
-        file_exists = (settings.OUTPUT_DIR / item["filename"]).exists()
+    file_exists = file_inside(settings.OUTPUT_DIR, item.get("filename") or "") is not None
+    srt = f"{Path(item.get('filename') or '').stem}.srt"
+    srt_exists = item["item_type"] == "video" and file_inside(settings.OUTPUT_DIR, srt)
     analysis_exists = False
     if item.get("analysis_id"):
         analysis_exists = (
@@ -48,12 +60,14 @@ async def get_library_item(item_id: int):
     return {
         **item,
         "file_exists": file_exists,
+        "srt_filename": srt if srt_exists else None,
         "analysis_exists": analysis_exists,
     }
 
 
 @router.delete("/{item_id}")
-async def delete_library_item(item_id: int):
+def delete_library_item(item_id: int):
+    require("library")
     ok = library_service.delete_item(item_id)
     if not ok:
         raise HTTPException(status_code=503, detail="Database not available")

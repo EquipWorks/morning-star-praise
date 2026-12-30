@@ -7,6 +7,7 @@ from fastapi.testclient import TestClient
 from pptx import Presentation
 import io
 
+from app.config import settings
 from app.main import app
 
 client = TestClient(app)
@@ -129,6 +130,18 @@ def test_generate_ppt():
     assert len(data["slides_preview"]) == 2
 
 
+def test_generate_ppt_creates_missing_output_dir(tmp_path, monkeypatch):
+    """A fresh clone has no output/ directory until the first file is written."""
+    monkeypatch.setattr(settings, "OUTPUT_DIR", tmp_path / "output")
+    r = client.post("/api/ppt/generate", json={
+        "title": "Fresh clone",
+        "slides": [{"text": "Hello"}],
+        "language": "en",
+    })
+    assert r.status_code == 200
+    assert (tmp_path / "output" / r.json()["filename"]).is_file()
+
+
 def test_generate_ppt_empty_slides():
     r = client.post("/api/ppt/generate", json={
         "title": "Empty",
@@ -188,6 +201,7 @@ def test_youtube_extract_lyrics_invalid_url():
     assert r.status_code == 400
 
 
+@pytest.mark.network
 def test_youtube_extract_lyrics_valid():
     """Test with a real YouTube video (Amazing Grace)."""
     r = client.post("/api/youtube/extract-lyrics", json={

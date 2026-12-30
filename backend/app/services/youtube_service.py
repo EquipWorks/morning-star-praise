@@ -3,14 +3,19 @@
 import logging
 import re
 import subprocess
+import sys
 import uuid
 from pathlib import Path
 
+from app.config import settings
+from app.optional import require
+
 logger = logging.getLogger(__name__)
 
-from youtube_transcript_api import YouTubeTranscriptApi
-
-from app.config import settings
+# Run yt-dlp from this Python environment: the bare command is only on PATH
+# when the virtual environment is activated, which praise.sh and msp never do.
+# YouTube needs a JavaScript runtime; Node is not enabled by default.
+_YT_DLP = [sys.executable, "-m", "yt_dlp", "--js-runtimes", "node"]
 
 
 def extract_video_id(url: str) -> str | None:
@@ -30,8 +35,8 @@ def get_video_title(video_id: str) -> str:
     """Get video title using yt-dlp (no download)."""
     try:
         result = subprocess.run(
-            ['yt-dlp', '--get-title', '--no-download', f'https://youtube.com/watch?v={video_id}'],
-            capture_output=True, text=True, timeout=15,
+            [*_YT_DLP, '--get-title', '--no-download', f'https://youtube.com/watch?v={video_id}'],
+            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30,
         )
         if result.returncode == 0:
             return result.stdout.strip()
@@ -48,6 +53,9 @@ def extract_lyrics_from_subtitles(
 
     Returns: {title, lyrics, language, subtitle_type}
     """
+    require("youtube")
+    from youtube_transcript_api import YouTubeTranscriptApi
+
     if languages is None:
         languages = ['zh-Hans', 'zh-Hant', 'zh', 'en', 'ko', 'ja']
 
@@ -136,6 +144,7 @@ def extract_frames_from_video(
 
     Returns: {title, frames: [{image_path, timestamp}]}
     """
+    require("youtube")
     title = get_video_title(video_id)
     work_dir = settings.UPLOADS_DIR / f"yt_{uuid.uuid4().hex[:8]}"
     work_dir.mkdir(parents=True, exist_ok=True)
@@ -148,14 +157,14 @@ def extract_frames_from_video(
     video_path = work_dir / "video.mp4"
     dl_result = subprocess.run(
         [
-            'yt-dlp',
+            *_YT_DLP,
             '-f', 'bestvideo[height<=720]+bestaudio/best[height<=720]/best',
             '--merge-output-format', 'mp4',
             '--no-playlist',
             '-o', str(video_path),
             video_url,
         ],
-        capture_output=True, text=True, timeout=300,
+        capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=300,
     )
 
     # yt-dlp may add extension, check for any video file
@@ -215,7 +224,7 @@ def extract_frames_from_video(
     logger.info(f"Phase 2 local filter: {len(key_frames)} -> {len(filtered_frames)} frames")
 
     # OCR pass: extract text + estimate font size from bounding boxes
-    frame_texts, frame_font_sizes = _ocr_frames_with_size(filtered_frames, session_id)
+    frame_texts, frame_font_sizes, unread = _ocr_frames_with_size(filtered_frames, session_id)
 
     # Find clean background frames (no/minimal text) near each lyrics frame
     bg_map = _find_background_frames(filtered_frames, frame_files, work_dir=work_dir, session_id=session_id)
@@ -271,6 +280,7 @@ def extract_frames_from_video(
         'title': title,
         'frames': output_frames,
         'work_dir': work_dir.name,
+        'unread': unread,
     }
 
 
@@ -391,47 +401,25 @@ def _inpaint_text_local(image_path: Path, output_path: Path) -> bool:
 
 
 def _inpaint_text_gemini(image_path: Path, output_path: Path, session_id: str = "") -> bool:
-    """Remove text from image using Gemini (API cost)."""
+    """Remove text from image using Gemini (API cost), if chosen for images."""
+    import io
+
+    from PIL import Image
+
+    from app.services import llm_service
+
     try:
-        import base64
-        import io
-        from app.config import settings
-        if not settings.GOOGLE_API_KEY:
-            return False
-
-        from google import genai
-        from google.genai import types
-        from PIL import Image
-
-        client = genai.Client(api_key=settings.GOOGLE_API_KEY)
-        b64 = base64.b64encode(image_path.read_bytes()).decode()
-
-        response = client.models.generate_content(
-            model="gemini-2.5-flash",
-            contents=[{
-                "role": "user",
-                "parts": [
-                    {"inline_data": {"mime_type": "image/jpeg", "data": b64}},
-                    {"text": "Remove all text/lyrics from this worship video background image. Keep only the background. Output the cleaned image."},
-                ],
-            }],
-            config=types.GenerateContentConfig(response_modalities=["image", "text"]),
+        cleaned = llm_service.edit_image_with_gemini(
+            image_path.read_bytes(),
+            "Remove all text/lyrics from this worship video background image. "
+            "Keep only the background. Output the cleaned image.",
+            session_id=session_id, action="inpaint_gemini",
         )
-
-        if session_id:
-            from app.services.usage_tracker import track_call
-            track_call(session_id, "inpaint_gemini", response)
-
-        for part in response.candidates[0].content.parts:
-            if hasattr(part, "inline_data") and part.inline_data:
-                img_data = base64.b64decode(part.inline_data.data)
-                img = Image.open(io.BytesIO(img_data)).convert("RGB")
-                img.save(str(output_path), "JPEG", quality=85)
-                return True
-
+        if cleaned:
+            Image.open(io.BytesIO(cleaned)).convert("RGB").save(str(output_path), "JPEG", quality=85)
+            return True
     except Exception as e:
         logger.debug(f"Gemini inpainting failed: {e}")
-
     return False
 
 
@@ -450,7 +438,7 @@ def _find_background_frames(
     1. Nearby clean frame (within ±5 frames, no text)
     2. Any clean frame from the entire video
     3. Local inpainting (OpenCV, remove text from the lyrics frame itself)
-    4. Gemini inpainting (API fallback)
+    4. Gemini inpainting (only when Gemini is the chosen image provider)
     """
     # Score all frames
     frame_scores = {str(fp): _score_frame_text(fp) for fp in all_frames}
@@ -519,10 +507,10 @@ def _find_background_frames(
     return result
 
 
-def _ocr_frames_with_size(frames: list[Path], session_id: str = "") -> tuple[dict[str, str], dict[str, int]]:
+def _ocr_frames_with_size(frames: list[Path], session_id: str = "") -> tuple[dict[str, str], dict[str, int], int]:
     """OCR frames preserving line structure, and estimate font size.
 
-    Returns (texts_dict, font_size_dict).
+    Returns (texts_dict, font_size_dict, number of frames that could not be read).
     texts_dict values preserve the original line breaks from the video.
     font_size is estimated to match the video's text proportions.
     """
@@ -532,6 +520,7 @@ def _ocr_frames_with_size(frames: list[Path], session_id: str = "") -> tuple[dic
 
     texts = {}
     font_sizes = {}
+    failures = 0
     ocr = _get_ocr()
 
     for frame_path in frames:
@@ -613,15 +602,29 @@ def _ocr_frames_with_size(frames: list[Path], session_id: str = "") -> tuple[dic
 
         # Fallback to Gemini if PaddleOCR got nothing
         if not text:
-            text = ocr_image(frame_path, session_id=session_id)
+            try:
+                text = ocr_image(frame_path, session_id=session_id)
+            except Exception as exc:
+                failures += 1
+                reason = exc
+                logger.warning("Could not read %s: %s", frame_path.name, exc)
+                if failures >= 3 and not texts:  # the model does not work at all
+                    raise ValueError(f"The pictures of this video could not be read: {exc}") from exc
 
         if text:
             texts[str(frame_path)] = text
         if estimated_size:
             font_sizes[str(frame_path)] = estimated_size
 
+    if not texts and failures:
+        raise ValueError(f"The pictures of this video could not be read: {reason}")
+    if not texts:
+        raise ValueError(
+            "No Chinese lyrics were found in the pictures of this video. Only Chinese is read "
+            "from pictures. Try the subtitles, or choose another image model in Settings."
+        )
     logger.info(f"OCR: {len(texts)}/{len(frames)} texts, {len(font_sizes)} with size estimates")
-    return texts, font_sizes
+    return texts, font_sizes, failures
 
 
 def _ocr_frames(frames: list[Path], session_id: str = "") -> dict[str, str]:

@@ -13,7 +13,10 @@ def test_remotion_props_keep_chinese_and_english_line_spacing_separate(
     tmp_path,
 ):
     project_dir = tmp_path / "remotion"
-    project_dir.mkdir()
+    cli = project_dir / "node_modules" / "@remotion" / "cli" / "remotion-cli.js"
+    cli.parent.mkdir(parents=True)
+    cli.touch()
+    monkeypatch.setattr(video_service.shutil, "which", lambda name: name)
     audio_path = tmp_path / "song.mp3"
     audio_path.write_bytes(b"audio")
     output_path = tmp_path / "song.mp4"

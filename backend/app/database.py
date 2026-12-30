@@ -2,16 +2,20 @@
 # Copyright (C) 2026 Leo Song
 from contextlib import contextmanager
 
-import psycopg
-from psycopg.rows import dict_row
+from app.config import settings
+from app.optional import require
 
-from app.secrets import get_secret
-
-DATABASE_URL = get_secret("DATABASE_URL")
+DATABASE_URL = settings.DATABASE_URL
 
 
 def get_connection():
-    return psycopg.connect(DATABASE_URL, row_factory=dict_row)
+    require("library")
+    import psycopg
+    from psycopg.rows import dict_row
+
+    # A computer that is switched off would otherwise hold up every page.
+    timeout = {} if "connect_timeout" in DATABASE_URL else {"connect_timeout": 5}
+    return psycopg.connect(DATABASE_URL, row_factory=dict_row, **timeout)
 
 
 @contextmanager

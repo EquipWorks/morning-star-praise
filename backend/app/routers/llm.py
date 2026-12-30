@@ -8,9 +8,13 @@ instructions. API keys themselves never leave the server.
 """
 from __future__ import annotations
 
+import asyncio
+
 from fastapi import APIRouter
 
+from app import hardware
 from app.config import settings
+from app.hardware import recommended_ollama_model
 from app.services import llm_service
 
 router = APIRouter()
@@ -45,7 +49,7 @@ _PROVIDERS_META = [
         "key": "minimax",
         "label": "MiniMax",
         "env_var": "MINIMAX_API_KEY",
-        "get_key_url": "https://api.minimax.chat/",
+        "get_key_url": "https://platform.minimax.io/",
         "supports_text": True,
         "supports_vision": True,
     },
@@ -89,70 +93,46 @@ def _key_configured(provider_key: str) -> bool:
     return bool(mapping.get(provider_key))
 
 
-def _ollama_native_base_url() -> str:
-    """OLLAMA_BASE_URL points at the OpenAI-compatible `/v1` endpoint; strip it
-    so we can talk to Ollama's native `/api/*` routes."""
-    base = settings.OLLAMA_BASE_URL.rstrip("/")
-    return base[:-3] if base.endswith("/v1") else base
-
-
-def _fetch_ollama_capabilities(base: str, name: str) -> list[str]:
-    import json
-    import urllib.request
-
+def _capabilities(name: str) -> list[str]:
+    """Empty when Ollama does not say what the model can do."""
     try:
-        payload = json.dumps({"name": name}).encode()
-        req = urllib.request.Request(
-            f"{base}/api/show", data=payload,
-            headers={"Content-Type": "application/json"},
-        )
-        with urllib.request.urlopen(req, timeout=5) as r:
-            show = json.loads(r.read().decode())
-        return show.get("capabilities", []) or []
-    except Exception:
+        return llm_service.ask_ollama("/api/show", {"name": name}).get("capabilities") or []
+    except llm_service.LLMError:
         return []
 
 
 @router.get("/ollama-models")
 async def ollama_models():
-    """List local Ollama models so the Settings page can show a dropdown.
+    """What Settings needs to explain and change the choice of a local model.
 
-    Returns two lists — text-capable and vision-capable — since Ollama's
-    ``/api/tags`` doesn't expose capabilities. We call ``/api/show`` for
-    each model in parallel via ``asyncio.gather`` + ``to_thread`` so the
-    async event loop isn't blocked by synchronous urllib on a 10-model box.
+    ``automatic`` is what a blank setting uses, "" when nothing suitable is
+    installed; ``installed`` says from how much memory each model is recommended.
     """
-    import asyncio
-    import json
-    import urllib.request
-
-    base = _ollama_native_base_url()
+    answer = {
+        "available": False, "text": [], "vision": [], "installed": [],
+        "recommended": recommended_ollama_model(),
+        "memory_gb": round(hardware.memory_gb()),
+        "automatic": {"text": "", "vision": ""},
+    }
     try:
-        data = await asyncio.to_thread(
-            lambda: json.loads(urllib.request.urlopen(f"{base}/api/tags", timeout=5).read().decode())
-        )
-    except Exception as e:
-        return {"available": False, "error": str(e), "text": [], "vision": []}
+        data = await asyncio.to_thread(llm_service.ask_ollama, "/api/tags")
+    except llm_service.LLMError as exc:
+        return {**answer, "error": str(exc)}
 
-    names = [m["name"] for m in data.get("models", []) if m.get("name")]
-    caps_results = await asyncio.gather(
-        *(asyncio.to_thread(_fetch_ollama_capabilities, base, n) for n in names)
-    )
-
-    text_models: list[str] = []
-    vision_models: list[str] = []
-    for name, caps in zip(names, caps_results):
-        if "vision" in caps:
-            vision_models.append(name)
-        # Unknown capabilities = safer to assume text-only than to hide the
-        # model from the dropdown entirely.
-        if "completion" in caps or "vision" in caps or not caps:
-            text_models.append(name)
-
+    names = sorted({m["name"] for m in data.get("models", []) if m.get("name")})
+    llm_service.remember_installed(set(names))
+    found = dict(zip(names, await asyncio.gather(
+        *(asyncio.to_thread(_capabilities, name) for name in names))))
     return {
+        **answer,
         "available": True,
-        "text": sorted(text_models),
-        "vision": sorted(vision_models),
+        # Unknown means "may write text": safer than hiding the model.
+        "text": [n for n, can in found.items() if not can or {"completion", "vision"} & set(can)],
+        "vision": [n for n, can in found.items() if "vision" in can],
+        "installed": llm_service.ollama_model_notes(set(names)),
+        "automatic": {
+            kind: llm_service.automatic_ollama_model(kind, set(names)) for kind in ("text", "vision")
+        },
     }
 
 
@@ -166,11 +146,14 @@ async def llm_status():
 
     providers = []
     for meta in _PROVIDERS_META:
+        # Asks the local Ollama server what is installed, so not on the event loop.
+        text_model, vision_model = await asyncio.to_thread(
+            llm_service.provider_defaults, meta["key"])
         providers.append({
             **meta,
             "configured": _key_configured(meta["key"]),
-            "default_text_model": llm_service.DEFAULT_TEXT_MODELS.get(meta["key"], ""),
-            "default_vision_model": llm_service.DEFAULT_VISION_MODELS.get(meta["key"], ""),
+            "default_text_model": text_model,
+            "default_vision_model": vision_model,
         })
 
     return {

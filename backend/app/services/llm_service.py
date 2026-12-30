@@ -4,12 +4,12 @@
 
 Supported providers (configured via ``LLM_TEXT_PROVIDER`` / ``LLM_VISION_PROVIDER``):
 
-    openai      OpenAI GPT-4o / GPT-4o-mini (OpenAI SDK, api.openai.com)
+    openai      OpenAI GPT                  (OpenAI SDK, api.openai.com)
     anthropic   Claude Sonnet / Haiku       (Anthropic SDK)
-    gemini      Google Gemini               (google-genai SDK, existing default)
-    minimax     MiniMax                     (OpenAI-compatible, api.minimax.chat)
+    gemini      Google Gemini               (google-genai SDK)
+    minimax     MiniMax                     (OpenAI-compatible, MINIMAX_BASE_URL)
     qwen        Alibaba Qwen / Qwen-VL      (OpenAI-compatible, DashScope)
-    glm         Zhipu GLM-4 / GLM-4V        (OpenAI-compatible, open.bigmodel.cn)
+    glm         Zhipu GLM                   (OpenAI-compatible, open.bigmodel.cn)
     ollama      Local models via Ollama     (OpenAI-compatible, localhost:11434)
     ""          LLM features disabled — callers raise ``LLMDisabledError``.
 
@@ -29,11 +29,22 @@ different shape — adding them is straightforward follow-up work.
 from __future__ import annotations
 
 import base64
+import contextlib
 import contextvars
+import json
 import logging
+import re
+import time
+import urllib.request
+from http.client import HTTPException
 from typing import Literal
+from urllib.error import HTTPError
+from urllib.parse import unquote, urlsplit, urlunsplit
 
+from app import hardware
 from app.config import settings
+from app.hardware import OLLAMA_MODELS, fitting_ollama_models, recommended_ollama_model
+from app.optional import ADD_KEY, CHOOSE_AI, CHOOSE_MODEL, require
 
 logger = logging.getLogger(__name__)
 
@@ -48,6 +59,10 @@ class LLMError(RuntimeError):
 class LLMDisabledError(LLMError):
     """Raised when LLM_*_PROVIDER is empty — the caller's feature is unavailable
     in pure-local mode. Callers surface this to the user as a configuration hint."""
+
+
+class NoModelListError(LLMError):
+    """The server at OLLAMA_BASE_URL answers, but does not list its models."""
 
 
 class LLMUnsupportedError(LLMError):
@@ -95,12 +110,22 @@ def active_vision_provider() -> str:
     return _vision_provider_cv.get() or settings.LLM_VISION_PROVIDER
 
 
+def may_edit_images_with_gemini() -> bool:
+    """Gemini may extend a background or remove text from a frame only when the
+    user chose it for images. A key alone is not consent to send pictures out."""
+    return active_vision_provider() == "gemini" and bool(settings.GOOGLE_API_KEY)
+
+
 def active_text_model(provider: str) -> str:
-    return _text_model_cv.get() or settings.LLM_TEXT_MODEL or DEFAULT_TEXT_MODELS.get(provider, "")
+    return _text_model_cv.get() or settings.LLM_TEXT_MODEL or (
+        _default_ollama_model("text") if provider == "ollama" else DEFAULT_TEXT_MODELS.get(provider, "")
+    )
 
 
 def active_vision_model(provider: str) -> str:
-    return _vision_model_cv.get() or settings.LLM_VISION_MODEL or DEFAULT_VISION_MODELS.get(provider, "")
+    return _vision_model_cv.get() or settings.LLM_VISION_MODEL or (
+        _default_ollama_model("vision") if provider == "ollama" else DEFAULT_VISION_MODELS.get(provider, "")
+    )
 
 
 # --------------------------------------------------------------------------
@@ -109,31 +134,31 @@ def active_vision_model(provider: str) -> str:
 # --------------------------------------------------------------------------
 
 DEFAULT_TEXT_MODELS = {
-    "openai": "gpt-4o-mini",
-    "anthropic": "claude-haiku-4-5-20251001",
-    "gemini": "gemini-2.5-flash",
-    "minimax": "abab6.5s-chat",
-    "qwen": "qwen-plus",
-    "glm": "glm-4-flash",
-    "ollama": settings.OLLAMA_TEXT_MODEL,
+    "openai": "gpt-6-luna",
+    "anthropic": "claude-haiku-5-5",
+    "gemini": "gemini-3.5-flash-lite",
+    "minimax": "MiniMax-M3",
+    "qwen": "qwen3.7-plus",
+    "glm": "glm-4.7-flash",
 }
 
 DEFAULT_VISION_MODELS = {
-    "openai": "gpt-4o",
-    "anthropic": "claude-sonnet-4-6",
-    "gemini": "gemini-3.1-flash-image-preview",
-    "minimax": "abab6.5s-chat",  # supports vision
-    "qwen": "qwen-vl-plus",
-    "glm": "glm-4v-flash",
-    "ollama": settings.OLLAMA_VISION_MODEL,
+    "openai": "gpt-6-luna",
+    "anthropic": "claude-sonnet-5-6",
+    "gemini": "gemini-3.8-flash",
+    "minimax": "MiniMax-M3",
+    "qwen": "qwen3.7-plus",
+    "glm": "glm-4.6v-flash",
 }
+
+GEMINI_IMAGE_EDIT_MODEL = "gemini-3.1-flash-lite-image"
 
 _OPENAI_COMPAT_BASE_URLS = {
     "openai": "https://api.openai.com/v1",
-    "minimax": "https://api.minimax.chat/v1",
+    "minimax": settings.MINIMAX_BASE_URL,
     "qwen": "https://dashscope-intl.aliyuncs.com/compatible-mode/v1",
     "glm": "https://open.bigmodel.cn/api/paas/v4",
-    "ollama": settings.OLLAMA_BASE_URL,
+    "ollama": "",  # see _ollama_address
 }
 
 
@@ -147,6 +172,208 @@ def _provider_api_key(provider: str) -> str:
         "glm": settings.ZHIPU_API_KEY,
         "ollama": "ollama",  # Ollama ignores the key; send a placeholder.
     }.get(provider, "")
+
+
+# --------------------------------------------------------------------------
+# Ollama model choice
+# --------------------------------------------------------------------------
+
+# What this app used, without asking, before it matched the model to the computer.
+# Someone who still has these keeps them, whatever the memory: they already worked.
+_EARLIER_OLLAMA_DEFAULT = {"text": "gemma4:e4b", "vision": "qwen3-vl:8b"}
+
+
+# "ollama pull qwen4" without a size installs the same model under this name.
+_OLLAMA_LATEST = {
+    "qwen4:35b-a3b": "qwen4:latest",
+    "qwen3.8:27b": "qwen3.8:latest",
+    "qwen3.5:9b": "qwen3.5:latest",
+}
+
+ModelKind = Literal["text", "vision"]
+_INSTALLED_TTL_SEC = 30
+_NO_ANSWER_TTL_SEC = 5
+_installed_cache: tuple[float, set[str]] | None = None
+_no_answer: tuple[float, LLMError] | None = None
+
+
+def _ollama_address() -> tuple[str, dict[str, str]]:
+    """OLLAMA_BASE_URL without its login, safe to show, and the headers for that
+    login. Every request must use these, so that the login itself cannot reach
+    an error, a page or a log."""
+    try:
+        url = urlsplit(settings.OLLAMA_BASE_URL.strip().rstrip("/"))
+        _ = url.port
+        clear = "@" not in url.path + url.query + url.fragment
+    except ValueError:
+        clear = False
+    if not clear:
+        raise LLMError(
+            "The address in OLLAMA_BASE_URL cannot be read. In a login, write special "
+            "characters the way web addresses do, for example %23 for # and %2F for /."
+        )
+    login, _, host = url.netloc.rpartition("@")
+    headers = {}
+    if login:
+        headers["Authorization"] = "Basic " + base64.b64encode(unquote(login).encode()).decode()
+    return urlunsplit((url.scheme, host, url.path, "", "")), headers
+
+
+def ask_ollama(path: str, payload: dict | None = None, timeout: float = 5) -> dict:
+    """One request to Ollama's own API (``/api/...``)."""
+    base, headers = _ollama_address()
+    base = base.removesuffix("/v1")
+    try:
+        request = urllib.request.Request(
+            base + path, headers={"Content-Type": "application/json"},
+            data=json.dumps(payload).encode() if payload is not None else None,
+        )
+        for name, value in headers.items():  # the login is for this address only
+            request.add_unredirected_header(name, value)
+        with urllib.request.urlopen(request, timeout=timeout) as response:
+            return json.load(response)
+    except (HTTPError, ValueError, HTTPException):
+        problem = NoModelListError
+    except OSError:
+        problem = LLMError
+    raise problem(
+        f"Ollama is not answering at {base}. Install it from https://ollama.com and "
+        "start it, or choose a cloud provider on the Settings page."
+    )
+
+
+def _installed_ollama_models(timeout: float = 5) -> set[str]:
+    """Cached for a moment: reading a video asks a model about every frame."""
+    global _installed_cache, _no_answer
+    if _installed_cache and time.monotonic() - _installed_cache[0] < _INSTALLED_TTL_SEC:
+        return _installed_cache[1]
+    # A quick look for the setup report happens several times in a row.
+    if timeout <= 1 and _no_answer and time.monotonic() - _no_answer[0] < _NO_ANSWER_TTL_SEC:
+        raise type(_no_answer[1])(str(_no_answer[1]))
+    try:
+        answer = ask_ollama("/api/tags", timeout=timeout)
+        if not isinstance(answer, dict) or "models" not in answer:  # not Ollama itself
+            raise NoModelListError(
+                "The server in OLLAMA_BASE_URL does not list its models. Name the model in Settings.")
+        names = {m["name"] for m in answer["models"] or []}
+    except LLMError as exc:
+        _no_answer = (time.monotonic(), exc)
+        raise
+    remember_installed(names)
+    return names
+
+
+def remember_installed(names: set[str]) -> None:
+    global _installed_cache
+    _installed_cache = (time.monotonic(), names)
+
+
+def is_any_key_set() -> bool:
+    return any(_provider_api_key(p) for p in DEFAULT_TEXT_MODELS)
+
+
+def model_problem(kind: ModelKind) -> tuple[str, str]:
+    """Why the model for text or images cannot be used: the step for the setup
+    report, and the same in full. ("", "") when nothing is known to be missing."""
+    provider = active_text_provider() if kind == "text" else active_vision_provider()
+    if not provider:
+        return CHOOSE_AI, CHOOSE_AI
+    if provider != "ollama":
+        return ("", "") if _provider_api_key(provider) else (ADD_KEY, ADD_KEY)
+    installed: set[str] = set()
+    try:
+        installed = _installed_ollama_models(timeout=1)
+        model = active_text_model(provider) if kind == "text" else active_vision_model(provider)
+    except NoModelListError as exc:
+        # Another local server, which only the request itself can check.
+        named = (_text_model_cv if kind == "text" else _vision_model_cv).get() or _configured_ollama_model(kind)
+        return ("", "") if named else (CHOOSE_AI, str(exc))
+    except LLMError as exc:
+        return CHOOSE_MODEL if installed else CHOOSE_AI, str(exc)
+    if (model if ":" in model else f"{model}:latest") in installed:
+        return "", ""
+    return CHOOSE_MODEL if installed else CHOOSE_AI, _not_installed(model)
+
+
+def _not_installed(model: str) -> str:
+    return (f"The local model {model} is not installed. Run: ollama pull {model}  "
+            "(or choose another one in Settings)")
+
+
+def _configured_ollama_model(kind: ModelKind) -> str:
+    if kind == "text":
+        return settings.LLM_TEXT_MODEL or settings.OLLAMA_TEXT_MODEL
+    return settings.LLM_VISION_MODEL or settings.OLLAMA_VISION_MODEL
+
+
+def _automatic_order(kind: ModelKind) -> list[str]:
+    """Models that may be used without being named, best first: the one
+    recommended for this computer, then the others that fit. The earlier default
+    comes before the small Qwen3.5 models, so nobody is moved off it by those."""
+    recommended, *others = fitting_ollama_models()
+    small = next((i for i, m in enumerate(others) if m.startswith("qwen3.5:")), len(others))
+    return [recommended, *others[:small], _EARLIER_OLLAMA_DEFAULT[kind], *others[small:]]
+
+
+def automatic_ollama_model(kind: ModelKind, installed: set[str]) -> str:
+    """The model from ``.env``, else the best installed one that fits, else ""."""
+    if configured := _configured_ollama_model(kind):
+        return configured
+    for name in _automatic_order(kind):
+        for tag in (name, _OLLAMA_LATEST.get(name)):
+            if tag in installed:
+                return tag
+    return ""
+
+
+def ollama_model_notes(installed: set[str]) -> list[dict]:
+    """Installed local models with the memory each is recommended from, or None
+    for one this app was not tested with. Leaves out models Ollama runs online."""
+    names = {alias: name for name, alias in _OLLAMA_LATEST.items()}
+    minimum = {name: gb for gb, name in OLLAMA_MODELS}
+    return [
+        {"name": tag, "min_gb": minimum.get(names.get(tag, tag))}
+        for tag in sorted(installed) if not tag.endswith("cloud")
+    ]
+
+
+def _no_automatic_model(kind: ModelKind, installed: set[str]) -> str:
+    memory = round(hardware.memory_gb())
+    parts = ["No local model was chosen automatically.",
+             f"This computer has {memory} GB of memory." if memory
+             else "The memory size of this computer could not be read."]
+    choose = ""
+    if notes := ollama_model_notes(installed):
+        parts.append("Installed: " + ", ".join(
+            f"{n['name']} (recommended from {n['min_gb']} GB)" if n["min_gb"]
+            else f"{n['name']} (not tested with this app)" if n["min_gb"] is None
+            else n["name"] for n in notes) + ".")
+        one = "it" if len(notes) == 1 else "one"
+        reads = ", if it can read images," if kind == "vision" else ""
+        choose = f"Choose {one}{reads} in Settings if you want to try it, or run"
+    parts.append(f"{choose or 'Run'}: ollama pull {recommended_ollama_model()}")
+    return " ".join(parts)
+
+
+def _default_ollama_model(kind: ModelKind) -> str:
+    if configured := _configured_ollama_model(kind):  # used as is, and without asking Ollama first
+        return configured
+    installed = _installed_ollama_models()
+    model = automatic_ollama_model(kind, installed)
+    if not model:
+        raise LLMError(_no_automatic_model(kind, installed))
+    return model
+
+
+def provider_defaults(provider: str) -> tuple[str, str]:
+    """(text, vision) models a request without an explicit model would use, or
+    "" when no installed local model would be."""
+    if provider != "ollama":
+        return DEFAULT_TEXT_MODELS.get(provider, ""), DEFAULT_VISION_MODELS.get(provider, "")
+    installed: set[str] = set()
+    with contextlib.suppress(LLMError):
+        installed = _installed_ollama_models(timeout=1)
+    return automatic_ollama_model("text", installed), automatic_ollama_model("vision", installed)
 
 
 # --------------------------------------------------------------------------
@@ -177,9 +404,10 @@ def generate_text(
     if not provider:
         raise LLMDisabledError(
             "LLM text features disabled. Set LLM_TEXT_PROVIDER to one of: "
-            + ", ".join(sorted(DEFAULT_TEXT_MODELS.keys()))
+            + ", ".join(sorted([*DEFAULT_TEXT_MODELS, "ollama"]))
         )
 
+    require("llm")
     model = active_text_model(provider)
     if provider == "gemini":
         return _gemini_text(prompt, model, session_id=session_id, action=action)
@@ -210,9 +438,10 @@ def generate_from_image(
     if not provider:
         raise LLMDisabledError(
             "LLM vision features disabled. Set LLM_VISION_PROVIDER to one of: "
-            + ", ".join(sorted(DEFAULT_VISION_MODELS.keys()))
+            + ", ".join(sorted([*DEFAULT_VISION_MODELS, "ollama"]))
         )
 
+    require("llm")
     model = model_override or active_vision_model(provider)
     if provider == "gemini":
         return _gemini_vision(
@@ -233,6 +462,7 @@ def generate_from_image(
 
 
 def _gemini_client():
+    require("llm")
     from google import genai
 
     if not settings.GOOGLE_API_KEY:
@@ -272,32 +502,64 @@ def _gemini_vision(
     return response.text.strip()
 
 
+def edit_image_with_gemini(
+    image_bytes: bytes, prompt: str, *, session_id: str = "", action: str = "image_edit",
+) -> bytes | None:
+    """A changed copy of a JPEG, or None if Gemini is not chosen for images or
+    sends no picture back. The only place that asks a provider for a picture."""
+    if not may_edit_images_with_gemini():
+        return None
+    client = _gemini_client()
+    from google.genai import types
+
+    response = client.models.generate_content(
+        model=GEMINI_IMAGE_EDIT_MODEL,
+        contents=[{
+            "role": "user",
+            "parts": [
+                {"inline_data": {"mime_type": "image/jpeg", "data": base64.b64encode(image_bytes).decode()}},
+                {"text": prompt},
+            ],
+        }],
+        config=types.GenerateContentConfig(response_modalities=["image", "text"]),
+    )
+    if session_id:
+        from app.services.usage_tracker import track_call
+        track_call(session_id, action, response)
+    for part in response.candidates[0].content.parts:
+        if part.inline_data:
+            return part.inline_data.data  # the library has already decoded it
+    return None
+
+
 # --------------------------------------------------------------------------
 # Anthropic (Claude) — messages API
 # --------------------------------------------------------------------------
 
 
 def _anthropic_client():
-    try:
-        import anthropic
-    except ImportError as e:
-        raise LLMError(
-            "Anthropic provider selected but 'anthropic' package isn't installed. "
-            "Run: pip install anthropic"
-        ) from e
+    require("llm")
+    import anthropic
+
     if not settings.ANTHROPIC_API_KEY:
         raise LLMError("ANTHROPIC_API_KEY is not set but LLM provider is anthropic")
     return anthropic.Anthropic(api_key=settings.ANTHROPIC_API_KEY)
+
+
+def _anthropic_reply(msg) -> str:
+    if msg.stop_reason == "refusal":
+        raise LLMError("Claude declined this request. Try another model on the Settings page.")
+    return "".join(b.text for b in msg.content if getattr(b, "type", "") == "text").strip()
 
 
 def _anthropic_text(prompt: str, model: str) -> str:
     client = _anthropic_client()
     msg = client.messages.create(
         model=model,
-        max_tokens=4096,
+        max_tokens=16000,
         messages=[{"role": "user", "content": prompt}],
     )
-    return "".join(b.text for b in msg.content if getattr(b, "type", "") == "text").strip()
+    return _anthropic_reply(msg)
 
 
 def _anthropic_vision(
@@ -306,7 +568,7 @@ def _anthropic_vision(
     client = _anthropic_client()
     msg = client.messages.create(
         model=model,
-        max_tokens=4096,
+        max_tokens=16000,
         messages=[
             {
                 "role": "user",
@@ -324,7 +586,7 @@ def _anthropic_vision(
             }
         ],
     )
-    return "".join(b.text for b in msg.content if getattr(b, "type", "") == "text").strip()
+    return _anthropic_reply(msg)
 
 
 # --------------------------------------------------------------------------
@@ -333,51 +595,72 @@ def _anthropic_vision(
 
 
 def _openai_compat_client(provider: str):
-    try:
-        from openai import OpenAI
-    except ImportError as e:
-        raise LLMError(
-            "OpenAI-compatible provider selected but 'openai' package isn't installed. "
-            "Run: pip install openai"
-        ) from e
+    require("llm")
+    from openai import OpenAI
+
     api_key = _provider_api_key(provider)
     if provider != "ollama" and not api_key:
         raise LLMError(f"{provider.upper()}_API_KEY is not set but LLM provider is {provider}")
     base_url = _OPENAI_COMPAT_BASE_URLS[provider]
-    return OpenAI(api_key=api_key or "placeholder", base_url=base_url)
+    if provider == "ollama":
+        # A large model without a graphics card can need more than the usual ten
+        # minutes for a page, and a retry would start the same work again.
+        base_url, headers = _ollama_address()
+        return OpenAI(api_key=api_key, base_url=base_url, default_headers=headers,
+                      max_retries=0, timeout=3600)
+    return OpenAI(api_key=api_key, base_url=base_url)
+
+
+def _openai_compat_chat(provider: str, model: str, content) -> str:
+    from openai import NotFoundError
+
+    try:
+        return _openai_compat_reply(provider, model, content)
+    except NotFoundError as exc:
+        if provider != "ollama":
+            raise
+        raise LLMError(_not_installed(model)) from exc
+
+
+def _openai_compat_reply(provider: str, model: str, content) -> str:
+    client = _openai_compat_client(provider)
+    request = {"model": model, "messages": [{"role": "user", "content": content}]}
+    effort = settings.OLLAMA_REASONING_EFFORT if provider == "ollama" else ""
+    if effort not in ("", "default"):
+        from openai import BadRequestError
+
+        try:
+            resp = client.chat.completions.create(**request, reasoning_effort=effort)
+        except BadRequestError:  # this model or Ollama version has no such level
+            resp = client.chat.completions.create(**request)
+    else:
+        resp = client.chat.completions.create(**request)
+    text = resp.choices[0].message.content or ""
+    # Some reasoning models put their thoughts in the answer itself.
+    return re.sub(r"\A\s*<think>.*?</think>", "", text, flags=re.DOTALL).strip()
 
 
 def _openai_compat_text(provider: str, prompt: str, model: str) -> str:
-    client = _openai_compat_client(provider)
-    resp = client.chat.completions.create(
-        model=model,
-        messages=[{"role": "user", "content": prompt}],
-    )
-    return (resp.choices[0].message.content or "").strip()
+    return _openai_compat_chat(provider, model, prompt)
 
 
 def _openai_compat_vision(
     provider: str, image_bytes: bytes, mime_type: str, prompt: str, model: str,
 ) -> str:
-    client = _openai_compat_client(provider)
-    data_url = _b64_data_url(image_bytes, mime_type)
+    require("llm")
+    from openai import APIConnectionError, NotFoundError
+
+    content = [
+        {"type": "image_url", "image_url": {"url": _b64_data_url(image_bytes, mime_type)}},
+        {"type": "text", "text": prompt},
+    ]
     try:
-        resp = client.chat.completions.create(
-            model=model,
-            messages=[
-                {
-                    "role": "user",
-                    "content": [
-                        {"type": "image_url", "image_url": {"url": data_url}},
-                        {"type": "text", "text": prompt},
-                    ],
-                }
-            ],
-        )
+        return _openai_compat_chat(provider, model, content)
+    except (LLMError, APIConnectionError, NotFoundError):
+        raise  # not running or not installed: nothing to do with images
     except Exception as e:
         # Surface a cleaner error for the common case of a text-only model
         # being configured for vision (especially on Ollama).
         raise LLMUnsupportedError(
             f"{provider} model {model!r} doesn't appear to support vision: {e}"
         ) from e
-    return (resp.choices[0].message.content or "").strip()

@@ -23,7 +23,10 @@ from fastapi import APIRouter, HTTPException, UploadFile, File, Form
 from fastapi.responses import FileResponse
 
 from app.config import settings
-from app.services import sheet_music_service
+from app.optional import MissingExtraError
+from app.paths import file_inside
+from app.services import library_service, sheet_music_service
+from app.services.llm_service import LLMError
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -86,6 +89,8 @@ async def analyze_sheet(
         pages, regions, system_count = sheet_music_service.analyze(
             uploads[0], num_chunks, mode=mode,
         )
+    except (MissingExtraError, LLMError):
+        raise
     except Exception as exc:
         logger.exception("Sheet analyze failed")
         # Include exception type so frontend can tell "OMR model missing" from
@@ -94,9 +99,11 @@ async def analyze_sheet(
 
     # Materialize one crop PNG per region so the frontend can preview and PPT
     # generation can slot it straight in. Filenames encode the chunk index.
+    # A song saved after an earlier analysis still shows the pictures of that one.
+    analysis = uuid.uuid4().hex[:8]
     crops: list[dict] = []
     for i, region in enumerate(regions):
-        out = d / f"crop_{i:02d}.png"
+        out = d / f"crop_{analysis}_{i:02d}.png"
         sheet_music_service.crop_region(pages[region.page], region, out)
         crops.append({
             "chunk_idx": i,
@@ -125,20 +132,23 @@ async def analyze_sheet(
 
 @router.get("/preview/{session_id}/{name}")
 def get_preview(session_id: str, name: str):
-    d = _session_dir(session_id)
-    # Defense in depth: ``name`` must be a basename, no traversal.
-    if "/" in name or "\\" in name or name.startswith("."):
-        raise HTTPException(status_code=400, detail="Invalid name")
-    path = d / name
-    if not path.exists() or not path.is_file():
+    path = file_inside(_session_dir(session_id), name)
+    if not path:
         raise HTTPException(status_code=404, detail="Preview not found")
     return FileResponse(path, media_type="image/png", filename=name)
+
+
+def _saved_in_library(session_id: str) -> bool:
+    try:
+        return session_id in library_service.referenced_uploads()
+    except Exception:
+        return True  # cannot tell, so keep it
 
 
 @router.delete("/{session_id}")
 def delete_session(session_id: str):
     d = _session_dir(session_id)
-    if d.exists():
+    if d.exists() and not _saved_in_library(session_id):
         # Drop cached OMR entries keyed by the paths we're about to remove,
         # so a future session that happens to pick the same path doesn't
         # return stale crops.

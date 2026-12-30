@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Leo Song
+import { Suspense } from 'react';
 import { Link, Outlet, useLocation } from 'react-router-dom';
 import { useUILanguage, type UILanguage } from '../../hooks/useLanguage';
+import FeatureNotice from '../shared/FeatureNotice';
 
 type NavItem = {
   path: string;
@@ -84,7 +86,10 @@ export default function Layout() {
         </div>
       </header>
       <main className="mx-auto max-w-6xl px-4 py-8">
-        <Outlet />
+        <FeatureNotice path={location.pathname} />
+        <Suspense fallback={null}>
+          <Outlet />
+        </Suspense>
       </main>
       <footer className="border-t border-slate-800 mt-12">
         <div className="mx-auto max-w-6xl px-4 py-6 flex items-center justify-between text-xs text-slate-500 gap-4 flex-wrap">

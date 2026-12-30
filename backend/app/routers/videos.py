@@ -25,7 +25,10 @@ from pydantic import BaseModel
 
 from app.config import settings
 from app.models import PaddingStyle
+from app.optional import MissingExtraError, require
+from app.paths import file_inside
 from app.services import ppt_extract_service, video_job_service, video_service
+from app.services.llm_service import LLMError
 from app.services.background_service import assign_backgrounds, build_id_to_path
 
 logger = logging.getLogger(__name__)
@@ -61,31 +64,8 @@ def _resolve_sheet_crop_paths(session_id: str, filenames: list[str]) -> list[Pat
     The return order matches ``filenames`` so the renderer can assume
     ``resolved[i]`` corresponds to slide ``i`` (cycled by the renderer).
     """
-    if not session_id or not filenames:
-        return []
-    if not session_id.isalnum():
-        return []
-    base = (settings.UPLOADS_DIR / "sheet").resolve()
-    session_dir = (base / session_id).resolve()
-    try:
-        if not session_dir.is_relative_to(base):
-            return []
-    except ValueError:
-        return []
-    resolved: list[Path] = []
-    for name in filenames:
-        name = name.strip()
-        if not name or "/" in name or "\\" in name or name.startswith("."):
-            continue
-        p = (session_dir / name).resolve()
-        try:
-            if not p.is_relative_to(session_dir):
-                continue
-        except ValueError:
-            continue
-        if p.is_file():
-            resolved.append(p)
-    return resolved
+    found = (file_inside(settings.UPLOADS_DIR / "sheet", session_id, n.strip()) for n in filenames)
+    return [path for path in found if path]
 
 
 def _resolve_extracted_bg_paths(rel_paths: list[str]) -> list[Path]:
@@ -93,21 +73,11 @@ def _resolve_extracted_bg_paths(rel_paths: list[str]) -> list[Path]:
 
     Drops any path that escapes the directory or doesn't exist.
     """
-    base = settings.EXTRACTED_BG_DIR.resolve()
-    resolved: list[Path] = []
-    for rel in rel_paths:
-        rel = rel.strip().lstrip("/")
-        if not rel:
-            continue
-        p = (settings.EXTRACTED_BG_DIR / rel).resolve()
-        try:
-            if not p.is_relative_to(base):
-                continue
-        except ValueError:
-            continue
-        if p.exists() and p.is_file():
-            resolved.append(p)
-    return resolved
+    found = (
+        file_inside(settings.EXTRACTED_BG_DIR, *rel.strip().split("/"))
+        for rel in rel_paths
+    )
+    return [path for path in found if path]
 
 
 class VideoJobResponse(BaseModel):
@@ -528,6 +498,7 @@ async def analyze_audio_endpoint(
         )
     if not lyrics_text.strip():
         raise HTTPException(status_code=400, detail="Lyrics text is required")
+    require("video")
 
     analysis_id = uuid.uuid4().hex
     analysis_dir = ANALYSIS_ROOT / analysis_id
@@ -563,11 +534,16 @@ def clear_analysis_draft(analysis_id: str):
 
     from app.services import library_service
 
-    protected_files, protected_analyses = library_service.referenced_artifacts()
+    try:
+        protected_files, protected_analyses = library_service.referenced_artifacts()
+    except Exception:
+        logger.warning("Songs Library is not readable, so the files are kept", exc_info=True)
+        _draft_marker_path(analysis_dir).unlink(missing_ok=True)
+        return {"cleared": True}
     draft_outputs = _read_draft_outputs(analysis_dir)
     for filename in draft_outputs - protected_files:
-        output_path = (settings.OUTPUT_DIR / filename).resolve()
-        if output_path.is_relative_to(settings.OUTPUT_DIR.resolve()):
+        output_path = file_inside(settings.OUTPUT_DIR, filename)
+        if output_path:
             output_path.unlink(missing_ok=True)
 
     if analysis_id in protected_analyses:
@@ -720,7 +696,7 @@ async def extract_lyrics_for_video(file: UploadFile = File(...)):
             else:
                 pptx_path = temp_path
             result = ppt_extract_service.extract_pptx(pptx_path, session_id)
-        except HTTPException:
+        except (HTTPException, MissingExtraError, LLMError):
             raise
         except Exception as exc:
             logger.exception("PPT extraction failed")
@@ -745,6 +721,8 @@ async def extract_lyrics_for_video(file: UploadFile = File(...)):
     temp_path.write_bytes(content)
     try:
         result = extract_lyrics_from_file(temp_path)
+    except (MissingExtraError, LLMError):
+        raise
     except Exception as exc:
         logger.exception("OCR extraction failed")
         raise HTTPException(status_code=500, detail=f"OCR extraction failed: {exc}")
@@ -956,10 +934,8 @@ async def rerender_video(req: RerenderRequest):
 
 @router.get("/download/{filename}")
 def download_video_asset(filename: str):
-    file_path = (settings.OUTPUT_DIR / filename).resolve()
-    if not file_path.is_relative_to(settings.OUTPUT_DIR.resolve()):
-        raise HTTPException(status_code=400, detail="Invalid filename")
-    if not file_path.exists():
+    file_path = file_inside(settings.OUTPUT_DIR, filename)
+    if not file_path:
         raise HTTPException(status_code=404, detail="File not found")
 
     if filename.endswith(".mp4"):

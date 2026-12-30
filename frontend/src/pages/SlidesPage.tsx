@@ -27,6 +27,8 @@ import { useUsageTracker } from '../hooks/useUsageTracker';
 import type { SlideData } from '../types';
 import {
   consumeSlidesHandoff,
+  currentWordDraftSignature,
+  fieldsFromWordDraft,
   readWordLyricsDraft,
   wordLyricsDraftSignature,
 } from '../utils/wordLyricsHandoff';
@@ -132,8 +134,7 @@ export default function SlidesPage() {
       setPreview([]);
       setFilename('');
       setError('');
-      const shared = readWordLyricsDraft();
-      if (shared) setWordDraftSignature(wordLyricsDraftSignature(shared));
+      setWordDraftSignature(currentWordDraftSignature());
       return;
     }
 
@@ -141,12 +142,16 @@ export default function SlidesPage() {
     if (!shared) return;
     const signature = wordLyricsDraftSignature(shared);
     if (signature === wordDraftSignature) return;
-    if (!title.trim()) setTitle(shared.title);
-    if (!titleEn.trim()) setTitleEn(shared.titleEn);
-    if (!collectionZh.trim()) setCollectionZh(shared.collectionZh);
-    if (!collectionEn.trim()) setCollectionEn(shared.collectionEn);
-    if (!lyrics.trim()) setLyrics(shared.primaryLyrics);
-    if (!translatedLyrics.trim()) setTranslatedLyrics(shared.secondaryLyrics);
+    const found = fieldsFromWordDraft(
+      { title, titleEn, collectionZh, collectionEn, lyrics, translatedLyrics },
+      { ...shared, lyrics: shared.primaryLyrics, translatedLyrics: shared.secondaryLyrics },
+    );
+    if (found.title) setTitle(found.title);
+    if (found.titleEn) setTitleEn(found.titleEn);
+    if (found.collectionZh) setCollectionZh(found.collectionZh);
+    if (found.collectionEn) setCollectionEn(found.collectionEn);
+    if (found.lyrics) setLyrics(found.lyrics);
+    if (found.translatedLyrics) setTranslatedLyrics(found.translatedLyrics);
     setWordDraftSignature(signature);
     // Consume exactly once when the page mounts after a Word-lyrics handoff.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -163,8 +168,7 @@ export default function SlidesPage() {
   const ts = UI_TEXT[uiLanguage].sheet;
 
   const handleClearCurrentContent = () => {
-    const shared = readWordLyricsDraft();
-    setWordDraftSignature(shared ? wordLyricsDraftSignature(shared) : '');
+    setWordDraftSignature(currentWordDraftSignature());
     if (sheetSession) void deleteSheet(sheetSession).catch(() => {});
     setTitle('');
     setTitleEn('');
@@ -301,6 +305,7 @@ export default function SlidesPage() {
             }
           : undefined,
         { titleEn, collectionZh, collectionEn },
+        'lyrics',
       );
       setPreview(result.slides_preview);
       setFilename(result.filename);
@@ -343,6 +348,7 @@ export default function SlidesPage() {
             }
           : undefined,
         { titleEn, collectionZh, collectionEn },
+        'lyrics',
       );
       setPreview(result.slides_preview);
       setFilename(result.filename);

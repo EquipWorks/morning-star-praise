@@ -1,0 +1,296 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Leo Song
+"""``msp`` command line: make slides, check the setup, start the app.
+
+With ``--json`` every command prints exactly one JSON object to stdout, so a
+script or an AI agent never has to parse prose. Exit codes: 0 done, 2 bad
+input, 3 a person must review the Word file first.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import re
+import shutil
+import socket
+import subprocess
+import sys
+import threading
+import webbrowser
+from pathlib import Path
+from typing import NoReturn
+
+EXIT_BAD_INPUT = 2
+EXIT_NEEDS_REVIEW = 3
+
+
+def _emit(args: argparse.Namespace, data: dict, text: str) -> None:
+    print(json.dumps(data, ensure_ascii=False) if args.json else text)
+
+
+def _read_text(source: str) -> str:
+    if source == "-":
+        text = sys.stdin.read()
+        if text.isascii() and re.search(r"^[\s,.!;:]*\?\s?\?[?\s,.!;:]*$", text, re.MULTILINE):
+            raise ValueError(
+                "The text arrived as question marks. Windows PowerShell does this to Chinese in a "
+                "pipe. Save the lyrics as a UTF-8 file and give its name instead of -."
+            )
+        return text
+    try:
+        return Path(source).read_text(encoding="utf-8-sig")
+    except UnicodeDecodeError as exc:
+        raise ValueError(f"{source} is not UTF-8 text. Save it again with UTF-8 encoding.") from exc
+
+
+_ALREADY_THERE = "{} already exists; add --force to replace it"
+
+
+def _save(made: Path, output: Path, *, replace: bool) -> None:
+    """Move the finished file. Checks again for an existing one, because another
+    program may have written it in the meantime."""
+    if replace:
+        shutil.move(made, output)
+        return
+    try:
+        with open(made, "rb") as source, open(output, "xb") as target:
+            try:
+                shutil.copyfileobj(source, target)
+            except BaseException:  # half a file must not stay, a full disk for example
+                target.close()
+                output.unlink()
+                raise
+    except FileExistsError as exc:
+        raise FileExistsError(_ALREADY_THERE.format(output)) from exc
+    finally:
+        made.unlink(missing_ok=True)
+
+
+def cmd_slides(args: argparse.Namespace) -> int:
+    from app.config import settings
+    from app.services import deck_service
+
+    source = Path(args.input)
+    if source.suffix.lower() == ".docx":
+        deck = deck_service.deck_from_docx(source, reviewed=args.reviewed)
+    else:
+        deck = deck_service.Deck(
+            title="Untitled" if args.input == "-" else source.stem,
+            lyrics=_read_text(args.input),
+        )
+    if args.translation:
+        deck.translation = _read_text(args.translation)
+    for field in ("title", "title_en", "composer", "language", "max_lines"):
+        value = getattr(args, field)
+        if value is not None:
+            setattr(deck, field, value)
+    deck.backgrounds = tuple(args.background)
+    deck.padding_style = "light" if args.light else "dark"
+    deck.show_page_numbers = args.page_numbers
+
+    if args.dry_run:
+        slides, output = deck_service.split_slides(deck), None
+    else:
+        default_name = f"{deck_service.file_stem(deck.title)}.pptx"
+        output = Path(args.output or default_name).resolve()
+        if output.is_dir():
+            output /= default_name
+        if output.exists() and not args.force:
+            raise FileExistsError(_ALREADY_THERE.format(output))
+        filename, slides = deck_service.save_deck(deck)
+        output.parent.mkdir(parents=True, exist_ok=True)
+        _save(settings.OUTPUT_DIR / filename, output, replace=args.force)
+
+    texts = [slide.text for slide in slides]
+    warnings = deck_service.warnings(deck)
+    if not args.json:
+        for warning in warnings:
+            print(f"Warning: {warning}", file=sys.stderr)
+    _emit(
+        args,
+        {"ok": True, "output": str(output) if output else None, "title": deck.title,
+         "slides": texts, "warnings": warnings},
+        "\n\n---\n\n".join(texts) if output is None
+        else f"Saved {output} ({len(texts)} lyric slides and a title slide)",
+    )
+    return 0
+
+
+def cmd_backgrounds(args: argparse.Namespace) -> int:
+    from app.services.background_service import list_default_backgrounds
+
+    items = [
+        {"name": bg.filename, "type": bg.media_type, "tags": bg.tags}
+        for bg in list_default_backgrounds()
+    ]
+    _emit(args, {"ok": True, "backgrounds": items}, "\n".join(
+        f"{item['name']}  [{item['type']}]  {', '.join(item['tags'])}" for item in items))
+    return 0
+
+
+def cmd_doctor(args: argparse.Namespace) -> int:
+    from app import hardware, optional
+    from app.config import settings
+
+    features = optional.report(settings_known=False)
+    memory = round(hardware.memory_gb())
+    models = {"ollama": hardware.recommended_ollama_model(), "whisper": settings.WHISPER_MODEL}
+    lines = [
+        f"Memory: {memory or 'unknown'} GB",
+        f"Local model that fits: {models['ollama']}  (ollama pull {models['ollama']})",
+        f"Speech model for videos: {models['whisper']}", "",
+    ]
+    for item in features:
+        lines.append(f"{'ready  ' if item['ready'] else 'not yet'}  {item['feature']}")
+        lines += [f"           - {step}" for step in item["to_fix"]]
+    _emit(args, {"ok": True, "memory_gb": memory, "models": models, "features": features}, "\n".join(lines))
+    return 0
+
+
+def _newest_mtime(*paths: Path) -> float:
+    files = (f for p in paths for f in (p.rglob("*") if p.is_dir() else [p]))
+    return max((f.stat().st_mtime for f in files if f.is_file()), default=0.0)
+
+
+def _build_pages(frontend: Path) -> None:
+    """Build the web pages when they are missing or older than their source."""
+    from app.optional import MIN_NODE, node_version, npm_packages_current
+
+    built = frontend / "dist" / "index.html"
+    sources = (
+        frontend / "src", frontend / "public", frontend / "index.html",
+        frontend / "package-lock.json", frontend.parent / "remotion" / "src",
+    )
+    if built.is_file() and built.stat().st_mtime >= _newest_mtime(*sources):
+        return
+    npm = shutil.which("npm")
+    if not npm or node_version() < MIN_NODE:
+        raise RuntimeError("Building the web pages needs Node.js 22.12 or newer: https://nodejs.org")
+    print("Building the web pages (first start and after updates only)...", flush=True)
+    if not npm_packages_current(frontend):
+        subprocess.run([npm, "ci", "--no-audit", "--no-fund"], cwd=frontend, check=True)
+    subprocess.run([npm, "run", "bundle"], cwd=frontend, check=True)
+
+
+def cmd_serve(args: argparse.Namespace) -> int:
+    import uvicorn
+
+    from app.config import settings
+
+    port = args.port or settings.BACKEND_PORT
+    family = socket.AF_INET6 if ":" in settings.BACKEND_HOST else socket.AF_INET
+    with socket.socket(family) as probe:
+        if sys.platform != "win32":  # there it would hide a port that is in use
+            probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        try:
+            probe.bind((settings.BACKEND_HOST, port))
+        except OSError as exc:
+            raise RuntimeError(
+                f"Port {port} is not free. The app may already be running; "
+                "close it, or add --port with another number."
+            ) from exc
+    _build_pages(settings.FRONTEND_DIR)
+    url = f"http://localhost:{port}"
+    if settings.BACKEND_HOST not in ("127.0.0.1", "localhost", "::1"):
+        print(f"Warning: BACKEND_HOST={settings.BACKEND_HOST} lets other devices use this app without a login.")
+    print(f"Morning Star Praise: {url}  (Ctrl+C to stop)", flush=True)
+    if not args.no_open:
+        threading.Timer(2.0, webbrowser.open, [url]).start()
+    uvicorn.run("app.main:app", host=settings.BACKEND_HOST, port=port, log_level="warning")
+    return 0
+
+
+def cmd_mcp(args: argparse.Namespace) -> int:
+    from app import optional
+
+    optional.require("mcp")
+    from app.mcp_server import mcp
+
+    mcp.run("stdio")
+    return 0
+
+
+class _Parser(argparse.ArgumentParser):
+    def error(self, message: str) -> NoReturn:
+        """Let main() report it, so ``--json`` holds for wrong arguments too."""
+        raise ValueError(f"{message}. See: {self.prog} --help")
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = _Parser(prog="msp", description="Morning Star Praise")
+    commands = parser.add_subparsers(dest="command", required=True)
+
+    def add(name: str, func, help_text: str) -> argparse.ArgumentParser:
+        sub = commands.add_parser(name, help=help_text, description=help_text)
+        sub.set_defaults(func=func, json=False)
+        return sub
+
+    serve = add("serve", cmd_serve, "Start the app in the browser")
+    serve.add_argument("--port", type=int)
+    serve.add_argument("--no-open", action="store_true", help="do not open a browser")
+
+    slides = add("slides", cmd_slides, "Turn lyrics (.txt, .docx or - for stdin) into a PPTX")
+    slides.add_argument("input")
+    slides.add_argument("-o", "--output", help="default: <title>.pptx in the current folder")
+    slides.add_argument("--translation", metavar="FILE", help="second language, same verses and lines")
+    slides.add_argument("--title")
+    slides.add_argument("--title-en")
+    slides.add_argument("--composer")
+    slides.add_argument("--language", choices=["zh-hans", "zh-hant", "en"])
+    slides.add_argument("--max-lines", type=int, choices=range(1, 17), metavar="1-16")
+    slides.add_argument("--background", action="append", default=[], metavar="NAME",
+                        help="from 'msp backgrounds'; repeat to cycle through several")
+    slides.add_argument("--light", action="store_true", help="dark text on a light panel")
+    slides.add_argument("--page-numbers", action="store_true")
+    slides.add_argument("--reviewed", action="store_true",
+                        help="a person has checked how the Word file was split")
+    slides.add_argument("--dry-run", action="store_true", help="show the slides without saving")
+    slides.add_argument("--force", action="store_true", help="replace an existing file")
+    slides.add_argument("--json", action="store_true")
+
+    add("backgrounds", cmd_backgrounds, "List the bundled backgrounds").add_argument(
+        "--json", action="store_true")
+    add("doctor", cmd_doctor, "Show which features work here and how to add the rest").add_argument(
+        "--json", action="store_true")
+    add("mcp", cmd_mcp, "Let an AI agent on this computer make slides (MCP over stdio)")
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    # Windows consoles default to a legacy code page that cannot print Chinese.
+    for stream in (sys.stdin, sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8")
+    as_json = "--json" in (sys.argv[1:] if argv is None else argv)
+
+    try:
+        from app.services.deck_service import ReviewRequiredError
+    except ValueError as exc:  # a setting in backend/.env that cannot be read
+        print(json.dumps({"ok": False, "error": str(exc)}) if as_json else f"Error: {exc}",
+              file=sys.stdout if as_json else sys.stderr)
+        return EXIT_BAD_INPUT
+
+    try:
+        args = build_parser().parse_args(argv)
+        return args.func(args)
+    except ReviewRequiredError as exc:
+        data = {
+            "ok": False, "error": str(exc), "needs_review": True,
+            "lyrics": exc.imported.primary_lyrics,
+            "translation": exc.imported.secondary_lyrics,
+            "unplaced": [f.text for f in exc.imported.unresolved_fragments],
+        }
+        text = (f"{exc}\n\nHow it was split:\n\n{exc.imported.combined_lyrics}\n\n"
+                "If a person has checked this, run again with --reviewed.")
+        code = EXIT_NEEDS_REVIEW
+    except (ValueError, OSError, RuntimeError, subprocess.CalledProcessError) as exc:
+        data, text, code = {"ok": False, "error": str(exc)}, f"Error: {exc}", EXIT_BAD_INPUT
+    if as_json:
+        print(json.dumps(data, ensure_ascii=False))
+    else:
+        print(text, file=sys.stderr)
+    return code
+
+
+if __name__ == "__main__":
+    sys.exit(main())

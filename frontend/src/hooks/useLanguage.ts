@@ -98,6 +98,9 @@ type TextDict = {
     title: string;
     subtitle: string;
     backgrounds: string;
+    noLyrics: string;
+    checkPages: string;
+    emptyPages: string;
   };
   youtube: {
     title: string;
@@ -105,6 +108,7 @@ type TextDict = {
     urlPlaceholder: string;
     extract: string;
     extracting: string;
+    unreadFrames: string;
     modeLyrics: string;
     modeFrames: string;
     modeLyricsTime: string;
@@ -212,6 +216,8 @@ type TextDict = {
     resume: string;
     delete: string;
     deleteConfirm: string;
+    replaceConfirm: string;
+    storageFull: string;
     fileExpired: string;
     analysisExpired: string;
   };
@@ -246,9 +252,17 @@ type TextDict = {
     textModel: string;
     visionModel: string;
     modelPlaceholderDefault: string;
+    modelAutomatic: (model: string) => string;
+    modelNotInstalled: string;
+    noAutomaticModel: (memoryGb: number, recommended: string) => string;
+    noInstalledModel: string;
+    modelNotTested: string;
+    modelRecommendedFrom: (gb: number) => string;
+    useThisModel: string;
     modelsDir: string;
     modelsDirHint: string;
     modelsRefresh: string;
+    modelRecommended: string;
     modelsUnavailable: string;
     providerConfigured: string;
     providerMissingKey: string;
@@ -257,6 +271,11 @@ type TextDict = {
     restartRequired: string;
     noApiKeysConfigured: string;
     noApiKeysHint: string;
+  };
+  featureNotice: {
+    intro: string;
+    /** Steps from backend/app/optional.py that are not commands. */
+    steps: Record<string, string>;
   };
   slideDeck: {
     preview: (n: number) => string;
@@ -444,6 +463,9 @@ export const UI_TEXT: Record<UILanguage, TextDict> = {
       title: '乐谱识别',
       subtitle: '上传乐谱图片或 PDF，使用 AI 自动提取歌词。',
       backgrounds: '背景',
+      noLyrics: '没有找到歌词。请换一张更清楚的图片，或在设置里选择其他模型。',
+      checkPages: '第 {pages} 页的歌词没有分好节。所有页都已按文字重新分页，请对照原谱检查每一张幻灯片。',
+      emptyPages: '第 {pages} 页没有找到歌词，请对照原谱检查。',
     },
     youtube: {
       title: 'YouTube 歌词提取',
@@ -451,6 +473,7 @@ export const UI_TEXT: Record<UILanguage, TextDict> = {
       urlPlaceholder: 'https://youtube.com/watch?v=...',
       extract: '提取',
       extracting: '提取中…',
+      unreadFrames: '有 {n} 张图片没有读出来，它们的文字是空的。请核对后再制作幻灯片。',
       modeLyrics: '字幕模式',
       modeFrames: '截图模式',
       modeLyricsTime: '约 5 秒',
@@ -479,7 +502,7 @@ export const UI_TEXT: Record<UILanguage, TextDict> = {
       ],
       framesCons: [
         '耗时数分钟（视频下载 + AI 分析）',
-        '会消耗 AI credits（Gemini Vision 逐帧分析)',
+        '由设置中选择的视觉模型逐帧分析，云端模型可能收费',
         '动态 / 动画背景会影响准确度',
       ],
       framesTip:
@@ -578,11 +601,13 @@ export const UI_TEXT: Record<UILanguage, TextDict> = {
       filterVideo: '视频',
       emptyTitle: '还没有已生成的作品',
       emptyBody: '每次成功生成 PPT 或视频后都会自动保存到这里。',
-      dbUnavailable: '诗歌库需要 Postgres 数据库（参见 README 的 Database 一节）。',
+      dbUnavailable: '现在无法读取诗歌库。它需要一个 PostgreSQL 数据库（参见 README 的“数据库”一节）。',
       download: '下载',
       resume: '恢复会话',
       delete: '删除',
       deleteConfirm: '确认删除这条记录？（原文件不会被删除）',
+      replaceConfirm: '那个页面里已经有内容。打开这首诗歌会替换它，未保存的内容将会丢失。要继续吗？',
+      storageFull: '浏览器的存储空间不够，没能打开这首诗歌。那个页面原来的内容还在。请先清除其他页面的内容，再试一次。',
       fileExpired: '文件已过期',
       analysisExpired: '分析缓存已过期，部分编辑功能不可用',
     },
@@ -616,19 +641,42 @@ export const UI_TEXT: Record<UILanguage, TextDict> = {
       visionProvider: '视觉 provider',
       textModel: '文本模型',
       visionModel: '视觉模型',
-      modelPlaceholderDefault: '请选择',
+      modelPlaceholderDefault: '自动选择',
+      modelAutomatic: (model) => `自动选择：${model || '没有合适的模型'}`,
+      modelNotInstalled: '未安装',
+      noAutomaticModel: (gb, recommended) =>
+        `没有自动选择本地模型。${gb ? `这台电脑有 ${gb} GB 内存。` : '读不到这台电脑的内存大小。'}你可以选用下面已安装的模型试试，或运行：ollama pull ${recommended}`,
+      noInstalledModel: '没有已安装的模型可用。',
+      modelNotTested: '没有在这个应用里测试过',
+      modelRecommendedFrom: (gb) => `建议内存 ${gb} GB 以上`,
+      useThisModel: '使用这个模型',
       modelsDir: 'Ollama 模型目录',
       modelsDirHint: '可选：如果你把 Ollama 模型放在非默认路径（比如外接 SSD），选择目录告诉系统。留空用 Ollama 默认位置。\n默认路径 · macOS: /Users/<你的用户名>/.ollama/models   ·   Windows: C:\\Users\\<Your User Name>\\.ollama\\models',
       modelsRefresh: '刷新',
+      modelRecommended: '适合这台电脑内存的模型（翻译和识别图片都用它）：',
       modelsUnavailable: '未检测到运行中的 Ollama（默认 http://localhost:11434）',
       providerConfigured: '已就绪',
       providerMissingKey: '缺少 API key',
       howToConfigure: '如何配置',
       howToConfigureBody: (envVar, getKeyUrl) =>
-        `1. 申请 key: ${getKeyUrl}\n2. 编辑 backend/.env，加一行：${envVar}=<你的key>\n3. 重启后端（./praise.sh 或直接 Ctrl+C 后 python run.py）`,
+        `1. 申请 key: ${getKeyUrl}\n2. 编辑 backend/.env，加一行：${envVar}=<你的key>\n3. 重新启动本程序`,
       restartRequired: '改完 .env 后需重启后端才生效。',
       noApiKeysConfigured: '.env 里没有任何可用的 API key，无法启用 API 模式。',
       noApiKeysHint: '在 backend/.env 里设置 OPENAI_API_KEY / ANTHROPIC_API_KEY / GOOGLE_API_KEY 等任意一个，重启后端后再回来。',
+    },
+    featureNotice: {
+      intro: '这个页面的部分功能还需要下面的可选组件。请在项目文件夹里完成这些步骤，然后重新启动：',
+      steps: {
+        'Install Node.js 22.12 or newer': '安装 Node.js 22.12 或更新版本',
+        'Install ffmpeg': '安装 ffmpeg',
+        'Install poppler to open PDF scores': '安装 poppler，用于打开 PDF 乐谱',
+        'Install Ollama and download a model, or add an API key to backend/.env': '安装 Ollama 并下载一个模型，或在 backend/.env 里填写 API key',
+        'Add the API key of the provider you chose to backend/.env, or choose another one in Settings': '在 backend/.env 里填写所选服务商的 API key，或在设置里换一个',
+        'Choose one of your local models in Settings, or download the one recommended there': '在设置里选择一个已安装的本地模型，或下载那里推荐的模型',
+        'Set DATABASE_URL in backend/.env': '在 backend/.env 里设置 DATABASE_URL',
+        'Start the database that DATABASE_URL in backend/.env points to': '启动 backend/.env 里 DATABASE_URL 指向的数据库',
+        'Old results are kept until the Songs Library can be read. If you do not use it, first copy the files you want to keep from backend/output to another folder, then remove DATABASE_URL from backend/.env': '在能读取诗歌库之前，旧结果会一直保留，不会自动清理。如果你不用诗歌库，请先把 backend/output 里想留的文件复制到别的文件夹，再从 backend/.env 里删掉 DATABASE_URL',
+      },
     },
     slideDeck: {
       preview: (n) => `预览（${n} 张 slide）`,
@@ -720,6 +768,9 @@ export const UI_TEXT: Record<UILanguage, TextDict> = {
       title: 'Sheet Music OCR',
       subtitle: 'Upload a sheet music image or PDF to extract lyrics using AI.',
       backgrounds: 'Backgrounds',
+      noLyrics: 'No lyrics were found. Try a clearer picture, or another model in Settings.',
+      checkPages: 'The lyrics on page {pages} were not divided into verses. All pages were split into slides by their text instead, so please check every slide against the score.',
+      emptyPages: 'No lyrics were found on page {pages}. Please check the score.',
     },
     youtube: {
       title: 'YouTube Lyrics',
@@ -727,6 +778,7 @@ export const UI_TEXT: Record<UILanguage, TextDict> = {
       urlPlaceholder: 'https://youtube.com/watch?v=...',
       extract: 'Extract',
       extracting: 'Extracting...',
+      unreadFrames: 'The text of {n} pictures could not be read and is empty. Please check before you make the slides.',
       modeLyrics: 'Subtitle Mode',
       modeFrames: 'Screenshot Mode',
       modeLyricsTime: '~5 seconds',
@@ -755,7 +807,7 @@ export const UI_TEXT: Record<UILanguage, TextDict> = {
       ],
       framesCons: [
         'Takes several minutes (video download + AI analysis)',
-        'Costs AI credits (Gemini Vision per frame)',
+        'Reads each frame with the vision model chosen in Settings; cloud models may charge',
         'Animated/dynamic backgrounds reduce accuracy',
       ],
       framesTip:
@@ -857,11 +909,13 @@ export const UI_TEXT: Record<UILanguage, TextDict> = {
       filterVideo: 'Video',
       emptyTitle: 'Nothing here yet',
       emptyBody: 'Successful PPT and video renders appear here automatically.',
-      dbUnavailable: 'Songs Library requires a PostgreSQL database (see the Database section in README).',
+      dbUnavailable: 'The Songs Library cannot be read now. It needs a PostgreSQL database (see the Database section in README).',
       download: 'Download',
       resume: 'Resume',
       delete: 'Delete',
       deleteConfirm: 'Delete this library entry? (The output file is not removed.)',
+      replaceConfirm: 'That page already has content. Opening this song replaces it, and anything you have not saved is lost. Continue?',
+      storageFull: 'The browser has too little storage left to open this song. That page still has its earlier content. Clear the content of another page, then try again.',
       fileExpired: 'File expired',
       analysisExpired: 'Analysis cache expired — editor features limited',
     },
@@ -895,19 +949,42 @@ export const UI_TEXT: Record<UILanguage, TextDict> = {
       visionProvider: 'Vision provider',
       textModel: 'Text model',
       visionModel: 'Vision model',
-      modelPlaceholderDefault: 'Pick one',
+      modelPlaceholderDefault: 'Automatic',
+      modelAutomatic: (model) => `Automatic: ${model || 'none suitable'}`,
+      modelNotInstalled: 'not installed',
+      noAutomaticModel: (gb, recommended) =>
+        `No local model was chosen automatically. ${gb ? `This computer has ${gb} GB of memory.` : 'The memory size of this computer could not be read.'} You can try one that is installed, listed below, or run: ollama pull ${recommended}`,
+      noInstalledModel: 'No installed model can do this.',
+      modelNotTested: 'not tested with this app',
+      modelRecommendedFrom: (gb) => `recommended from ${gb} GB`,
+      useThisModel: 'Use this model',
       modelsDir: 'Ollama models directory',
       modelsDirHint: 'Optional: if you keep Ollama models in a non-default location (e.g. external SSD), pick the folder. Leave blank for the Ollama default.\nDefault path · macOS: /Users/<Your User Name>/.ollama/models   ·   Windows: C:\\Users\\<Your User Name>\\.ollama\\models',
       modelsRefresh: 'Refresh',
+      modelRecommended: 'Model that suits this computer’s memory (for translation and reading images):',
       modelsUnavailable: 'No running Ollama detected (default http://localhost:11434)',
       providerConfigured: 'Ready',
       providerMissingKey: 'API key missing',
       howToConfigure: 'How to configure',
       howToConfigureBody: (envVar, getKeyUrl) =>
-        `1. Get a key from: ${getKeyUrl}\n2. Edit backend/.env and add: ${envVar}=<your-key>\n3. Restart the backend (./praise.sh or Ctrl+C then python run.py)`,
+        `1. Get a key from: ${getKeyUrl}\n2. Edit backend/.env and add: ${envVar}=<your-key>\n3. Restart the app`,
       restartRequired: 'Backend restart needed after editing .env.',
       noApiKeysConfigured: 'No usable API keys in .env — API mode is unavailable.',
       noApiKeysHint: 'Set OPENAI_API_KEY, ANTHROPIC_API_KEY, GOOGLE_API_KEY, or another provider key in backend/.env, then restart the backend.',
+    },
+    featureNotice: {
+      intro: 'Some features on this page still need the optional parts below. Do these steps in the project folder, then restart:',
+      steps: {
+        'Install Node.js 22.12 or newer': 'Install Node.js 22.12 or newer',
+        'Install ffmpeg': 'Install ffmpeg',
+        'Install poppler to open PDF scores': 'Install poppler to open PDF scores',
+        'Install Ollama and download a model, or add an API key to backend/.env': 'Install Ollama and download a model, or add an API key to backend/.env',
+        'Add the API key of the provider you chose to backend/.env, or choose another one in Settings': 'Add the API key of the provider you chose to backend/.env, or choose another one in Settings',
+        'Choose one of your local models in Settings, or download the one recommended there': 'Choose one of your local models in Settings, or download the one recommended there',
+        'Set DATABASE_URL in backend/.env': 'Set DATABASE_URL in backend/.env',
+        'Start the database that DATABASE_URL in backend/.env points to': 'Start the database that DATABASE_URL in backend/.env points to',
+        'Old results are kept until the Songs Library can be read. If you do not use it, first copy the files you want to keep from backend/output to another folder, then remove DATABASE_URL from backend/.env': 'Old results are kept until the Songs Library can be read. If you do not use it, first copy the files you want to keep from backend/output to another folder, then remove DATABASE_URL from backend/.env',
+      },
     },
     slideDeck: {
       preview: (n) => `Preview (${n} slides)`,

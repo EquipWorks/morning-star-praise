@@ -1,4 +1,4 @@
-import { defineConfig } from 'vite'
+import { defineConfig, type Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 import path from 'node:path'
@@ -10,8 +10,20 @@ import path from 'node:path'
 // the remotion project under server.fs.allow.
 const REMOTION_DIR = path.resolve(__dirname, '../remotion')
 
+// Resolve the composition's packages from this project's node_modules, so the
+// pages build without installing the video renderer in ../remotion.
+const compositionDeps: Plugin = {
+  name: 'composition-deps',
+  enforce: 'pre',
+  resolveId(source, importer, options) {
+    const inComposition = importer && path.resolve(importer).startsWith(path.join(REMOTION_DIR, 'src'))
+    if (!inComposition || source.startsWith('.') || path.isAbsolute(source)) return null
+    return this.resolve(source, path.resolve(__dirname, 'src/main.tsx'), { ...options, skipSelf: true })
+  },
+}
+
 export default defineConfig({
-  plugins: [react(), tailwindcss()],
+  plugins: [compositionDeps, react(), tailwindcss()],
   resolve: {
     alias: {
       '@remotion-composition': path.resolve(REMOTION_DIR, 'src'),

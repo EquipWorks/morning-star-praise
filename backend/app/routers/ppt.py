@@ -8,32 +8,21 @@ from fastapi.responses import FileResponse
 
 from app.config import settings
 from app.models import PPTGenerateRequest, PPTGenerateResponse
+from app.paths import file_inside
 from app.services import library_service
-from app.services.background_service import assign_backgrounds, list_default_backgrounds
+from app.services.background_service import ALL_EXTENSIONS, assign_backgrounds, list_default_backgrounds
 from app.services.ppt_service import generate_pptx
 
 router = APIRouter()
 
 
 def _resolve_bg_url(url: str) -> Path | None:
-    """Resolve a background URL to a local file path.
-
-    Handles:
-    - /static/backgrounds/xxx.jpg → BACKGROUNDS_DIR/xxx.jpg
-    - /api/youtube/frame/work_dir/filename → UPLOADS_DIR/work_dir/filename
-    """
-    if not url:
-        return None
-
-    m = re.match(r'/static/backgrounds/(.+)', url)
-    if m:
-        return settings.BACKGROUNDS_DIR / m.group(1)
-
-    m = re.match(r'/api/youtube/frame/([^/]+)/(.+)', url)
-    if m:
-        return settings.UPLOADS_DIR / m.group(1) / m.group(2)
-
-    return None
+    """The bundled background or video frame behind a URL this app handed out."""
+    folder, _, name = (url or "").rpartition("/")
+    if folder == "/static/backgrounds" and Path(name).suffix.lower() in ALL_EXTENSIONS:
+        return file_inside(settings.BACKGROUNDS_DIR, name)
+    frame = re.fullmatch(r"/api/youtube/frame/(yt_\w+)", folder)
+    return file_inside(settings.UPLOADS_DIR, frame[1], name) if frame else None
 
 
 @router.post("/generate", response_model=PPTGenerateResponse)
@@ -67,17 +56,10 @@ def generate_ppt(request: PPTGenerateRequest):
     if request.sheet_session_id and request.sheet_crop_names:
         from app.routers.sheet import SHEET_ROOT
 
-        sheet_dir = (SHEET_ROOT / request.sheet_session_id).resolve()
-        if not sheet_dir.is_relative_to(SHEET_ROOT.resolve()):
-            sheet_image_paths = None
-        else:
-            sheet_image_paths = []
-            for name in request.sheet_crop_names:
-                if not name or "/" in name or "\\" in name:
-                    sheet_image_paths.append(None)
-                    continue
-                p = sheet_dir / name
-                sheet_image_paths.append(p if p.exists() else None)
+        sheet_image_paths = [
+            file_inside(SHEET_ROOT, request.sheet_session_id, name)
+            for name in request.sheet_crop_names
+        ]
 
     filename = generate_pptx(
         title=request.title,
@@ -112,16 +94,10 @@ def generate_ppt(request: PPTGenerateRequest):
         # Match ppt_service's 1:1 indexing into sheet_crop_names (frontend
         # already cycled to produce one name per slide when there are fewer
         # crops than slides).
-        if (
-            request.sheet_session_id
-            and request.sheet_crop_names
-            and i < len(request.sheet_crop_names)
-        ):
-            crop_name = request.sheet_crop_names[i]
-            if crop_name and "/" not in crop_name and "\\" not in crop_name:
-                preview["sheet_image_url"] = (
-                    f"/api/sheet/preview/{request.sheet_session_id}/{crop_name}"
-                )
+        if sheet_image_paths and i < len(sheet_image_paths) and sheet_image_paths[i]:
+            preview["sheet_image_url"] = (
+                f"/api/sheet/preview/{request.sheet_session_id}/{sheet_image_paths[i].name}"
+            )
         slides_preview.append(preview)
 
     if request.source_page in ("lyrics", "youtube", "ocr") and filename:
@@ -141,10 +117,8 @@ def generate_ppt(request: PPTGenerateRequest):
 @router.get("/download/{filename}")
 async def download_ppt(filename: str):
     from fastapi import HTTPException
-    file_path = (settings.OUTPUT_DIR / filename).resolve()
-    if not file_path.is_relative_to(settings.OUTPUT_DIR.resolve()):
-        raise HTTPException(status_code=400, detail="Invalid filename")
-    if not file_path.exists():
+    file_path = file_inside(settings.OUTPUT_DIR, filename)
+    if not file_path:
         raise HTTPException(status_code=404, detail="File not found")
 
     return FileResponse(

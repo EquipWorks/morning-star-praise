@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import json
 import logging
+import time
 from typing import Any, Literal
 
 logger = logging.getLogger(__name__)
@@ -79,27 +80,25 @@ def list_items(
     item_type: ItemType | None = None,
     limit: int = 200,
 ) -> list[dict]:
+    """Newest first. Raises when the database cannot be read: that must not
+    look like an empty library."""
     if not _db_available():
         return []
-    try:
-        from app.database import get_db
+    from app.database import get_db
 
-        with get_db() as conn:
-            q = "SELECT * FROM ppt_library WHERE 1=1"
-            params: list[Any] = []
-            if search:
-                q += " AND title ILIKE %s"
-                params.append(f"%{search}%")
-            if item_type:
-                q += " AND item_type = %s"
-                params.append(item_type)
-            q += " ORDER BY created_at DESC LIMIT %s"
-            params.append(limit)
-            rows = conn.execute(q, params).fetchall()
-            return [_row_to_dict(r) for r in rows]
-    except Exception as e:
-        logger.warning("library list_items failed: %s", e)
-        return []
+    with get_db() as conn:
+        q = "SELECT * FROM ppt_library WHERE 1=1"
+        params: list[Any] = []
+        if search:
+            q += " AND title ILIKE %s"
+            params.append(f"%{search}%")
+        if item_type:
+            q += " AND item_type = %s"
+            params.append(item_type)
+        q += " ORDER BY created_at DESC LIMIT %s"
+        params.append(limit)
+        rows = conn.execute(q, params).fetchall()
+        return [_row_to_dict(r) for r in rows]
 
 
 def get_item(item_id: int) -> dict | None:
@@ -134,31 +133,73 @@ def delete_item(item_id: int) -> bool:
 
 def referenced_artifacts() -> tuple[set[str], set[str]]:
     """Return (filenames, analysis_ids) referenced by library rows — both must
-    survive the cleanup sweep so 'Download' and 'Resume session' stay alive."""
+    survive the cleanup sweep so 'Download' and 'Resume session' stay alive.
+
+    Raises when a database is configured but cannot be read: "unknown" must
+    not look like "nothing is referenced" to a caller about to delete files."""
     if not _db_available():
         return set(), set()
-    try:
-        from app.database import get_db
+    from app.database import get_db
 
-        with get_db() as conn:
-            rows = conn.execute(
-                "SELECT filename, analysis_id FROM ppt_library"
-            ).fetchall()
-            filenames = {r["filename"] for r in rows if r.get("filename")}
-            analysis_ids = {r["analysis_id"] for r in rows if r.get("analysis_id")}
-            return filenames, analysis_ids
-    except Exception as e:
-        logger.warning("library referenced_artifacts failed: %s", e)
-        return set(), set()
+    with get_db() as conn:
+        rows = conn.execute("SELECT filename, analysis_id FROM ppt_library").fetchall()
+    filenames = {r["filename"] for r in rows if r.get("filename")}
+    # The subtitles are saved next to their video, under the same name.
+    filenames |= {f"{name[:-4]}.srt" for name in filenames if name.endswith(".mp4")}
+    analysis_ids = {r["analysis_id"] for r in rows if r.get("analysis_id")}
+    return filenames, analysis_ids
 
 
-def _row_to_dict(row: dict) -> dict:
+def referenced_uploads() -> set[str]:
+    """Upload folders a saved session needs again when it is resumed: score
+    crops, video frames and pictures taken from a PPTX. Raises like above."""
+    if not _db_available():
+        return set()
+    from app.database import get_db
+
+    with get_db() as conn:
+        rows = conn.execute("SELECT input_snapshot FROM ppt_library").fetchall()
+    folders: set[str] = set()
+    for row in rows:
+        snapshot = _row_snapshot(row)
+        # Anything can call the API, so an entry may have another form than the pages write.
+        pictures = snapshot.get("extractedBgs")
+        pictures = pictures if isinstance(pictures, list) else []
+        folders |= {str(snapshot[key]) for key in ("sheetSession", "workDir") if snapshot.get(key)}
+        folders |= {
+            str(bg.get("filename", "")).split("/")[0] for bg in pictures if isinstance(bg, dict)
+        }
+    return folders - {""}
+
+
+_READABLE_TTL_SEC = 60
+_readable: tuple[float, bool] | None = None
+
+
+def is_readable() -> bool:
+    """Whether the configured database answers. Remembered for a minute, because
+    every page asks."""
+    global _readable
+    if not _readable or time.monotonic() - _readable[0] > _READABLE_TTL_SEC:
+        try:
+            referenced_artifacts()
+            _readable = (time.monotonic(), True)
+        except Exception:
+            _readable = (time.monotonic(), False)
+    return _readable[1]
+
+
+def _row_snapshot(row: dict) -> dict:
     snapshot = row.get("input_snapshot")
     if isinstance(snapshot, str):
         try:
             snapshot = json.loads(snapshot)
-        except Exception:
+        except ValueError:
             snapshot = {}
+    return snapshot if isinstance(snapshot, dict) else {}
+
+
+def _row_to_dict(row: dict) -> dict:
     return {
         "id": row["id"],
         "item_type": row["item_type"],
@@ -167,6 +208,6 @@ def _row_to_dict(row: dict) -> dict:
         "language": row.get("language"),
         "filename": row.get("filename"),
         "analysis_id": row.get("analysis_id"),
-        "input_snapshot": snapshot or {},
+        "input_snapshot": _row_snapshot(row),
         "created_at": str(row["created_at"]) if row.get("created_at") else None,
     }

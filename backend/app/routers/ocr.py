@@ -9,6 +9,8 @@ logger = logging.getLogger(__name__)
 from pydantic import BaseModel
 
 from app.config import settings
+from app.optional import MissingExtraError
+from app.services.llm_service import LLMError
 from app.services.ocr_service import extract_lyrics_from_file
 
 router = APIRouter()
@@ -31,6 +33,10 @@ class OcrResponse(BaseModel):
     language: str
     pages: int
     structured: StructuredLyrics | None = None
+    # For a person to check: pages read without verses, and pages where no
+    # lyrics were found.
+    plain_pages: list[int] = []
+    empty_pages: list[int] = []
 
 
 @router.post("/extract", response_model=OcrResponse)
@@ -60,7 +66,7 @@ def extract_from_sheet_music(file: UploadFile = File(...)):
     try:
         result = extract_lyrics_from_file(temp_path)
         return OcrResponse(**result)
-    except HTTPException:
+    except (HTTPException, MissingExtraError, LLMError):
         raise
     except Exception as exc:
         logger.exception("OCR extraction failed")

@@ -2,9 +2,8 @@
 // Copyright (C) 2026 Leo Song
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { BackgroundInfo } from '../../types';
-import { getBackgrounds, invalidateBackgroundsCache } from '../../api/client';
+import { getBackgrounds, invalidateBackgroundsCache, uploadBackground } from '../../api/client';
 import { useUILanguage, UI_TEXT } from '../../hooks/useLanguage';
-import axios from 'axios';
 
 interface Props {
   selectedIds: number[];
@@ -152,14 +151,7 @@ export default function BackgroundPicker({ selectedIds, onSelect }: Props) {
     for (let i = 0; i < toUpload.length; i++) {
       setUploadProgress({ current: i + 1, total: toUpload.length });
       try {
-        const formData = new FormData();
-        formData.append('file', toUpload[i]);
-        if (inheritedTags) formData.append('tags', inheritedTags);
-        const { data } = await axios.post<BackgroundInfo>(
-          '/api/backgrounds/upload',
-          formData
-        );
-        newBgs.push(data);
+        newBgs.push(await uploadBackground(toUpload[i], inheritedTags));
       } catch {
         // Skip failed file and continue with the rest
       }

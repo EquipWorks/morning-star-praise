@@ -1,18 +1,12 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Leo Song
-import base64
 import re
+import tempfile
 from pathlib import Path
 
-from PIL import Image
-
+from app.optional import MissingExtraError, require
 from app.services.chinese_service import contains_chinese, is_cjk_char
-
-
-def _image_to_base64(image_path: Path) -> str:
-    """Convert image to base64 string."""
-    with open(image_path, "rb") as f:
-        return base64.b64encode(f.read()).decode("utf-8")
+from app.services.llm_service import LLMError
 
 
 def _get_mime_type(path: Path) -> str:
@@ -27,21 +21,21 @@ def _get_mime_type(path: Path) -> str:
     }.get(suffix, "image/jpeg")
 
 
-def _pdf_to_images(pdf_path: Path) -> list[Path]:
-    """Convert PDF pages to images using pdf2image (poppler) or Pillow fallback."""
+def _pdf_to_images(pdf_path: Path, folder: Path) -> list[Path]:
+    """Save each PDF page as an image in ``folder``, using pdf2image (poppler)."""
+    require("sheet")
+    from pdf2image import convert_from_path
+
     try:
-        from pdf2image import convert_from_path
         images = convert_from_path(str(pdf_path), dpi=150)
-    except ImportError:
-        images = [Image.open(pdf_path)]
     except Exception as exc:
         # pdf2image can raise PDFInfoNotInstalledError, PDFPageCountError, or
         # PDFSyntaxError. Re-raise with a human-readable message so the user
         # knows whether to install poppler or replace a corrupt PDF.
         raise RuntimeError(
             f"PDF could not be rasterized: {exc}. "
-            "Check that poppler is installed (brew install poppler) "
-            "and the PDF is not corrupt."
+            "Check that the PDF opens, and that poppler is installed "
+            "(see 'ffmpeg and poppler' in the README)."
         ) from exc
 
     if not images:
@@ -49,7 +43,7 @@ def _pdf_to_images(pdf_path: Path) -> list[Path]:
 
     output_paths = []
     for i, img in enumerate(images):
-        out_path = pdf_path.parent / f"page_{i+1}.jpg"
+        out_path = folder / f"page_{i+1}.jpg"
         img.save(str(out_path), "JPEG", quality=85)
         output_paths.append(out_path)
     return output_paths
@@ -129,11 +123,29 @@ Output format — output ONLY this JSON object, no markdown fences, no prose:
 
 Rules:
 - One "line" = one staff system's worth of lyrics for that verse.
+- If the lyrics are printed in both Chinese and English, on alternating rows or in separate blocks, extract BOTH completely: in each verse, put every Chinese line first and its matching English line right after it, as the next entry. Copy only what is printed; NEVER translate.
 - IGNORE musical notation, chord symbols (Am/G/C/D7 etc.), clefs, time/key signatures, measure numbers, dynamics.
 - If no verse numbering is visible, put all lyrics into a single verse (number 1).
 - Preserve original CJK characters exactly; do NOT add pinyin or romanization.
 - Exclude the song title, composer credits, copyright lines, and psalm citations.
-- "language" is your best guess at the dominant lyric language (use "zh-hans" for simplified, "zh-hant" for traditional, "en" for English-only)."""
+- "language" is "zh-hans" for simplified Chinese, "zh-hant" for traditional, "en" if there is no Chinese. It does not limit which lyrics you extract."""
+
+
+def _pair_translations(lines: list[str]) -> list[str]:
+    """Join each Chinese line with the English line printed for it.
+
+    One entry becomes one slide and one staff system, so a pair must stay
+    together. Anything that does not pair up exactly is left for a person.
+    """
+    chinese = [contains_chinese(line) for line in lines]
+    half = len(lines) // 2
+    if chinese == [True, False] * half:
+        pairs = zip(lines[::2], lines[1::2])
+    elif half and chinese == [True] * half + [False] * half:
+        pairs = zip(lines[:half], lines[half:])
+    else:
+        return lines
+    return [f"{zh}\n{en}" for zh, en in pairs]
 
 
 def _parse_structured_lyrics(raw: str) -> dict | None:
@@ -160,23 +172,43 @@ def _parse_structured_lyrics(raw: str) -> dict | None:
     except Exception:
         return None
     verses = data.get("verses") if isinstance(data, dict) else None
-    if not isinstance(verses, list) or not verses:
+    if isinstance(data, dict) and not _has_words(data):  # a page of music without words
+        return {"verses": [], "language": None}
+    if not isinstance(verses, list):
         return None
     clean: list[dict] = []
     for i, v in enumerate(verses):
-        if not isinstance(v, dict):
-            continue
-        lines = v.get("lines")
-        if not isinstance(lines, list):
-            continue
-        lines_clean = [str(ln).strip() for ln in lines if str(ln).strip()]
+        lines = v.get("lines") if isinstance(v, dict) else None
+        lines_clean = [str(ln).strip() for ln in lines if str(ln).strip()] \
+            if isinstance(lines, list) else []
         if not lines_clean:
+            if _has_words(v):
+                return None  # the text of the whole page, rather than lose this verse
             continue
-        clean.append({"number": int(v.get("number") or (i + 1)), "lines": lines_clean})
+        try:
+            number = int(v.get("number") or i + 1)
+        except (TypeError, ValueError, OverflowError):  # "Chorus"
+            number = i + 1
+        clean.append({
+            "number": number,
+            "lines": _pair_translations(lines_clean),
+        })
     if not clean:
         return None
     lang = data.get("language") if isinstance(data.get("language"), str) else None
     return {"verses": clean, "language": lang}
+
+
+def _has_words(value) -> bool:
+    """The answer holds any text besides labels and credits: words under an
+    unexpected name must not be lost."""
+    if isinstance(value, dict):
+        return any(_has_words(v) for k, v in value.items()
+                   if k not in ("language", "number", "title", "label",
+                                "composer", "author", "copyright"))
+    if isinstance(value, list):
+        return any(_has_words(v) for v in value)
+    return isinstance(value, str) and bool(value.strip())
 
 
 def _flatten_verses_to_lyrics(verses: list[dict]) -> str:
@@ -207,6 +239,8 @@ def extract_lyrics_from_image(image_path: Path, session_id: str = "") -> dict:
     )
 
     structured = _parse_structured_lyrics(text)
+    if structured and not structured["verses"]:
+        return {"lyrics": "", "language": "en"}
     if structured:
         lyrics = _flatten_verses_to_lyrics(structured["verses"])
         language = structured["language"] or (
@@ -227,40 +261,61 @@ def extract_lyrics_from_image(image_path: Path, session_id: str = "") -> dict:
 
 def extract_lyrics_from_file(file_path: Path, session_id: str = "") -> dict:
     if file_path.suffix.lower() == ".pdf":
-        page_images = _pdf_to_images(file_path)
-        all_lyrics = []
-        language = "en"
-        merged_verses: list[dict] = []
+        # A folder of its own, so two PDFs read at once cannot swap pages.
+        with tempfile.TemporaryDirectory() as folder:
+            return _extract_lyrics_from_pages(_pdf_to_images(file_path, Path(folder)), session_id)
+    result = extract_lyrics_from_image(file_path, session_id=session_id)
+    result["pages"] = 1
+    if result["lyrics"].strip() and "structured" not in result:
+        result["plain_pages"] = [1]
+    return result
 
-        for idx, page_path in enumerate(page_images, start=1):
-            try:
-                result = extract_lyrics_from_image(page_path, session_id=session_id)
-            except Exception as exc:
-                raise RuntimeError(
-                    f"Page {idx} of {len(page_images)} failed: {exc}"
-                ) from exc
-            finally:
-                page_path.unlink(missing_ok=True)
-            all_lyrics.append(result["lyrics"])
-            if result["language"].startswith("zh"):
-                language = result["language"]
-            # Concat verse lists across pages. Renumber so verse-1 on page 2
-            # becomes the next available number instead of colliding with
-            # page-1's verse 1.
-            page_struct = (result.get("structured") or {}).get("verses") or []
-            offset = merged_verses[-1]["number"] if merged_verses else 0
-            for i, v in enumerate(page_struct, start=1):
-                merged_verses.append({"number": offset + i, "lines": list(v["lines"])})
 
-        payload = {
-            "lyrics": "\n\n".join(all_lyrics),
-            "language": language,
-            "pages": len(page_images),
-        }
-        if merged_verses:
-            payload["structured"] = {"verses": merged_verses}
-        return payload
-    else:
-        result = extract_lyrics_from_image(file_path, session_id=session_id)
-        result["pages"] = 1
-        return result
+def _extract_lyrics_from_pages(page_images: list[Path], session_id: str) -> dict:
+    all_lyrics = []
+    without_labels = []
+    language = "en"
+    merged_verses: list[dict] = []
+    plain_pages: list[int] = []
+    empty_pages: list[int] = []
+
+    for idx, page_path in enumerate(page_images, start=1):
+        try:
+            result = extract_lyrics_from_image(page_path, session_id=session_id)
+        except (MissingExtraError, LLMError):
+            raise  # says what to do
+        except Exception as exc:
+            raise RuntimeError(f"Page {idx} of {len(page_images)} failed: {exc}") from exc
+        if not result["lyrics"].strip():
+            empty_pages.append(idx)
+            continue
+        all_lyrics.append(result["lyrics"])
+        if result["language"].startswith("zh"):
+            language = result["language"]
+        # Concat verse lists across pages. Renumber so verse-1 on page 2
+        # becomes the next available number instead of colliding with
+        # page-1's verse 1.
+        page_struct = (result.get("structured") or {}).get("verses") or []
+        if not page_struct:
+            plain_pages.append(idx)
+        without_labels.append(
+            "\n\n".join("\n".join(v["lines"]) for v in page_struct) or result["lyrics"])
+        offset = merged_verses[-1]["number"] if merged_verses else 0
+        for i, v in enumerate(page_struct, start=1):
+            merged_verses.append({"number": offset + i, "lines": list(v["lines"])})
+
+    payload = {
+        "lyrics": "\n\n".join(all_lyrics),
+        "language": language,
+        "pages": len(page_images),
+        "empty_pages": empty_pages,
+    }
+    if merged_verses and plain_pages:
+        # Slides made from the verses alone would leave these pages out. They are
+        # made from the text instead, where a label would become part of a slide.
+        payload["lyrics"] = "\n\n".join(without_labels)
+    elif merged_verses:
+        payload["structured"] = {"verses": merged_verses}
+    if plain_pages:
+        payload["plain_pages"] = plain_pages
+    return payload

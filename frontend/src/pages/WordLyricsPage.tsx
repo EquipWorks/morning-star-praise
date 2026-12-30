@@ -10,6 +10,7 @@ import {
 } from '../api/client';
 import { useUILanguage } from '../hooks/useLanguage';
 import { usePersistedState } from '../hooks/usePersistedState';
+import { hasStoredFile } from '../hooks/usePersistedFile';
 import ClearCurrentButton from '../components/shared/ClearCurrentButton';
 import {
   clearWordLyricsDraft,
@@ -18,6 +19,7 @@ import {
   sendToVideo,
   slidesDraftExists,
   videoDraftExists,
+  VIDEO_SCORE_FILE,
 } from '../utils/wordLyricsHandoff';
 
 const MAX_BYTES = 10 * 1024 * 1024;
@@ -74,8 +76,8 @@ const TEXT = {
     downloading: '正在生成…',
     sendSlides: '发送到幻灯片',
     sendVideo: '发送到视频',
-    overwriteSlides: '幻灯片页已有标题或歌词。要用当前歌词覆盖吗？',
-    overwriteVideo: '视频页已有标题或歌词。要用当前歌词覆盖吗？',
+    overwriteSlides: '幻灯片页已有标题、歌词或乐谱。要用当前歌曲替换吗？',
+    overwriteVideo: '视频页已有标题、歌词或乐谱。要用当前歌曲替换吗？',
     invalidType: '请选择 .docx 文件。',
     tooLarge: 'DOCX 不能超过 10 MB。',
     importFailed: '无法读取这个 DOCX。',
@@ -140,8 +142,8 @@ const TEXT = {
     downloading: 'Generating…',
     sendSlides: 'Send to Slides',
     sendVideo: 'Send to Video',
-    overwriteSlides: 'Slides already has a title or lyrics. Replace them with this song?',
-    overwriteVideo: 'Video already has a title or lyrics. Replace them with this song?',
+    overwriteSlides: 'Slides already has a title, lyrics or a score. Replace them with this song?',
+    overwriteVideo: 'Video already has a title, lyrics or a score. Replace them with this song?',
     invalidType: 'Please choose a .docx file.',
     tooLarge: 'The DOCX must be 10 MB or smaller.',
     importFailed: 'Could not read this DOCX.',
@@ -521,10 +523,11 @@ export default function WordLyricsPage() {
     navigate('/slides');
   };
 
-  const handleSendVideo = () => {
+  const handleSendVideo = async () => {
     if (!result || blockingMessages.length > 0 || reviewBlocked) return;
-    if (videoDraftExists() && !window.confirm(t.overwriteVideo)) return;
-    sendToVideo({
+    if ((videoDraftExists() || await hasStoredFile([VIDEO_SCORE_FILE]))
+      && !window.confirm(t.overwriteVideo)) return;
+    await sendToVideo({
       title: result.title_zh,
       titleEn: result.title_en,
       collectionZh: result.collection_zh,

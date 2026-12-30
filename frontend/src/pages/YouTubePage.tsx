@@ -170,6 +170,7 @@ export default function YouTubePage() {
         setFrames(result.frames);
         setWorkDir(result.work_dir);
         setSelectedFrameIndices(new Set(result.frames.map((_, i) => i)));
+        if (result.unread > 0) setError(t.unreadFrames.replace('{n}', String(result.unread)));
       }
     } catch (err: unknown) {
       const msg = getApiErrorDetail(err) || 'Failed to extract from YouTube';
@@ -218,7 +219,7 @@ export default function YouTubePage() {
         primaryFontSize ?? undefined,
         secondaryFontSize ?? undefined,
         lineSpacing ?? undefined,
-        template.paddingStyle,
+        template.paddingStyle, undefined, undefined, 'youtube',
       );
       setPreview(result.slides_preview);
       setFilename(result.filename);
@@ -243,7 +244,7 @@ export default function YouTubePage() {
         primaryFontSize ?? undefined,
         secondaryFontSize ?? undefined,
         lineSpacing ?? undefined,
-        template.paddingStyle,
+        template.paddingStyle, undefined, undefined, 'youtube',
       );
       setPreview(result.slides_preview);
       setFilename(result.filename);

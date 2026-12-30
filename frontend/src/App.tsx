@@ -1,18 +1,22 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Leo Song
+import { lazy } from 'react';
 import { BrowserRouter, Navigate, Routes, Route } from 'react-router-dom';
 import Layout from './components/layout/Layout';
-import SlidesPage from './pages/SlidesPage';
-import YouTubePage from './pages/YouTubePage';
-import OcrPage from './pages/OcrPage';
-import SongsLibraryPage from './pages/SongsLibraryPage';
-import TemplatesPage from './pages/TemplatesPage';
-import TermsPage from './pages/TermsPage';
-import PrivacyPage from './pages/PrivacyPage';
-import AboutPage from './pages/AboutPage';
-import WorshipVideoPage from './pages/WorshipVideoPage';
 import WordLyricsPage from './pages/WordLyricsPage';
 import './index.css';
+
+// Loaded when first opened, so the video editor and its player do not slow
+// down the lyrics and slides pages.
+const SlidesPage = lazy(() => import('./pages/SlidesPage'));
+const YouTubePage = lazy(() => import('./pages/YouTubePage'));
+const OcrPage = lazy(() => import('./pages/OcrPage'));
+const SongsLibraryPage = lazy(() => import('./pages/SongsLibraryPage'));
+const TemplatesPage = lazy(() => import('./pages/TemplatesPage'));
+const TermsPage = lazy(() => import('./pages/TermsPage'));
+const PrivacyPage = lazy(() => import('./pages/PrivacyPage'));
+const AboutPage = lazy(() => import('./pages/AboutPage'));
+const WorshipVideoPage = lazy(() => import('./pages/WorshipVideoPage'));
 
 function App() {
   return (

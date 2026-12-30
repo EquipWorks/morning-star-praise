@@ -14,12 +14,13 @@ import {
   type LLMSettings,
 } from '../hooks/useLLMSettings';
 import {
-  getLLMStatus,
+  forgetCapabilities,
   getOllamaModels,
   type LLMProviderInfo,
   type LLMStatusResponse,
   type OllamaModels,
 } from '../api/client';
+import { refreshLLMStatus } from '../hooks/useActiveLLM';
 
 type LLMLabels = typeof UI_TEXT['zh']['templates'];
 
@@ -33,37 +34,31 @@ const PROVIDER_MODEL_SUGGESTIONS: {
   [key: string]: { text: string[]; vision: string[] };
 } = {
   gemini: {
-    text: [
-      'gemini-3.1-flash',
-      'gemini-2.5-flash',
-      'gemini-2.5-pro',
-    ],
-    vision: [
-      'gemini-3.1-flash-image-preview',
-      'gemini-2.5-flash-image-preview',
-      'gemini-2.5-flash',
-      'gemini-2.5-pro',
-      'gemini-embedding-2',
-    ],
+    text: ['gemini-3.5-flash-lite', 'gemini-3.8-flash'],
+    vision: ['gemini-3.8-flash', 'gemini-3.5-flash-lite'],
   },
   openai: {
-    text: ['gpt-4o-mini', 'gpt-4o', 'gpt-4-turbo'],
-    vision: ['gpt-image-2-2026-04-21', 'gpt-4o', 'gpt-4o-mini', 'gpt-4-turbo'],
+    text: ['gpt-6-luna'],
+    vision: ['gpt-6-luna'],
   },
   anthropic: {
-    text: ['claude-haiku-4-5-20251001', 'claude-sonnet-4-6', 'claude-opus-4-7'],
-    vision: ['claude-sonnet-4-6', 'claude-opus-4-7', 'claude-haiku-4-5-20251001'],
+    text: ['claude-haiku-5-5', 'claude-sonnet-5-6', 'claude-opus-5-6'],
+    vision: ['claude-sonnet-5-6', 'claude-opus-5-6', 'claude-haiku-5-5'],
   },
-  qwen: { text: ['qwen-plus', 'qwen-max'], vision: ['qwen-vl-plus', 'qwen-vl-max'] },
-  glm: { text: ['glm-4-flash', 'glm-4-plus'], vision: ['glm-4v-flash', 'glm-4v-plus'] },
-  minimax: { text: ['abab6.5s-chat'], vision: ['abab6.5s-chat'] },
+  qwen: { text: ['qwen3.7-plus', 'qwen4-max'], vision: ['qwen3.7-plus'] },
+  glm: { text: ['glm-4.7-flash', 'glm-4.7'], vision: ['glm-4.6v-flash'] },
+  minimax: { text: ['MiniMax-M3', 'MiniMax-M4'], vision: ['MiniMax-M3', 'MiniMax-M4'] },
 };
 
 export default function TemplatesPage() {
   const [uiLanguage] = useUILanguage();
   const t = UI_TEXT[uiLanguage].templates;
   const { template, save: saveTemplate, reset: resetTemplate } = useTemplateDefaultsEditor();
-  const { settings: llmSettings, save: saveLLM, reset: resetLLM } = useLLMSettingsEditor();
+  const { settings: llmSettings, save, reset: resetLLM } = useLLMSettingsEditor();
+  const saveLLM = (next: LLMSettings) => {
+    save(next);
+    forgetCapabilities();
+  };
 
   // One-shot draft seeding — re-syncing on reader updates would stomp the
   // user's in-progress edits every time a sibling tab fires a storage event.
@@ -73,15 +68,16 @@ export default function TemplatesPage() {
   const [ollama, setOllama] = useState<OllamaModels | null>(null);
 
   const refreshOllama = () => {
-    getOllamaModels().then(setOllama).catch(() => setOllama(null));
+    getOllamaModels()
+      .then(setOllama)
+      .catch(() => setOllama(null))
+      // After the list, so the other pages also learn about a new model.
+      .then(() => { forgetCapabilities(); return refreshLLMStatus(); })
+      .then(setStatus)
+      .catch(() => setStatus(null));
   };
 
-  useEffect(() => {
-    Promise.all([
-      getLLMStatus().then(setStatus).catch(() => setStatus(null)),
-      getOllamaModels().then(setOllama).catch(() => setOllama(null)),
-    ]);
-  }, []);
+  useEffect(refreshOllama, []);
 
   const setTpl = <K extends keyof TemplateDefaults>(key: K, value: TemplateDefaults[K]) =>
     setTemplateDraft((d) => ({ ...d, [key]: value }));
@@ -92,6 +88,7 @@ export default function TemplatesPage() {
     if (!window.confirm(t.resetConfirm)) return;
     resetTemplate();
     resetLLM();
+    forgetCapabilities();
     setTemplateDraft(FACTORY_TEMPLATE_DEFAULTS);
     setLLMDraft(DEFAULT_LLM_SETTINGS);
   };
@@ -117,6 +114,10 @@ export default function TemplatesPage() {
         ollama={ollama}
         onRefreshOllama={refreshOllama}
         onSave={() => saveLLM(llmDraft)}
+        onUseModel={(field, model) => {
+          setLLM(field, model);
+          saveLLM({ ...llmSettings, mode: 'local', [field]: model });
+        }}
         labels={t}
       />
 
@@ -246,9 +247,13 @@ function PaddingStylePicker({
   );
 }
 
+/** Choose an installed local model and save it in one step. */
+type UseModel = (field: 'localTextModel' | 'localVisionModel', model: string) => void;
+
 function LLMSection({
-  draft, setField, status, ollama, onRefreshOllama, onSave, labels,
+  draft, setField, status, ollama, onRefreshOllama, onSave, onUseModel, labels,
 }: {
+  onUseModel: UseModel;
   draft: LLMSettings;
   setField: <K extends keyof LLMSettings>(k: K, v: LLMSettings[K]) => void;
   status: LLMStatusResponse | null;
@@ -282,6 +287,7 @@ function LLMSection({
           onChange={setField}
           ollama={ollama}
           onRefresh={onRefreshOllama}
+          onUseModel={onUseModel}
           labels={labels}
         />
       )}
@@ -451,8 +457,9 @@ function APIProviderPicker({
 }
 
 function LocalProviderPicker({
-  draft, onChange, ollama, onRefresh, labels,
+  draft, onChange, ollama, onRefresh, onUseModel, labels,
 }: {
+  onUseModel: UseModel;
   draft: LLMSettings;
   onChange: <K extends keyof LLMSettings>(k: K, v: LLMSettings[K]) => void;
   ollama: OllamaModels | null;
@@ -461,6 +468,11 @@ function LocalProviderPicker({
 }) {
   const textOptions = ollama?.available ? ollama.text : [];
   const visionOptions = ollama?.available ? ollama.vision : [];
+  const automaticLabel = (model: string | undefined) =>
+    ollama?.available
+      ? labels.modelAutomatic(model && !textOptions.includes(model)
+        ? `${model} (${labels.modelNotInstalled})` : model || '')
+      : labels.modelPlaceholderDefault;
 
   return (
     <div className="space-y-4">
@@ -485,22 +497,81 @@ function LocalProviderPicker({
         </button>
       </div>
 
+      {ollama && !ollama.vision.includes(ollama.recommended) && (
+        <p className="text-xs text-slate-400">
+          {labels.modelRecommended}{' '}
+          <code className="text-slate-200 select-all">ollama pull {ollama.recommended}</code>
+        </p>
+      )}
+
       <div className="grid grid-cols-2 gap-4">
         <ModelDropdown
           label={labels.textModel}
           value={draft.localTextModel}
           options={textOptions}
-          placeholder={labels.modelPlaceholderDefault}
+          placeholder={automaticLabel(ollama?.automatic.text)}
+          missingLabel={ollama?.available ? labels.modelNotInstalled : undefined}
           onChange={(v) => onChange('localTextModel', v)}
         />
         <ModelDropdown
           label={labels.visionModel}
           value={draft.localVisionModel}
           options={visionOptions}
-          placeholder={labels.modelPlaceholderDefault}
+          placeholder={automaticLabel(ollama?.automatic.vision)}
+          missingLabel={ollama?.available ? labels.modelNotInstalled : undefined}
           onChange={(v) => onChange('localVisionModel', v)}
         />
       </div>
+
+      {ollama?.available && (
+        <NoAutomaticModel draft={draft} ollama={ollama} onUseModel={onUseModel} labels={labels} />
+      )}
+    </div>
+  );
+}
+
+/** Says why nothing was chosen automatically and offers what is installed. */
+function NoAutomaticModel({
+  draft, ollama, onUseModel, labels,
+}: {
+  draft: LLMSettings;
+  ollama: OllamaModels;
+  onUseModel: UseModel;
+  labels: LLMLabels;
+}) {
+  const kinds = ([
+    { field: 'localTextModel', label: labels.textModel, automatic: ollama.automatic.text, can: ollama.text },
+    { field: 'localVisionModel', label: labels.visionModel, automatic: ollama.automatic.vision, can: ollama.vision },
+  ] as const).filter((k) => !k.automatic && !draft[k.field]);
+  if (kinds.length === 0) return null;
+
+  return (
+    <div className="rounded-lg border border-amber-700/50 bg-amber-900/10 px-4 py-3 text-xs text-amber-200 space-y-3">
+      <p>{labels.noAutomaticModel(ollama.memory_gb, ollama.recommended)}</p>
+      {kinds.map((kind) => {
+        const offered = ollama.installed.filter((m) => kind.can.includes(m.name));
+        return (
+          <div key={kind.field} className="space-y-1.5">
+            <p className="text-slate-300">{kind.label}</p>
+            {offered.length === 0 && <p>{labels.noInstalledModel}</p>}
+            {offered.map((m) => (
+              <div key={m.name} className="flex flex-wrap items-center gap-2">
+                <code className="text-slate-200">{m.name}</code>
+                <span className="text-slate-400">
+                  {m.min_gb === null ? labels.modelNotTested : m.min_gb > 0 && labels.modelRecommendedFrom(m.min_gb)}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => onUseModel(kind.field, m.name)}
+                  className="rounded bg-slate-700 hover:bg-slate-600 text-slate-100 px-2 py-1"
+                >
+                  {labels.useThisModel}
+                </button>
+              </div>
+            ))}
+          </div>
+        );
+      })}
     </div>
   );
 }
@@ -615,8 +686,10 @@ function ProviderSelect({
 }
 
 function ModelDropdown({
-  label, value, options, placeholder, onChange,
+  label, value, options, placeholder, missingLabel, onChange,
 }: {
+  /** Set when the list is known, to mark a choice that is not in it. */
+  missingLabel?: string;
   label: string;
   value: string;
   options: string[];
@@ -637,7 +710,9 @@ function ModelDropdown({
       >
         <option value="">{placeholder}</option>
         {effective.map((m) => (
-          <option key={m} value={m}>{m}</option>
+          <option key={m} value={m}>
+            {missingLabel && !options.includes(m) ? `${m} (${missingLabel})` : m}
+          </option>
         ))}
       </select>
     </div>

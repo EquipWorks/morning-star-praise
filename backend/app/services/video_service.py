@@ -7,7 +7,7 @@ Pipeline:
   2. `align_chunks_to_timeline` maps user lyric chunks to whisper-derived
      times via a cumulative-character interpolation curve.
   3. `render_via_remotion` copies audio + backgrounds into a per-job public
-     directory, writes `props.json`, and invokes `npx remotion render` on the
+     directory, writes `props.json`, and invokes the Remotion CLI on the
      WorshipVideo composition to produce the MP4.
   4. `write_srt` emits a matching SRT file alongside the MP4.
 
@@ -31,6 +31,7 @@ from pathlib import Path
 from typing import Callable, Optional
 
 from app.config import settings
+from app.optional import npm_ci_command, require
 from app.services.chinese_service import is_cjk_char
 
 logger = logging.getLogger(__name__)
@@ -75,6 +76,7 @@ def _get_whisper_model():
         return _whisper_model
     with _whisper_model_lock:
         if _whisper_model is None:
+            require("video")
             from faster_whisper import WhisperModel
 
             logger.info(
@@ -1002,8 +1004,17 @@ def render_via_remotion(
     if on_progress:
         on_progress("Encoding video with Remotion", 85)
 
+    # Call the CLI through node: on Windows "npx" is a batch file that
+    # subprocess cannot start by that name.
+    node = shutil.which("node")
+    remotion_cli = project_dir / "node_modules" / "@remotion" / "cli" / "remotion-cli.js"
+    if not node or not remotion_cli.is_file():
+        raise RuntimeError(
+            "The video renderer is not installed. Install Node.js 22.12 or newer, "
+            f"then run in the project folder: {npm_ci_command('remotion')}"
+        )
     cmd = [
-        "npx", "remotion", "render",
+        node, str(remotion_cli), "render",
         "src/index.ts",
         "WorshipVideo",
         str(output_path),
@@ -1026,6 +1037,8 @@ def render_via_remotion(
         cwd=str(project_dir),
         capture_output=True,
         text=True,
+        encoding="utf-8",
+        errors="replace",
         timeout=settings.REMOTION_RENDER_TIMEOUT_SEC,
     )
     if result.returncode != 0:
@@ -1053,19 +1066,15 @@ def _sanitize_stem(stem: str, default: str = "worship_video") -> str:
     return cleaned[:80]
 
 
-def _unique_output_path(output_dir: Path, stem: str, suffix: str) -> Path:
-    """Return a Path inside ``output_dir`` that doesn't collide with an
-    existing file: tries ``stem.suffix`` first, then ``stem_2.suffix``, etc.
-    """
-    candidate = output_dir / f"{stem}{suffix}"
-    if not candidate.exists():
-        return candidate
-    counter = 2
+def _unique_output_paths(output_dir: Path, stem: str) -> tuple[Path, Path]:
+    """The MP4 and SRT for one video. They always share a name, so the subtitles
+    can be found from the video: ``stem``, then ``stem_2`` and so on."""
+    name, counter = stem, 2
     while True:
-        candidate = output_dir / f"{stem}_{counter}{suffix}"
-        if not candidate.exists():
-            return candidate
-        counter += 1
+        video, srt = output_dir / f"{name}.mp4", output_dir / f"{name}.srt"
+        if not video.exists() and not srt.exists():
+            return video, srt
+        name, counter = f"{stem}_{counter}", counter + 1
 
 
 @dataclass
@@ -1465,8 +1474,7 @@ def build_video_from_plan(
             )
 
     stem = _sanitize_stem(output_stem) if output_stem else f"worship_video_{uuid.uuid4().hex[:8]}"
-    video_path = _unique_output_path(output_dir, stem, ".mp4")
-    srt_path = _unique_output_path(output_dir, stem, ".srt")
+    video_path, srt_path = _unique_output_paths(output_dir, stem)
 
     render_via_remotion(
         audio_path=audio_path,

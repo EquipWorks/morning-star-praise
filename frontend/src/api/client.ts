@@ -3,10 +3,15 @@
 import axios from 'axios';
 import type { BackgroundInfo, LyricsParseResponse, PPTGenerateResponse, SlideData } from '../types';
 import { currentLLMSettings, resolveLLMHeaders } from '../hooks/useLLMSettings';
+import { takePageSnapshot, type PptSourcePage } from '../utils/pageSnapshot';
 
 const api = axios.create({
   baseURL: '/api',
 });
+
+// A large local model without a graphics card can take minutes for one page.
+// Matches the limit in backend/app/services/llm_service.py.
+const AI_TIMEOUT_MS = 3_600_000;
 
 export function getApiErrorDetail(error: unknown): string | undefined {
   if (!axios.isAxiosError<{ detail?: unknown }>(error)) {
@@ -181,8 +186,15 @@ export async function generatePPT(
   paddingStyle: 'dark' | 'light' = 'dark',
   sheet?: { sessionId: string; cropNames: string[] },
   titleMetadata?: TitleMetadata,
+  /** The page asking, so the Songs Library can keep the result and reopen it. */
+  sourcePage?: PptSourcePage,
 ): Promise<PPTGenerateResponse> {
   const { data } = await api.post<PPTGenerateResponse>('/ppt/generate', {
+    source_page: sourcePage,
+    // "Regenerate" makes new slides and sends them before the page has stored them.
+    input_snapshot: sourcePage === 'lyrics'
+      ? { ...takePageSnapshot(sourcePage), slides }
+      : sourcePage && takePageSnapshot(sourcePage),
     title,
     title_en: titleMetadata?.titleEn,
     collection_zh: titleMetadata?.collectionZh,
@@ -222,6 +234,31 @@ export interface SheetAnalyzeResponse {
   crops: SheetCrop[];
 }
 
+export async function uploadBackground(file: File, tags: string): Promise<BackgroundInfo> {
+  const formData = new FormData();
+  formData.append('file', file);
+  if (tags) formData.append('tags', tags);
+  const { data } = await api.post<BackgroundInfo>('/backgrounds/upload', formData);
+  return data;
+}
+
+export interface OcrExtractResponse {
+  lyrics: string;
+  language: string;
+  pages: number;
+  structured?: { verses: { number: number; lines: string[] }[] };
+  /** Pages read without verses while others had them, to be checked. */
+  plain_pages: number[];
+  empty_pages: number[];
+}
+
+export async function extractLyricsFromScore(file: File): Promise<OcrExtractResponse> {
+  const formData = new FormData();
+  formData.append('file', file);
+  const { data } = await api.post<OcrExtractResponse>('/ocr/extract', formData);
+  return data;
+}
+
 export async function uploadSheet(file: File): Promise<{ session_id: string; filename: string }> {
   const form = new FormData();
   form.append('file', file);
@@ -244,7 +281,7 @@ export async function analyzeSheet(
   form.append('num_chunks', String(numChunks));
   form.append('mode', mode);
   const { data } = await api.post<SheetAnalyzeResponse>('/sheet/analyze', form, {
-    timeout: 600_000,
+    timeout: AI_TIMEOUT_MS,
   });
   return data;
 }
@@ -297,6 +334,8 @@ export interface YouTubeFramesResponse {
   title: string;
   frames: FrameInfo[];
   work_dir: string;
+  /** Pictures the image model failed on. */
+  unread: number;
 }
 
 export async function extractYouTubeLyrics(
@@ -364,7 +403,6 @@ export async function getUsage(sessionId: string): Promise<UsageSummary> {
   return data;
 }
 
-// Translation — Gemini can take ~10-30s on long prompts, but must not hang forever
 export async function translateLyrics(
   text: string,
   target: 'en' | 'zh-hans' | 'zh-hant' = 'en',
@@ -375,7 +413,7 @@ export async function translateLyrics(
   const { data } = await api.post<{ text: string }>(
     '/lyrics/translate',
     { text, target, title, composer, session_id: sessionId },
-    { timeout: 90_000 }
+    { timeout: AI_TIMEOUT_MS }
   );
   return data.text;
 }
@@ -699,6 +737,8 @@ export interface LibraryItem {
 }
 
 export interface LibraryItemDetail extends LibraryItem {
+  /** Subtitles of a video, when they are still there. */
+  srt_filename: string | null;
   file_exists: boolean;
   analysis_exists: boolean;
 }
@@ -753,9 +793,42 @@ export interface OllamaModels {
   error?: string;
   text: string[];
   vision: string[];
+  /** Model that suits this computer's memory; reads text and images. */
+  recommended: string;
+  /** Rounded; 0 when it could not be read. */
+  memory_gb: number;
+  /** What a blank setting uses; '' when nothing installed suits this computer. */
+  automatic: { text: string; vision: string };
+  /** `min_gb`: recommended from this much memory; null = not tested with this app. */
+  installed: { name: string; min_gb: number | null }[];
 }
 
 export async function getOllamaModels(): Promise<OllamaModels> {
   const { data } = await api.get<OllamaModels>('/llm/ollama-models');
   return data;
+}
+
+export interface FeatureStatus {
+  feature: 'slides' | 'video' | 'sheet' | 'sheet-omr' | 'youtube' | 'youtube-frames' | 'llm' | 'llm-images' | 'library' | 'mcp';
+  ready: boolean;
+  to_fix: string[];
+}
+
+let _capabilities: Promise<FeatureStatus[]> | null = null;
+
+/** Optional parts only change when the server restarts, and the model when
+ *  Settings are saved, so ask once until then. */
+export function getCapabilities(): Promise<FeatureStatus[]> {
+  _capabilities ??= api
+    .get<{ features: FeatureStatus[] }>('/capabilities')
+    .then(({ data }) => data.features)
+    .catch((error) => {
+      _capabilities = null;
+      throw error;
+    });
+  return _capabilities;
+}
+
+export function forgetCapabilities(): void {
+  _capabilities = null;
 }
