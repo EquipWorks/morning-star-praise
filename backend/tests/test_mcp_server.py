@@ -39,7 +39,8 @@ def test_starts_as_a_program_and_answers_over_stdio():
     ))
     result = ask(server, "preview_slides", lyrics=LYRICS)
     assert not result.is_error
-    assert result.structured_content["result"][0] == "奇异恩典，何等甘甜\n我罪已得赦免"
+    assert result.structured_content["warnings"] == []
+    assert result.structured_content["slides"][0] == "奇异恩典，何等甘甜\n我罪已得赦免"
 
 
 def test_creates_a_deck_inside_its_own_folder_only(folder):
@@ -48,6 +49,12 @@ def test_creates_a_deck_inside_its_own_folder_only(folder):
     saved = Path(result.structured_content["file"])
     assert saved.parent == folder
     assert len(Presentation(str(saved)).slides) == 3
+
+
+def test_different_verse_counts_are_pointed_out(folder):
+    for tool, title in (("preview_slides", {}), ("create_slides", {"title": "恩典"})):
+        result = ask(mcp_server.mcp, tool, lyrics=LYRICS, translation="Amazing grace", **title)
+        assert "2 verses and the translation has 1" in result.structured_content["warnings"][0]
 
 
 def test_never_replaces_an_earlier_deck(folder):

@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import shutil
 import socket
 import subprocess
@@ -29,11 +30,35 @@ def _emit(args: argparse.Namespace, data: dict, text: str) -> None:
 
 def _read_text(source: str) -> str:
     if source == "-":
-        return sys.stdin.read()
+        text = sys.stdin.read()
+        if text.isascii() and re.search(r"^[\s,.!;:]*\?\s?\?[?\s,.!;:]*$", text, re.MULTILINE):
+            raise ValueError(
+                "The text arrived as question marks. Windows PowerShell does this to Chinese in a "
+                "pipe. Save the lyrics as a UTF-8 file and give its name instead of -."
+            )
+        return text
     try:
         return Path(source).read_text(encoding="utf-8-sig")
     except UnicodeDecodeError as exc:
         raise ValueError(f"{source} is not UTF-8 text. Save it again with UTF-8 encoding.") from exc
+
+
+_ALREADY_THERE = "{} already exists; add --force to replace it"
+
+
+def _save(made: Path, output: Path, *, replace: bool) -> None:
+    """Move the finished file. Checks again for an existing one, because another
+    program may have written it in the meantime."""
+    if replace:
+        shutil.move(made, output)
+        return
+    try:
+        with open(made, "rb") as source, open(output, "xb") as target:
+            shutil.copyfileobj(source, target)
+    except FileExistsError as exc:
+        raise FileExistsError(_ALREADY_THERE.format(output)) from exc
+    finally:
+        made.unlink(missing_ok=True)
 
 
 def cmd_slides(args: argparse.Namespace) -> int:
@@ -66,15 +91,20 @@ def cmd_slides(args: argparse.Namespace) -> int:
         if output.is_dir():
             output /= default_name
         if output.exists() and not args.force:
-            raise deck_service.DeckError(f"{output} already exists; add --force to replace it")
+            raise FileExistsError(_ALREADY_THERE.format(output))
         filename, slides = deck_service.save_deck(deck)
         output.parent.mkdir(parents=True, exist_ok=True)
-        shutil.move(settings.OUTPUT_DIR / filename, output)
+        _save(settings.OUTPUT_DIR / filename, output, replace=args.force)
 
     texts = [slide.text for slide in slides]
+    warnings = deck_service.warnings(deck)
+    if not args.json:
+        for warning in warnings:
+            print(f"Warning: {warning}", file=sys.stderr)
     _emit(
         args,
-        {"ok": True, "output": str(output) if output else None, "title": deck.title, "slides": texts},
+        {"ok": True, "output": str(output) if output else None, "title": deck.title,
+         "slides": texts, "warnings": warnings},
         "\n\n---\n\n".join(texts) if output is None
         else f"Saved {output} ({len(texts)} lyric slides and a title slide)",
     )
@@ -143,7 +173,8 @@ def cmd_serve(args: argparse.Namespace) -> int:
     from app.config import settings
 
     port = args.port or settings.BACKEND_PORT
-    with socket.socket() as probe:
+    family = socket.AF_INET6 if ":" in settings.BACKEND_HOST else socket.AF_INET
+    with socket.socket(family) as probe:
         if sys.platform != "win32":  # there it would hide a port that is in use
             probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         try:
@@ -227,7 +258,12 @@ def main(argv: list[str] | None = None) -> int:
             stream.reconfigure(encoding="utf-8")
     as_json = "--json" in (sys.argv[1:] if argv is None else argv)
 
-    from app.services.deck_service import ReviewRequiredError
+    try:
+        from app.services.deck_service import ReviewRequiredError
+    except ValueError as exc:  # a setting in backend/.env that cannot be read
+        print(json.dumps({"ok": False, "error": str(exc)}) if as_json else f"Error: {exc}",
+              file=sys.stdout if as_json else sys.stderr)
+        return EXIT_BAD_INPUT
 
     try:
         args = build_parser().parse_args(argv)

@@ -86,6 +86,18 @@ def split_slides(deck: Deck) -> list[SlideData]:
     return slides
 
 
+def warnings(deck: Deck) -> list[str]:
+    """Things a person should check before using the slides."""
+    verses, translated = (
+        len([v for v in re.split(r"\n\s*\n", text) if v.strip()])
+        for text in (deck.lyrics, deck.translation)
+    )
+    if translated and verses != translated:
+        return [f"The lyrics have {verses} verses and the translation has {translated}, "
+                "so lines may be paired wrongly. Check the slides."]
+    return []
+
+
 def background_ids(names: tuple[str, ...]) -> list[int]:
     """Look up backgrounds by file name; without names, use the still landscapes.
 

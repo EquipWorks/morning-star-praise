@@ -1,13 +1,19 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Leo Song
+import io
 import json
+import os
 import socket
+import subprocess
+import sys
+from pathlib import Path
 
 import pytest
 from docx import Document
 from pptx import Presentation
 
 from app import cli
+from app.config import settings
 from app.services import deck_service
 
 ZH = "奇异恩典，何等甘甜\n我罪已得赦免\n\n前我失丧，今被寻回\n瞎眼今得看见\n"
@@ -121,3 +127,68 @@ def test_busy_port_is_not_mistaken_for_a_review(monkeypatch, capsys):
         code = cli.main(["serve", "--no-open", "--port", str(other.getsockname()[1])])
     assert code == cli.EXIT_BAD_INPUT
     assert "already be running" in capsys.readouterr().err
+
+
+def test_file_written_in_the_meantime_is_kept(tmp_path, capsys, monkeypatch):
+    (tmp_path / "zh.txt").write_text(ZH, encoding="utf-8")
+    out = tmp_path / "deck.pptx"
+    make = deck_service.save_deck
+
+    def slowly(deck):
+        out.write_bytes(b"from another program")
+        return make(deck)
+
+    monkeypatch.setattr(deck_service, "save_deck", slowly)
+    code, result = run(capsys, "slides", str(tmp_path / "zh.txt"), "-o", str(out))
+    assert code == cli.EXIT_BAD_INPUT
+    assert "--force" in result["error"]
+    assert out.read_bytes() == b"from another program"
+
+
+@pytest.mark.parametrize("english, warned", [(EN, False), (EN.split("\n\n")[0], True)])
+def test_different_verse_counts_are_pointed_out(tmp_path, capsys, english, warned):
+    (tmp_path / "zh.txt").write_text(ZH, encoding="utf-8")
+    (tmp_path / "en.txt").write_text(english, encoding="utf-8")
+    code, result = run(capsys, "slides", str(tmp_path / "zh.txt"), "--translation",
+                       str(tmp_path / "en.txt"), "--dry-run")
+    assert code == 0
+    assert bool(result["warnings"]) is warned
+
+
+@pytest.mark.parametrize("text, lost", [
+    ("????,????\n??????\n", True), ("Amazing grace\n????\n", True),
+    ("Were you there?\nWho is this?? The King\n", False), ("你在那里吗？\n??\n", False),
+])
+def test_chinese_lost_in_a_pipe_is_not_made_into_slides(monkeypatch, capsys, text, lost):
+    monkeypatch.setattr(cli.sys, "stdin", io.StringIO(text))
+    code, result = run(capsys, "slides", "-", "--dry-run")
+    assert code == (cli.EXIT_BAD_INPUT if lost else 0)
+    assert ("question marks" in result.get("error", "")) is lost
+
+
+@pytest.mark.parametrize("host", ["127.0.0.1", "::1"])
+def test_serve_listens_where_the_settings_say(monkeypatch, host):
+    import uvicorn
+
+    started = []
+    monkeypatch.setattr(cli, "_build_pages", lambda folder: None)
+    monkeypatch.setattr(uvicorn, "run", lambda app, **options: started.append(options["host"]))
+    if host != "127.0.0.1":  # the default is not set here, so that it is checked
+        monkeypatch.setattr(settings, "BACKEND_HOST", host)
+    with socket.socket(socket.AF_INET6 if ":" in host else socket.AF_INET) as probe:
+        try:
+            probe.bind((host, 0))
+        except OSError:
+            pytest.skip("this computer has no IPv6")
+        port = probe.getsockname()[1]
+    assert cli.main(["serve", "--no-open", "--port", str(port)]) == 0
+    assert started == [host]
+
+
+def test_wrong_number_in_the_settings_is_json_too():
+    result = subprocess.run(
+        [sys.executable, "-m", "app.cli", "doctor", "--json"], capture_output=True, text=True,
+        cwd=Path(cli.__file__).parents[1], env={**os.environ, "BACKEND_PORT": "eight"},
+    )
+    assert result.returncode == cli.EXIT_BAD_INPUT
+    assert "BACKEND_PORT" in json.loads(result.stdout)["error"]

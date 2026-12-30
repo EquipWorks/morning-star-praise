@@ -37,9 +37,13 @@ Translation = Annotated[str, Field(description="Second language: same verses, sa
 MaxLines = Annotated[int, Field(ge=0, le=16, description="Lines per slide; 0 = automatic")]
 
 
-class SavedDeck(TypedDict):
-    file: str
+class Preview(TypedDict):
     slides: list[str]
+    warnings: list[str]  # to show the user
+
+
+class SavedDeck(Preview):
+    file: str
 
 
 def _split(deck: deck_service.Deck) -> list[str]:
@@ -50,9 +54,10 @@ def _split(deck: deck_service.Deck) -> list[str]:
 
 
 @mcp.tool()
-def preview_slides(lyrics: Lyrics, translation: Translation = "", max_lines: MaxLines = 0) -> list[str]:
+def preview_slides(lyrics: Lyrics, translation: Translation = "", max_lines: MaxLines = 0) -> Preview:
     """Show the text of each lyric slide without creating a file."""
-    return _split(deck_service.Deck("", lyrics, translation, max_lines=max_lines))
+    deck = deck_service.Deck("", lyrics, translation, max_lines=max_lines)
+    return {"slides": _split(deck), "warnings": deck_service.warnings(deck)}
 
 
 @mcp.tool()
@@ -81,7 +86,10 @@ def create_slides(
     settings.AGENT_OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
     saved = settings.AGENT_OUTPUT_DIR / f"{deck_service.file_stem(title)}-{uuid.uuid4().hex[:6]}.pptx"
     shutil.move(settings.OUTPUT_DIR / filename, saved)
-    return {"file": str(saved), "slides": [slide.text for slide in slides]}
+    return {
+        "file": str(saved), "slides": [slide.text for slide in slides],
+        "warnings": deck_service.warnings(deck),
+    }
 
 
 @mcp.tool()
