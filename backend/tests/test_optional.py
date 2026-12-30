@@ -8,7 +8,8 @@ from fastapi.testclient import TestClient
 
 from app import main, optional
 from app.config import settings
-from app.services import ppt_service
+from app.main import app
+from app.services import library_service, ppt_service
 
 client = TestClient(main.app)
 
@@ -90,3 +91,32 @@ def test_page_requests_never_reach_for_another_computer(tmp_path, monkeypatch, u
         )
     asyncio.run(main.frontend(url.replace("%5C", "\\").removeprefix("/")))
     assert touched and not [p for p in touched if "other-computer" in p]
+
+
+def test_saved_songs_keep_their_files_when_the_library_cannot_be_read(tmp_path, monkeypatch):
+    work = tmp_path / "uploads" / "video_jobs"
+    saved = [tmp_path / "output" / "song.pptx", work / "analyses" / "a1" / "plan.json"]
+    for file in saved:
+        file.parent.mkdir(parents=True)
+        file.write_text("x")
+    for path in tmp_path.rglob("*"):
+        os.utime(path, (0, 0))
+    for name, folder in (
+        ("OUTPUT_DIR", "output"), ("UPLOADS_DIR", "uploads"), ("VIDEO_WORK_DIR", "uploads/video_jobs"),
+        ("EXTRACTED_BG_DIR", "uploads/extracted_bgs"),
+    ):
+        monkeypatch.setattr(settings, name, tmp_path / folder)
+
+    def unreadable():
+        raise ConnectionError("database is down")
+
+    monkeypatch.setattr(library_service, "referenced_artifacts", unreadable)
+    with TestClient(app):
+        assert all(file.is_file() for file in saved)
+
+    # Readable again: what the library uses stays, the rest is cleaned up.
+    monkeypatch.setattr(library_service, "referenced_artifacts", lambda: (set(), {"a1"}))
+    for path in tmp_path.rglob("*"):
+        os.utime(path, (0, 0))
+    with TestClient(app):
+        assert [file.is_file() for file in saved] == [False, True]

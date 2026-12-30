@@ -92,23 +92,32 @@ async def lifespan(app: FastAPI):
     # so 'Download' and 'Resume session' stay alive for persisted history.
     protected_files: set[str] = set()
     protected_analyses: set[str] = set()
+    library_readable = True
     try:
         from app.services import library_service
         library_files, library_analyses = library_service.referenced_artifacts()
         protected_files.update(library_files)
         protected_analyses.update(library_analyses)
     except Exception:
-        logger.exception("Could not read library artifact references during cleanup")
+        library_readable = False
+        logger.warning("Songs Library is not readable, so old results are kept", exc_info=True)
     try:
         draft_files, draft_analyses = videos.referenced_draft_artifacts()
         protected_files.update(draft_files)
         protected_analyses.update(draft_analyses)
     except Exception:
         logger.exception("Could not read browser draft references during cleanup")
-    _cleanup_old_files(settings.OUTPUT_DIR, settings.OUTPUT_CLEANUP_HOURS, protected_files)
-    _cleanup_old_files(settings.UPLOADS_DIR, settings.OUTPUT_CLEANUP_HOURS)
+    # Saved songs must not lose their files because the database is down or
+    # its driver is not installed.
+    if library_readable:
+        _cleanup_old_files(settings.OUTPUT_DIR, settings.OUTPUT_CLEANUP_HOURS, protected_files)
+        _cleanup_old_files(
+            settings.VIDEO_WORK_DIR, settings.OUTPUT_CLEANUP_HOURS, protected_analyses,
+        )
+    # The video folder is inside uploads but has its own sweep above, which
+    # knows what is still in use.
     _cleanup_old_files(
-        settings.VIDEO_WORK_DIR, settings.OUTPUT_CLEANUP_HOURS, protected_analyses,
+        settings.UPLOADS_DIR, settings.OUTPUT_CLEANUP_HOURS, {settings.VIDEO_WORK_DIR.name},
     )
     _cleanup_old_files(settings.EXTRACTED_BG_DIR, settings.OUTPUT_CLEANUP_HOURS)
 

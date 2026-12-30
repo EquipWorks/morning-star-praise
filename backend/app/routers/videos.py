@@ -565,7 +565,12 @@ def clear_analysis_draft(analysis_id: str):
 
     from app.services import library_service
 
-    protected_files, protected_analyses = library_service.referenced_artifacts()
+    try:
+        protected_files, protected_analyses = library_service.referenced_artifacts()
+    except Exception:
+        logger.warning("Songs Library is not readable, so the files are kept", exc_info=True)
+        _draft_marker_path(analysis_dir).unlink(missing_ok=True)
+        return {"cleared": True}
     draft_outputs = _read_draft_outputs(analysis_dir)
     for filename in draft_outputs - protected_files:
         output_path = (settings.OUTPUT_DIR / filename).resolve()

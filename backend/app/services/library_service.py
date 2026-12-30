@@ -134,22 +134,19 @@ def delete_item(item_id: int) -> bool:
 
 def referenced_artifacts() -> tuple[set[str], set[str]]:
     """Return (filenames, analysis_ids) referenced by library rows — both must
-    survive the cleanup sweep so 'Download' and 'Resume session' stay alive."""
+    survive the cleanup sweep so 'Download' and 'Resume session' stay alive.
+
+    Raises when a database is configured but cannot be read: "unknown" must
+    not look like "nothing is referenced" to a caller about to delete files."""
     if not _db_available():
         return set(), set()
-    try:
-        from app.database import get_db
+    from app.database import get_db
 
-        with get_db() as conn:
-            rows = conn.execute(
-                "SELECT filename, analysis_id FROM ppt_library"
-            ).fetchall()
-            filenames = {r["filename"] for r in rows if r.get("filename")}
-            analysis_ids = {r["analysis_id"] for r in rows if r.get("analysis_id")}
-            return filenames, analysis_ids
-    except Exception as e:
-        logger.warning("library referenced_artifacts failed: %s", e)
-        return set(), set()
+    with get_db() as conn:
+        rows = conn.execute("SELECT filename, analysis_id FROM ppt_library").fetchall()
+    filenames = {r["filename"] for r in rows if r.get("filename")}
+    analysis_ids = {r["analysis_id"] for r in rows if r.get("analysis_id")}
+    return filenames, analysis_ids
 
 
 def _row_to_dict(row: dict) -> dict:
