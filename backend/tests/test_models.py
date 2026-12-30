@@ -4,7 +4,11 @@
 import base64
 import io
 import json
+import os
+import subprocess
 import sys
+import threading
+from http.server import BaseHTTPRequestHandler, HTTPServer
 from types import ModuleType, SimpleNamespace
 
 import pytest
@@ -175,7 +179,8 @@ def test_chosen_model_that_is_not_installed_is_named(ollama, monkeypatch):
 
 @pytest.mark.parametrize("address", [
     "http://church:s3cret%40word@127.0.0.1:9/v1", "http://church:s3cret/word@127.0.0.1:9/v1",
-    "http://church:s3cret@[bad/v1",
+    "http://church:s3cret@[bad/v1", "http://church:s3cret#word@127.0.0.1:9/v1",
+    "http://church:s3cret?word@127.0.0.1:9/v1", "http://church@s3cret:word/v1",
 ])
 def test_login_in_the_ollama_address_is_never_shown(monkeypatch, caplog, address):
     def refuse(*args, **kwargs):
@@ -189,7 +194,9 @@ def test_login_in_the_ollama_address_is_never_shown(monkeypatch, caplog, address
     local = {"X-LLM-Text-Provider": "ollama"}
     shown = [api.get("/api/llm/ollama-models").text, api.get("/api/llm/status").text,
              api.post("/api/lyrics/translate", json={"text": "a"}, headers=local).text, caplog.text]
-    assert "Ollama is not answering" in shown[0]
+    monkeypatch.setattr(settings, "LLM_TEXT_MODEL", "my-model")  # asks the model at once
+    shown += [api.post("/api/lyrics/translate", json={"text": "a"}, headers=local).text, caplog.text]
+    assert "Ollama is not answering" in shown[0] or "OLLAMA_BASE_URL cannot be read" in shown[0]
     assert not [text for text in shown if "s3cret" in text or "word" in text.replace("password", "")]
 
 
@@ -202,6 +209,42 @@ def test_login_in_the_ollama_address_is_used(monkeypatch):
     assert requests[0].full_url == "http://localhost:1234/api/tags"
     login = requests[0].get_header("Authorization").removeprefix("Basic ")
     assert base64.b64decode(login) == b"church:s3cret@word"
+
+
+def test_login_in_the_ollama_address_is_a_header_for_models_too(monkeypatch, caplog):
+    pytest.importorskip("openai")
+    seen = []
+
+    class Server(BaseHTTPRequestHandler):
+        def do_POST(self):
+            seen.append((self.path, self.headers.get_all("Authorization")))
+            self.send_error(404)
+
+        def log_message(self, *args):
+            pass
+
+    server = HTTPServer(("127.0.0.1", 0), Server)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    monkeypatch.setattr(settings, "OLLAMA_BASE_URL",
+                        f"http://church:s3cret%40word@127.0.0.1:{server.server_port}/v1/")
+    caplog.set_level("INFO")
+    try:
+        with pytest.raises(llm_service.LLMError):
+            llm_service._openai_compat_chat("ollama", "m", "p")
+    finally:
+        server.shutdown()
+        server.server_close()
+    assert seen == [("/v1/chat/completions",
+                     ["Basic " + base64.b64encode(b"church:s3cret@word").decode()])]
+    assert "chat/completions" in caplog.text and "s3cret" not in caplog.text
+
+
+def test_minimax_region_can_be_set():
+    code = "from app.services import llm_service as s; print(s._OPENAI_COMPAT_BASE_URLS['minimax'])"
+    r = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True,
+                       cwd=settings.UPLOADS_DIR.parent,
+                       env={**os.environ, "MINIMAX_BASE_URL": "https://example.test/v1"})
+    assert r.stdout.strip() == "https://example.test/v1"
 
 
 def test_configured_model_wins(ollama, monkeypatch):

@@ -153,7 +153,7 @@ _OPENAI_COMPAT_BASE_URLS = {
     "minimax": settings.MINIMAX_BASE_URL,
     "qwen": "https://dashscope-intl.aliyuncs.com/compatible-mode/v1",
     "glm": "https://open.bigmodel.cn/api/paas/v4",
-    "ollama": settings.OLLAMA_BASE_URL,
+    "ollama": "",  # see _ollama_address
 }
 
 
@@ -190,10 +190,21 @@ _INSTALLED_TTL_SEC = 30
 _installed_cache: tuple[float, set[str]] | None = None
 
 
-def _ollama_server() -> tuple[str, dict[str, str]]:
-    """Address of Ollama's own API, safe to show, and the headers for a login in
-    OLLAMA_BASE_URL. The login itself must not reach an error, a page or a log."""
-    url = urlsplit(settings.OLLAMA_BASE_URL.strip().rstrip("/").removesuffix("/v1"))
+def _ollama_address() -> tuple[str, dict[str, str]]:
+    """OLLAMA_BASE_URL without its login, safe to show, and the headers for that
+    login. Every request must use these, so that the login itself cannot reach
+    an error, a page or a log."""
+    try:
+        url = urlsplit(settings.OLLAMA_BASE_URL.strip().rstrip("/"))
+        _ = url.port
+        clear = "@" not in url.path + url.query + url.fragment
+    except ValueError:
+        clear = False
+    if not clear:
+        raise LLMError(
+            "The address in OLLAMA_BASE_URL cannot be read. In a login, write special "
+            "characters the way web addresses do, for example %23 for # and %2F for /."
+        )
     login, _, host = url.netloc.rpartition("@")
     headers = {}
     if login:
@@ -203,9 +214,9 @@ def _ollama_server() -> tuple[str, dict[str, str]]:
 
 def ask_ollama(path: str, payload: dict | None = None, timeout: float = 5) -> dict:
     """One request to Ollama's own API (``/api/...``)."""
-    base = "@"
+    base, headers = _ollama_address()
+    base = base.removesuffix("/v1")
     try:
-        base, headers = _ollama_server()
         request = urllib.request.Request(
             base + path, headers={**headers, "Content-Type": "application/json"},
             data=json.dumps(payload).encode() if payload is not None else None,
@@ -214,8 +225,6 @@ def ask_ollama(path: str, payload: dict | None = None, timeout: float = 5) -> di
             return json.load(response)
     except (OSError, ValueError, HTTPException):
         pass
-    if "@" in base:  # a login that is not written as a URL needs it
-        base = "the address in OLLAMA_BASE_URL"
     raise LLMError(
         f"Ollama is not answering at {base}. Install it from https://ollama.com and "
         "start it, or choose a cloud provider on the Settings page."
@@ -565,7 +574,9 @@ def _openai_compat_client(provider: str):
     if provider == "ollama":
         # A large model without a graphics card can need more than the usual ten
         # minutes for a page, and a retry would start the same work again.
-        return OpenAI(api_key=api_key, base_url=base_url, max_retries=0, timeout=3600)
+        base_url, headers = _ollama_address()
+        return OpenAI(api_key=api_key, base_url=base_url, default_headers=headers,
+                      max_retries=0, timeout=3600)
     return OpenAI(api_key=api_key, base_url=base_url)
 
 
