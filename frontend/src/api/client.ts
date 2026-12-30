@@ -809,7 +809,7 @@ export async function getOllamaModels(): Promise<OllamaModels> {
 }
 
 export interface FeatureStatus {
-  feature: 'slides' | 'video' | 'sheet' | 'sheet-omr' | 'youtube' | 'youtube-frames' | 'llm' | 'library' | 'mcp';
+  feature: 'slides' | 'video' | 'sheet' | 'sheet-omr' | 'youtube' | 'youtube-frames' | 'llm' | 'llm-images' | 'library' | 'mcp';
   ready: boolean;
   to_fix: string[];
 }

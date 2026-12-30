@@ -99,6 +99,7 @@ INSTALL_NODE = "Install Node.js 22.12 or newer"
 INSTALL_FFMPEG = "Install ffmpeg"
 INSTALL_POPPLER = "Install poppler to open PDF scores"
 CHOOSE_AI = "Install Ollama and download a model, or add an API key to backend/.env"
+ADD_KEY = "Add the API key of the provider you chose to backend/.env, or choose another one in Settings"
 CHOOSE_MODEL = "Choose one of your local models in Settings, or download the one recommended there"
 SET_DATABASE = "Set DATABASE_URL in backend/.env"
 START_DATABASE = "Start the database that DATABASE_URL in backend/.env points to"
@@ -118,10 +119,19 @@ def _feature(
     return {"feature": name, "ready": not missing, "to_fix": [*missing, *hints]}
 
 
-def frame_reading_steps(check_services: bool = True) -> list[str]:
-    """What is still missing to read lyrics from the pictures of a YouTube video."""
-    from app.services.llm_service import has_other_local_models, is_vision_ready
+def _model_steps(kind: str, check_services: bool, settings_known: bool) -> list[str]:
+    from app.services import llm_service
 
+    if not check_services:
+        return []
+    step = llm_service.model_problem(kind)[0]
+    if not step or (step != ADD_KEY and not settings_known and llm_service.is_any_key_set()):
+        return []
+    return [step]
+
+
+def frame_reading_steps(check_services: bool = True, settings_known: bool = True) -> list[str]:
+    """What is still missing to read lyrics from the pictures of a YouTube video."""
     steps = [] if is_installed("youtube") else [install_command("youtube")]
     if node_version() < MIN_NODE:
         steps.append(INSTALL_NODE)
@@ -130,8 +140,7 @@ def frame_reading_steps(check_services: bool = True) -> list[str]:
     if not _module_available("paddleocr"):  # reads text without a model, if someone has it
         if not is_installed("llm"):
             steps.append(install_command("llm"))
-        if check_services and not is_vision_ready():
-            steps.append(CHOOSE_MODEL if has_other_local_models("vision") else CHOOSE_AI)
+        steps += _model_steps("vision", check_services, settings_known)
     return steps
 
 
@@ -147,13 +156,13 @@ def _library_steps(check_services: bool) -> list[str]:
     return [] if is_readable() else [START_DATABASE, RESUME_CLEANUP]
 
 
-def report(check_services: bool = True) -> list[dict]:
+def report(check_services: bool = True, settings_known: bool = True) -> list[dict]:
     """Every feature with ``ready`` and the exact steps that are left.
 
     Without ``check_services`` it looks only at what is installed here, not at
-    API keys, Ollama or the database."""
-    from app.services.llm_service import has_other_local_models, is_any_provider_usable
-
+    API keys, Ollama or the database. ``settings_known`` is false outside the
+    browser, which keeps the choice made in Settings: any key may be in use there."""
+    known = (check_services, settings_known)
     video = [INSTALL_NODE] if node_version() < MIN_NODE else []
     if not npm_packages_current(settings.REMOTION_PROJECT_DIR):
         video.append(npm_ci_command("remotion"))
@@ -164,10 +173,9 @@ def report(check_services: bool = True) -> list[dict]:
         _feature("sheet", "sheet", hints=[] if shutil.which("pdftoppm") else [INSTALL_POPPLER]),
         _feature("sheet-omr", "sheet-omr"),
         _feature("youtube", "youtube"),
-        _feature("youtube-frames", None, frame_reading_steps(check_services)),
-        _feature("llm", "llm",
-                 [] if not check_services or is_any_provider_usable() else [CHOOSE_AI],
-                 [CHOOSE_MODEL] if check_services and has_other_local_models("text") else []),
+        _feature("youtube-frames", None, frame_reading_steps(*known)),
+        _feature("llm", "llm", _model_steps("text", *known)),
+        _feature("llm-images", "llm", _model_steps("vision", *known)),
         _feature("library", "library", _library_steps(check_services)),
         _feature("mcp", "mcp"),
     ]

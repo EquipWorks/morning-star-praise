@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Leo Song
+import io
 import json
 import os
 import runpy
@@ -9,6 +10,7 @@ import tomllib
 from contextlib import contextmanager
 from pathlib import Path
 from types import SimpleNamespace
+from urllib.error import HTTPError
 
 import pytest
 from fastapi.testclient import TestClient
@@ -70,8 +72,8 @@ def test_video_pictures_need_more_than_subtitles(monkeypatch, node, ffmpeg, visi
     monkeypatch.setattr(optional, "node_version", lambda: node)
     monkeypatch.setattr(optional.shutil, "which", lambda name: name if ffmpeg else None)
     monkeypatch.setattr(optional, "_module_available", lambda name: name != "paddleocr")
-    monkeypatch.setattr(llm_service, "is_vision_ready", lambda: vision)
-    monkeypatch.setattr(llm_service, "has_other_local_models", lambda kind: False)
+    monkeypatch.setattr(llm_service, "model_problem",
+                        lambda kind: ("", "") if vision else (optional.CHOOSE_AI, "Ollama is not answering"))
     features = _features()
     assert features["youtube"]["ready"] is True
     assert features["youtube-frames"]["to_fix"] == missing
@@ -80,9 +82,9 @@ def test_video_pictures_need_more_than_subtitles(monkeypatch, node, ffmpeg, visi
     monkeypatch.setattr(youtube, "extract_frames_from_video",
                         lambda *a, **k: downloads.append(a) or {"title": "", "frames": [], "work_dir": ""})
     r = client.post("/api/youtube/extract-frames", json={"url": "https://youtu.be/Jbe7OruLk8I"})
-    assert r.status_code == (501 if missing else 200)
+    assert r.status_code == (200 if not missing else 503 if not vision else 501)
     assert len(downloads) == (0 if missing else 1)
-    assert all(step in r.text for step in missing)
+    assert all(step in r.text for step in missing if vision)
 
 
 @pytest.mark.parametrize("provider, key, installed, ready", [
@@ -94,7 +96,7 @@ def test_image_model_is_ready(monkeypatch, provider, key, installed, ready):
     monkeypatch.setattr(settings, "GOOGLE_API_KEY", key)
     monkeypatch.setattr(settings, "LLM_VISION_MODEL", "my-model")
     monkeypatch.setattr(llm_service, "_installed_ollama_models", lambda timeout: set(installed))
-    assert llm_service.is_vision_ready() is ready
+    assert (llm_service.model_problem("vision") == ("", "")) is ready
 
 
 def test_an_installed_model_can_be_chosen_for_video_pictures(monkeypatch):
@@ -108,21 +110,63 @@ def test_an_installed_model_can_be_chosen_for_video_pictures(monkeypatch):
     monkeypatch.setattr(llm_service, "_installed_ollama_models", lambda timeout=5: {"qwen3.5:9b"})
     features = _features()
     assert features["youtube-frames"]["to_fix"] == [optional.CHOOSE_MODEL]
-    assert features["llm"] == {"feature": "llm", "ready": True, "to_fix": [optional.CHOOSE_MODEL]}
-    monkeypatch.setattr(settings, "LLM_TEXT_PROVIDER", "gemini")  # as msp doctor sees a new setup
-    monkeypatch.setattr(settings, "GOOGLE_API_KEY", "")
-    assert _features()["llm"]["to_fix"] == [optional.CHOOSE_MODEL]
+    for name in ("llm", "llm-images"):  # the score page shows the second one
+        assert features[name] == {"feature": name, "ready": False, "to_fix": [optional.CHOOSE_MODEL]}
+    # A provider was chosen: its key is what is missing, whatever Ollama has.
+    monkeypatch.setattr(settings, "OPENAI_API_KEY", "")
+    chosen = {"X-LLM-Text-Provider": "openai", "X-LLM-Vision-Provider": "openai"}
+    after = client.get("/api/capabilities", headers=chosen).json()["features"]
+    steps = {f["feature"]: f["to_fix"] for f in after}
+    assert steps["llm"] == steps["llm-images"] == steps["youtube-frames"] == [optional.ADD_KEY]
+    # The command line does not see Settings, where the key may be in use.
     monkeypatch.setattr(settings, "GOOGLE_API_KEY", "test-key")
-    assert _features()["llm"]["to_fix"] == []
-    monkeypatch.setattr(settings, "GOOGLE_API_KEY", "")
-    monkeypatch.setattr(settings, "LLM_VISION_PROVIDER", "gemini")  # here the key is what is missing
-    assert _features()["youtube-frames"]["to_fix"] == [optional.CHOOSE_AI]
-    monkeypatch.setattr(settings, "LLM_VISION_PROVIDER", "ollama")
+    assert {f["feature"]: f["ready"] for f in optional.report(settings_known=False)}["llm"] is True
+    assert _features()["llm"]["ready"] is False
     r = client.post("/api/youtube/extract-frames", json={"url": "https://youtu.be/Jbe7OruLk8I"})
     assert r.status_code == 503 and "qwen3.5:9b (recommended from" in r.json()["detail"]
     chosen = {"X-LLM-Vision-Provider": "ollama", "X-LLM-Vision-Model": "qwen3.5:9b"}
     after = client.get("/api/capabilities", headers=chosen).json()["features"]
     assert next(f for f in after if f["feature"] == "youtube-frames")["ready"] is True
+
+
+def test_a_model_for_text_only_is_not_ready_for_pictures(monkeypatch):
+    monkeypatch.setattr(optional, "is_installed", lambda extra: True)
+    monkeypatch.setattr(settings, "LLM_TEXT_PROVIDER", "ollama")
+    monkeypatch.setattr(settings, "LLM_VISION_PROVIDER", "ollama")
+    monkeypatch.setattr(llm_service.hardware, "memory_gb", lambda: 32)
+    monkeypatch.setattr(llm_service, "_installed_ollama_models", lambda timeout=5: {"gemma4:e4b"})
+    features = _features()
+    assert features["llm"]["ready"] is True
+    assert features["llm-images"]["to_fix"] == [optional.CHOOSE_MODEL]
+
+
+@pytest.mark.parametrize("answer, downloads", [
+    (HTTPError("http://x", 404, "no such page", None, None), 1),  # another local server
+    (b'{"error": "unexpected endpoint"}', 1), (b"<html>", 1),
+    (b'{"models": [{"name": "qwen3.5:9b"}]}', 0),  # known not to be installed
+    (b'{"models": []}', 0),
+    (ConnectionRefusedError(), 0),
+])
+def test_a_named_image_model_is_tried_unless_it_is_known_to_be_missing(monkeypatch, answer, downloads):
+    def urlopen(*_args, **_kwargs):
+        if isinstance(answer, Exception):
+            raise answer
+        return io.BytesIO(answer)
+
+    monkeypatch.setattr(optional, "is_installed", lambda extra: True)
+    monkeypatch.setattr(optional, "node_version", lambda: (24, 0))
+    monkeypatch.setattr(optional.shutil, "which", lambda name: name)
+    monkeypatch.setattr(optional, "_module_available", lambda name: False)
+    monkeypatch.setattr(llm_service.urllib.request, "urlopen", urlopen)
+    done = []
+    monkeypatch.setattr(youtube, "extract_frames_from_video",
+                        lambda *a, **k: done.append(a) or {"title": "", "frames": [], "work_dir": ""})
+    chosen = {"X-LLM-Vision-Provider": "ollama", "X-LLM-Vision-Model": "my-model:7b"}
+    r = client.post("/api/youtube/extract-frames", json={"url": "https://youtu.be/Jbe7OruLk8I"}, headers=chosen)
+    assert len(done) == downloads
+    assert r.status_code == (200 if downloads else 503)
+    if isinstance(answer, bytes) and not downloads:
+        assert "my-model:7b is not installed" in r.json()["detail"]
 
 
 def test_unreadable_library_is_explained_and_can_be_switched_off(monkeypatch):
@@ -392,7 +436,7 @@ def test_video_and_subtitles_always_share_a_name(tmp_path):
 def test_every_step_that_is_not_a_command_is_translated():
     text = (settings.FRONTEND_DIR / "src/hooks/useLanguage.ts").read_text(encoding="utf-8")
     for step in (optional.INSTALL_NODE, optional.INSTALL_FFMPEG, optional.INSTALL_POPPLER,
-                 optional.CHOOSE_AI, optional.CHOOSE_MODEL, optional.SET_DATABASE, optional.START_DATABASE,
+                 optional.CHOOSE_AI, optional.ADD_KEY, optional.CHOOSE_MODEL, optional.SET_DATABASE, optional.START_DATABASE,
                  optional.RESUME_CLEANUP):
         assert text.count(f"'{step}':") == 2
 

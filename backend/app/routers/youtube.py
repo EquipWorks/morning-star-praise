@@ -9,7 +9,7 @@ from pydantic import BaseModel
 logger = logging.getLogger(__name__)
 
 from app.config import settings
-from app.optional import CHOOSE_MODEL, frame_reading_steps, require
+from app.optional import frame_reading_steps, require
 from app.paths import file_inside
 from app.services import llm_service
 from app.services.youtube_service import (
@@ -77,8 +77,10 @@ def extract_frames(request: FrameGenerateRequest):
     if not video_id:
         raise HTTPException(status_code=400, detail="Invalid YouTube URL")
     missing = frame_reading_steps()
-    if missing == [CHOOSE_MODEL]:
-        llm_service.active_vision_model("ollama")  # its error names the installed models
+    if missing and llm_service.active_vision_provider() == "ollama":
+        step, explanation = llm_service.model_problem("vision")
+        if missing == [step]:
+            raise llm_service.LLMError(explanation)  # names the model and what is installed
     if missing:  # before downloading a whole video
         raise HTTPException(
             status_code=501,

@@ -132,7 +132,7 @@ def cmd_doctor(args: argparse.Namespace) -> int:
     from app import hardware, optional
     from app.config import settings
 
-    features = optional.report()
+    features = optional.report(settings_known=False)
     memory = round(hardware.memory_gb())
     models = {"ollama": hardware.recommended_ollama_model(), "whisper": settings.WHISPER_MODEL}
     lines = [

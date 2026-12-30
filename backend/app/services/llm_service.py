@@ -6,7 +6,7 @@ Supported providers (configured via ``LLM_TEXT_PROVIDER`` / ``LLM_VISION_PROVIDE
 
     openai      OpenAI GPT                  (OpenAI SDK, api.openai.com)
     anthropic   Claude Sonnet / Haiku       (Anthropic SDK)
-    gemini      Google Gemini               (google-genai SDK, existing default)
+    gemini      Google Gemini               (google-genai SDK)
     minimax     MiniMax                     (OpenAI-compatible, MINIMAX_BASE_URL)
     qwen        Alibaba Qwen / Qwen-VL      (OpenAI-compatible, DashScope)
     glm         Zhipu GLM                   (OpenAI-compatible, open.bigmodel.cn)
@@ -38,12 +38,13 @@ import time
 import urllib.request
 from http.client import HTTPException
 from typing import Literal
+from urllib.error import HTTPError
 from urllib.parse import unquote, urlsplit, urlunsplit
 
 from app import hardware
 from app.config import settings
 from app.hardware import OLLAMA_MODELS, fitting_ollama_models, recommended_ollama_model
-from app.optional import require
+from app.optional import ADD_KEY, CHOOSE_AI, CHOOSE_MODEL, require
 
 logger = logging.getLogger(__name__)
 
@@ -58,6 +59,10 @@ class LLMError(RuntimeError):
 class LLMDisabledError(LLMError):
     """Raised when LLM_*_PROVIDER is empty — the caller's feature is unavailable
     in pure-local mode. Callers surface this to the user as a configuration hint."""
+
+
+class NoModelListError(LLMError):
+    """The server at OLLAMA_BASE_URL answers, but does not list its models."""
 
 
 class LLMUnsupportedError(LLMError):
@@ -189,7 +194,7 @@ ModelKind = Literal["text", "vision"]
 _INSTALLED_TTL_SEC = 30
 _NO_ANSWER_TTL_SEC = 5
 _installed_cache: tuple[float, set[str]] | None = None
-_no_answer: tuple[float, str] | None = None
+_no_answer: tuple[float, LLMError] | None = None
 
 
 def _ollama_address() -> tuple[str, dict[str, str]]:
@@ -227,9 +232,11 @@ def ask_ollama(path: str, payload: dict | None = None, timeout: float = 5) -> di
             request.add_unredirected_header(name, value)
         with urllib.request.urlopen(request, timeout=timeout) as response:
             return json.load(response)
-    except (OSError, ValueError, HTTPException):
-        pass
-    raise LLMError(
+    except (HTTPError, ValueError, HTTPException):
+        problem = NoModelListError
+    except OSError:
+        problem = LLMError
+    raise problem(
         f"Ollama is not answering at {base}. Install it from https://ollama.com and "
         "start it, or choose a cloud provider on the Settings page."
     )
@@ -242,11 +249,15 @@ def _installed_ollama_models(timeout: float = 5) -> set[str]:
         return _installed_cache[1]
     # A quick look for the setup report happens several times in a row.
     if timeout <= 1 and _no_answer and time.monotonic() - _no_answer[0] < _NO_ANSWER_TTL_SEC:
-        raise LLMError(_no_answer[1])
+        raise type(_no_answer[1])(str(_no_answer[1]))
     try:
-        names = {m["name"] for m in ask_ollama("/api/tags", timeout=timeout).get("models", [])}
+        answer = ask_ollama("/api/tags", timeout=timeout)
+        if not isinstance(answer, dict) or "models" not in answer:  # not Ollama itself
+            raise NoModelListError(
+                "The server in OLLAMA_BASE_URL does not list its models. Name the model in Settings.")
+        names = {m["name"] for m in answer["models"] or []}
     except LLMError as exc:
-        _no_answer = (time.monotonic(), str(exc))
+        _no_answer = (time.monotonic(), exc)
         raise
     remember_installed(names)
     return names
@@ -257,45 +268,36 @@ def remember_installed(names: set[str]) -> None:
     _installed_cache = (time.monotonic(), names)
 
 
-def is_any_provider_usable() -> bool:
-    """An API key is set, or Ollama is running with at least one model."""
-    if any(_provider_api_key(p) for p in DEFAULT_TEXT_MODELS):
-        return True
-    try:
-        return bool(_installed_ollama_models(timeout=1))
-    except LLMError:
-        return False
+def is_any_key_set() -> bool:
+    return any(_provider_api_key(p) for p in DEFAULT_TEXT_MODELS)
 
 
-def has_other_local_models(kind: ModelKind) -> bool:
-    """Ollama has models, but not the one that would be used. For text also when a
-    cloud provider has no key: a new setup, before anything is chosen in Settings."""
+def model_problem(kind: ModelKind) -> tuple[str, str]:
+    """Why the model for text or images cannot be used: the step for the setup
+    report, and the same in full. ("", "") when nothing is known to be missing."""
     provider = active_text_provider() if kind == "text" else active_vision_provider()
-    unset = kind == "text" and provider and not _provider_api_key(provider)
-    if provider != "ollama" and not unset:
-        return False
-    try:
-        installed = _installed_ollama_models(timeout=1)
-    except LLMError:
-        return False
-    try:
-        model = active_text_model("ollama") if kind == "text" else active_vision_model("ollama")
-    except LLMError:
-        return bool(installed)
-    return bool(installed) and (model if ":" in model else f"{model}:latest") not in installed
-
-
-def is_vision_ready() -> bool:
-    """The provider chosen for images has its key, or its local model."""
-    provider = active_vision_provider()
+    if not provider:
+        return CHOOSE_AI, CHOOSE_AI
     if provider != "ollama":
-        return bool(_provider_api_key(provider))
+        return ("", "") if _provider_api_key(provider) else (ADD_KEY, ADD_KEY)
+    installed: set[str] = set()
     try:
         installed = _installed_ollama_models(timeout=1)
-        model = active_vision_model(provider)
-    except LLMError:
-        return False
-    return (model if ":" in model else f"{model}:latest") in installed
+        model = active_text_model(provider) if kind == "text" else active_vision_model(provider)
+    except NoModelListError as exc:
+        # Another local server, which only the request itself can check.
+        named = (_text_model_cv if kind == "text" else _vision_model_cv).get() or _configured_ollama_model(kind)
+        return ("", "") if named else (CHOOSE_AI, str(exc))
+    except LLMError as exc:
+        return CHOOSE_MODEL if installed else CHOOSE_AI, str(exc)
+    if (model if ":" in model else f"{model}:latest") in installed:
+        return "", ""
+    return CHOOSE_MODEL if installed else CHOOSE_AI, _not_installed(model)
+
+
+def _not_installed(model: str) -> str:
+    return (f"The local model {model} is not installed. Run: ollama pull {model}  "
+            "(or choose another one in Settings)")
 
 
 def _configured_ollama_model(kind: ModelKind) -> str:
@@ -617,10 +619,7 @@ def _openai_compat_chat(provider: str, model: str, content) -> str:
     except NotFoundError as exc:
         if provider != "ollama":
             raise
-        raise LLMError(
-            f"The local model {model} is not installed. Run: ollama pull {model}  "
-            "(or choose another one in Settings)"
-        ) from exc
+        raise LLMError(_not_installed(model)) from exc
 
 
 def _openai_compat_reply(provider: str, model: str, content) -> str:

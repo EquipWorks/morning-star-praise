@@ -6,7 +6,7 @@ import { UI_TEXT, useUILanguage } from '../../hooks/useLanguage';
 
 const PAGE_FEATURES: Record<string, FeatureStatus['feature'][]> = {
   '/youtube': ['youtube', 'youtube-frames'],
-  '/ocr': ['llm', 'sheet'],
+  '/ocr': ['llm-images', 'sheet'],
   '/worship-video': ['video'],
   '/songs': ['library'],
 };
