@@ -2,6 +2,7 @@
 # Copyright (C) 2026 Leo Song
 """The MCP server as an agent sees it: started as a program, over stdio."""
 import asyncio
+import subprocess
 import sys
 from pathlib import Path
 
@@ -82,6 +83,19 @@ def test_no_tool_accepts_a_path_or_a_key():
     assert names == {
         "title", "title_en", "composer", "lyrics", "translation", "max_lines", "backgrounds", "panel",
     }
+
+
+def test_starting_does_not_read_the_providers_keys():
+    code = (
+        "import dotenv; dotenv.load_dotenv = lambda *a, **k: False\n"
+        "import app.secrets as s; asked = []; read = s.get_secret\n"
+        "s.get_secret = lambda key, *rest: asked.append(key) or read(key, *rest)\n"
+        "import app.mcp_server; print(*asked)"
+    )
+    run = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True,
+                         cwd=Path(mcp_server.__file__).parents[1])
+    asked = run.stdout.split()
+    assert "BACKEND_PORT" in asked and not [name for name in asked if "API_KEY" in name]
 
 
 def test_setup_check_uses_no_key_network_or_database(monkeypatch):

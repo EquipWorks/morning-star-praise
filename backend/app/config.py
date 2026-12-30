@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Leo Song
 import os
+from functools import cached_property
 from pathlib import Path
 
 from app.hardware import whisper_model
@@ -17,6 +18,19 @@ def _number(key: str, default: int) -> int:
         raise ValueError(f"{key} in backend/.env must be a whole number, not {value!r}") from None
 
 
+def _port(key: str, default: int) -> int:
+    value = _number(key, default)
+    if not 0 < value < 65536:
+        raise ValueError(f"{key} in backend/.env must be between 1 and 65535, not {value}")
+    return value
+
+
+def _api_key(name: str) -> cached_property:
+    """Read when a feature first asks for it: most commands, and the MCP server
+    for AI agents, never need one."""
+    return cached_property(lambda self: get_secret(name))
+
+
 def _provider(key: str, default: str) -> str:
     """An empty value switches the feature off; a missing one means the default."""
     return "" if os.environ.get(key) == "" else get_secret(key, default).strip().lower()
@@ -27,7 +41,7 @@ class Settings:
     # No login protects the API, so it only listens on this computer unless
     # the owner opts in to sharing it on the network.
     BACKEND_HOST = get_secret("BACKEND_HOST", "127.0.0.1")
-    BACKEND_PORT = _number("BACKEND_PORT", 8000)
+    BACKEND_PORT = _port("BACKEND_PORT", 8000)
     FRONTEND_URL = get_secret("FRONTEND_URL", "http://localhost:5173")
 
     # Directories
@@ -68,9 +82,6 @@ class Settings:
     # Songs Library (optional PostgreSQL)
     DATABASE_URL = get_secret("DATABASE_URL")
 
-    # API keys (resolved via env → Google Secret Manager → default)
-    GOOGLE_API_KEY = get_secret("GOOGLE_API_KEY")
-
     # LLM provider selection — see llm_service.py for supported values.
     # Empty string = "LLM features disabled". Text and vision can use
     # different providers so you can run e.g. Ollama text + Gemini vision.
@@ -81,11 +92,12 @@ class Settings:
 
     # Per-provider API keys. Each is optional — only the ones you route to
     # via LLM_*_PROVIDER need to be set.
-    OPENAI_API_KEY = get_secret("OPENAI_API_KEY", "")
-    ANTHROPIC_API_KEY = get_secret("ANTHROPIC_API_KEY", "")
-    MINIMAX_API_KEY = get_secret("MINIMAX_API_KEY", "")
-    DASHSCOPE_API_KEY = get_secret("DASHSCOPE_API_KEY", "")  # Alibaba Qwen
-    ZHIPU_API_KEY = get_secret("ZHIPU_API_KEY", "")  # Zhipu GLM
+    GOOGLE_API_KEY = _api_key("GOOGLE_API_KEY")
+    OPENAI_API_KEY = _api_key("OPENAI_API_KEY")
+    ANTHROPIC_API_KEY = _api_key("ANTHROPIC_API_KEY")
+    MINIMAX_API_KEY = _api_key("MINIMAX_API_KEY")
+    DASHSCOPE_API_KEY = _api_key("DASHSCOPE_API_KEY")  # Alibaba Qwen
+    ZHIPU_API_KEY = _api_key("ZHIPU_API_KEY")  # Zhipu GLM
 
     # MiniMax keys belong to one region, each with its own address. Blank keeps
     # the address this app has always used.

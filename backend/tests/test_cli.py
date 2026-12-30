@@ -200,10 +200,11 @@ def test_serve_listens_where_the_settings_say(monkeypatch, host):
     assert started == [host]
 
 
-def test_wrong_number_in_the_settings_is_json_too():
+@pytest.mark.parametrize("port", ["eight", "70000", "0"])
+def test_wrong_number_in_the_settings_is_json_too(port):
     result = subprocess.run(
         [sys.executable, "-m", "app.cli", "doctor", "--json"], capture_output=True, text=True,
-        cwd=Path(cli.__file__).parents[1], env={**os.environ, "BACKEND_PORT": "eight"},
+        cwd=Path(cli.__file__).parents[1], env={**os.environ, "BACKEND_PORT": port},
     )
     assert result.returncode == cli.EXIT_BAD_INPUT
     assert "BACKEND_PORT" in json.loads(result.stdout)["error"]

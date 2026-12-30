@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Leo Song
 """Only this app's own files can be named in a request."""
 import os
 
