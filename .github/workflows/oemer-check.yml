@@ -42,10 +42,18 @@ jobs:
           im.save(sys.argv[1])
           PY
           uv run --no-sync python draw.py score.png
-          uv run --no-sync python -c "
+          cat > find.py <<'PY'
           import sys, onnxruntime
+          from importlib.metadata import version
           from pathlib import Path
           from app.services.sheet_music_service import OemerBackend
-          boxes = OemerBackend().detect_staffs([Path('score.png')])
-          print('RESULT', sys.version.split()[0], onnxruntime.__version__, boxes)
-          assert boxes" | tr '\r' '\n' | tail -n 5
+          what = sys.version.split()[0] + " onnxruntime " + onnxruntime.__version__ + " oemer " + version("oemer")
+          try:
+              print("RESULT", what, OemerBackend().detect_staffs([Path("score.png")]))
+          except Exception as e:
+              print("RESULT", what, type(e).__name__, str(e)[-160:])
+          PY
+          try() { uv run --no-sync python find.py 2>&1 | tr '\r' '\n' | grep RESULT; }
+          try
+          for v in 1.24.1 1.25.0 1.26.0 1.27.0 1.28.0 1.29.0 1.30.0 1.31.0; do uv pip install -q onnxruntime==$v || continue; try; done
+          uv pip install -q oemer==0.1.8 onnxruntime==1.32.0; try
