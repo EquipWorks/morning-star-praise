@@ -117,7 +117,9 @@ async def ollama_models():
     try:
         names = sorted(await asyncio.to_thread(llm_service.list_ollama_models))
     except llm_service.LLMError as exc:
-        return {**answer, "error": str(exc)}
+        # The page has its own words for the usual case, that Ollama is not running.
+        answered = isinstance(exc, (llm_service.NoModelListError, llm_service.ServerProblemError))
+        return {**answer, "error": str(exc), "server_problem": answered}
 
     found = dict(zip(names, await asyncio.gather(
         *(asyncio.to_thread(_capabilities, name) for name in names))))

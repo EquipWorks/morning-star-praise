@@ -262,6 +262,7 @@ def test_what_is_wrong_with_the_model_server_is_said(monkeypatch, answer, step, 
     assert message in llm_service.model_problem("vision")[1]
     shown = client.get("/api/llm/ollama-models").json()
     assert shown["available"] is False and message in shown["error"]
+    assert shown["server_problem"] is not isinstance(answer, ConnectionRefusedError)
 
 
 def test_a_key_without_a_chosen_provider_points_to_settings(monkeypatch):

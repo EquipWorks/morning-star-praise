@@ -154,8 +154,9 @@ def _pair_translations(lines: list[str]) -> list[str]:
 # Names under which a model describes the page or a verse. Text under any other
 # name may be lyrics, so it is never dropped without telling the user.
 _DESCRIPTIONS = frozenset("""
-    language number versenumber hymnnumber title titleen titlezh subtitle label name type kind section
-    composer author lyricist arranger translator credit credits copyright license ccli
+    language number versenumber hymnnumber title titleen titlezh songtitle subtitle
+    label name type kind section versetype verselabel stanza
+    composer author lyricist arranger translator lyricsby musicby tune hymnal publisher credit credits copyright license ccli
     key keysignature time timesignature meter tempo tempomarking style genre chord chords
     source reference scripture scripturereference page pagenumber id
 """.split())
@@ -207,18 +208,22 @@ def _parse_structured_lyrics(raw: str) -> dict | None:
     if fence:
         stripped = fence.group(1).strip()
     # First well-formed { ... } span, in case the model added prose prefix.
-    brace = re.search(r"\{.*\}", stripped, re.DOTALL)
+    after = ""
+    brace = None if stripped.startswith("[") else re.search(r"\{.*\}", stripped, re.DOTALL)
     if brace:
+        after = stripped[brace.end():].strip("` \r\n")  # could be more lyrics
         stripped = brace.group(0)
     try:
         data = json.loads(stripped)
     except Exception:
         return None
+    if isinstance(data, list):  # the verses without the object around them
+        data = {"verses": data}
     if not isinstance(data, dict):
         return None
     rest = {k: v for k, v in data.items() if k != "verses"}
     beside = _words(rest)
-    check = bool(_words(rest, remarks=True))
+    check = bool(after or _words(rest, remarks=True))
     verses = data.get("verses")
     clean: list[dict] = []
     for i, v in enumerate(verses if isinstance(verses, list) else [verses]):

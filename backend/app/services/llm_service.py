@@ -144,7 +144,7 @@ def active_vision_model(provider: str) -> str:
 
 # --------------------------------------------------------------------------
 # Per-provider defaults — picked to balance quality, cost, and availability.
-# Override any of these with LLM_TEXT_MODEL / LLM_VISION_MODEL env vars.
+# LLM_TEXT_MODEL / LLM_VISION_MODEL replace those of the providers named in .env.
 # --------------------------------------------------------------------------
 
 DEFAULT_TEXT_MODELS = {

@@ -157,6 +157,22 @@ def test_words_beside_good_verses_are_named_to_check(monkeypatch, tmp_path, answ
     assert _read_picture(monkeypatch, tmp_path, json.dumps(answer))["plain_pages"] == [1]
 
 
+@pytest.mark.parametrize("fence", ["{}", "```json\n{}\n```"])
+def test_words_after_the_answer_are_named_to_check(monkeypatch, tmp_path, fence):
+    result = _read_picture(monkeypatch, tmp_path, fence.format(_verses((1, EN))) + "\n\nChorus:\nThird line")
+    assert result["structured"]["verses"] == [{"number": 1, "lines": EN}]
+    assert result["plain_pages"] == [1]
+    empty = _read_picture(monkeypatch, tmp_path, fence.format(_verses()) + "\nThis page has no lyrics.")
+    assert empty["lyrics"] == ""
+    assert "plain_pages" not in _read_picture(monkeypatch, tmp_path, fence.format(_verses((1, EN))))
+
+
+def test_a_bare_list_of_verses_is_read(monkeypatch, tmp_path):
+    answer = json.dumps([{"number": 1, "lines": EN}, {"number": 2, "lines": ZH}])
+    result = _read_picture(monkeypatch, tmp_path, answer)
+    assert [v["lines"] for v in result["structured"]["verses"]] == [EN, ZH]
+
+
 def test_descriptions_beside_good_verses_need_no_check(monkeypatch, tmp_path):
     answer = json.dumps({"title": "Song", "subtitle": "Hymn", "key": "G", "verses": [
         {"number": 1, "type": "verse", "name": "Verse 1", "lines": EN},

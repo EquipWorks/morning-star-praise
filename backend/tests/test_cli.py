@@ -172,7 +172,7 @@ def test_different_verse_counts_are_pointed_out(tmp_path, capsys, english, warne
 
 @pytest.mark.parametrize("text, lost", [
     ("????,????\n??????\n", True), ("Amazing grace\n????\n", True),
-    ("1. ????\n", True), ("Amazing Grace ????\n", True), ("Jesus ?? me\n", True), ("?Lord?\n", True),
+    ("1. ????\n", True), ("1.??\n", True), ("1. ?\n", True), ("Amazing Grace ????\n", True), ("Jesus ?? me\n", True), ("?Lord?\n", True),
     ("Amazing????\n", True), ("(????)\n", True), ("1.????\n", True),
     ("Who is He? Why? \"Who?\" he said?!\nWhat child is this?\n", False),
     ("Were you there?\nWho is this?? The King\n", False), ("你在那里吗？\n??\n", False),

@@ -795,6 +795,8 @@ export async function getLLMStatus(): Promise<LLMStatusResponse> {
 export interface OllamaModels {
   available: boolean;
   error?: string;
+  /** Something else than Ollama not running; `error` says what. */
+  server_problem?: boolean;
   text: string[];
   vision: string[];
   /** Model that suits this computer's memory; reads text and images. */

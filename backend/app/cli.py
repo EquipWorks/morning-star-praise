@@ -29,8 +29,8 @@ def _emit(args: argparse.Namespace, data: dict, text: str) -> None:
 
 
 # Question marks where English has none: two that do not follow a word, three
-# anywhere, or one at the start of a word.
-_LOST_CHINESE = re.compile(r"""(?<![A-Za-z?!.'")])\?[ ]?\?|\?{3}|(?<!\S)\?(?=\w)""")
+# anywhere, one at the start of a word, or one right after a verse number.
+_LOST_CHINESE = re.compile(r"""(?<![A-Za-z?!.'")])\?[ ]?\?|\?{3}|(?<!\S)\?(?=\w)|^\s*\d+[.)]\s*\?""", re.MULTILINE)
 
 
 def _read_text(source: str) -> str:
