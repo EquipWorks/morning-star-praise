@@ -28,7 +28,7 @@ uv run --project backend msp serve --no-open          # the full app on http://l
 - With `--json`, stdout is one object with `ok`; on failure it also has `error`. Show the user any `warnings` from `msp slides`.
 - Exit codes: `0` done, `2` wrong input or setup, `3` a person must review the Word file.
 - An existing file is kept unless you pass `--force`.
-- Video, sheet music, YouTube and AI features run through the app. Its HTTP API is described at `http://localhost:8000/docs` while it is running. Direct API calls do not see the choice made in Settings: send `X-LLM-Text-Provider: ollama` and `X-LLM-Vision-Provider: ollama` to stay on local models.
+- Video, sheet music, YouTube and AI features run through the app. Its HTTP API is described at `http://localhost:8000/docs` while it is running. Direct API calls do not see the choice made in Settings. They use the provider named in `backend/.env`, or local models if none is named: send `X-LLM-Text-Provider: ollama` and `X-LLM-Vision-Provider: ollama` to always stay on local models.
 
 ### As an MCP server
 

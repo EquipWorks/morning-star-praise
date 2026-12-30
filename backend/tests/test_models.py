@@ -5,10 +5,12 @@ import base64
 import io
 import json
 import os
+import runpy
 import subprocess
 import sys
 import threading
 from http.server import BaseHTTPRequestHandler, HTTPServer
+from pathlib import Path
 from types import ModuleType, SimpleNamespace
 
 import pytest
@@ -209,6 +211,36 @@ def test_login_in_the_ollama_address_is_used(monkeypatch):
     assert requests[0].full_url == "http://localhost:1234/api/tags"
     login = requests[0].get_header("Authorization").removeprefix("Basic ")
     assert base64.b64decode(login) == b"church:s3cret@word"
+
+
+@pytest.mark.parametrize("kind, url, kwargs", [
+    ("text", "/api/lyrics/translate", {"json": {"text": "Amazing grace", "target": "zh-hans"}}),
+    ("vision", "/api/ocr/extract", {"files": {"file": ("a.png", b"x", "image/png")}}),
+])
+@pytest.mark.parametrize("env, used", [(None, "ollama"), ("gemini", "gemini")])
+def test_a_key_alone_never_sends_content_to_a_cloud_provider(monkeypatch, kind, url, kwargs, env, used):
+    """The request names no provider; one written in backend/.env counts as chosen."""
+    name = f"LLM_{kind.upper()}_PROVIDER"
+    monkeypatch.delenv(name, raising=False)
+    if env:
+        monkeypatch.setenv(name, env)
+    fresh = runpy.run_path(str(Path(llm_service.__file__).parents[1] / "config.py"))["settings"]
+    monkeypatch.setattr(settings, name, getattr(fresh, name))
+    monkeypatch.setattr(settings, "GOOGLE_API_KEY", "test-key")
+    monkeypatch.setattr(settings, f"OLLAMA_{kind.upper()}_MODEL", "any")
+    monkeypatch.setattr(llm_service, "require", lambda extra: None)
+    asked = []
+
+    def answer(provider):
+        asked.append(provider)
+        return "恩典"
+
+    for function in ("_openai_compat_text", "_openai_compat_vision"):
+        monkeypatch.setattr(llm_service, function, lambda provider, *a, **k: answer(provider))
+    for function in ("_gemini_text", "_gemini_vision"):
+        monkeypatch.setattr(llm_service, function, lambda *a, **k: answer("gemini"))
+    assert TestClient(app).post(url, **kwargs).status_code == 200
+    assert set(asked) == {used}
 
 
 def test_login_in_the_ollama_address_is_a_header_for_models_too(monkeypatch, caplog):

@@ -85,9 +85,9 @@ class Settings:
     # LLM provider selection — see llm_service.py for supported values.
     # Empty string = "LLM features disabled". Text and vision can use
     # different providers so you can run e.g. Ollama text + Gemini vision.
-    # Vision defaults to ollama because it runs fully local; switch to a
-    # cloud provider if you don't want to install Ollama.
-    LLM_TEXT_PROVIDER = _provider("LLM_TEXT_PROVIDER", "gemini")
+    # Both default to ollama, which runs on this computer: lyrics and pictures go
+    # to a cloud provider only when someone chose it, here or in Settings.
+    LLM_TEXT_PROVIDER = _provider("LLM_TEXT_PROVIDER", "ollama")
     LLM_VISION_PROVIDER = _provider("LLM_VISION_PROVIDER", "ollama")
 
     # Per-provider API keys. Each is optional — only the ones you route to

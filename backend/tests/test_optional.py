@@ -253,7 +253,7 @@ def _fresh_settings():
     return runpy.run_path(str(Path(optional.__file__).with_name("config.py")))["settings"]
 
 
-@pytest.mark.parametrize("value, text, vision", [(None, "gemini", "ollama"), ("", "", ""), ("OpenAI", "openai", "openai")])
+@pytest.mark.parametrize("value, text, vision", [(None, "ollama", "ollama"), ("", "", ""), ("OpenAI", "openai", "openai")])
 def test_empty_provider_switches_ai_off(monkeypatch, value, text, vision):
     for name in ("LLM_TEXT_PROVIDER", "LLM_VISION_PROVIDER"):
         monkeypatch.delenv(name, raising=False)
