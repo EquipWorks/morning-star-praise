@@ -88,6 +88,8 @@ def test_a_page_without_verses_is_not_left_out_of_the_slides(monkeypatch, tmp_pa
 
 @pytest.mark.parametrize("empty", [
     _verses(), _verses((1, [])), _verses(("Chorus", ["", " "])),
+    '{"language": "en", "title": "Song", "verses": []}',
+    '{"verses": [{"number": 1, "label": "Verse 1", "lines": []}]}',
     '{"language": "en", "verses": null}', '{"language": "en"}',
 ])
 def test_a_page_of_music_without_words_changes_nothing(monkeypatch, tmp_path, empty):

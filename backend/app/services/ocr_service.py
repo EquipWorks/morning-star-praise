@@ -171,9 +171,12 @@ def _parse_structured_lyrics(raw: str) -> dict | None:
         data = json.loads(stripped)
     except Exception:
         return None
-    if isinstance(data, dict) and not _has_words(data):  # a page of music without words
-        return {"verses": [], "language": None}
     verses = data.get("verses") if isinstance(data, dict) else None
+    # A title or a label alone is not a lyric.
+    words = [v.get("lines") if isinstance(v, dict) else v for v in verses] \
+        if isinstance(verses, list) else data
+    if isinstance(data, dict) and not _has_words(words):  # a page of music without words
+        return {"verses": [], "language": None}
     if not isinstance(verses, list):
         return None
     clean: list[dict] = []
