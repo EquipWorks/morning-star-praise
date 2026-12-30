@@ -66,6 +66,39 @@ def test_two_pdfs_read_at_once_keep_their_own_pages(monkeypatch, tmp_path):
     assert list(tmp_path.iterdir()) == []  # no page is left behind
 
 
+def _read_pages(monkeypatch, tmp_path, *answers):
+    replies = iter(answers)
+    monkeypatch.setattr(llm_service, "generate_from_image", lambda *a, **k: next(replies))
+    pages = [tmp_path / f"{i}.png" for i in range(len(answers))]
+    for page in pages:
+        page.write_bytes(b"x")
+    return ocr_service._extract_lyrics_from_pages(pages, "")
+
+
+def _verses(*verses):
+    return json.dumps({"language": "en", "verses": [{"number": n, "lines": lines} for n, lines in verses]})
+
+
+def test_a_page_without_verses_is_not_left_out_of_the_slides(monkeypatch, tmp_path):
+    result = _read_pages(monkeypatch, tmp_path, _verses((1, [EN[0]])), EN[1])
+    assert "structured" not in result  # the page then splits the whole text
+    assert EN[0] in result["lyrics"] and EN[1] in result["lyrics"]
+    assert result["plain_pages"] == [2]
+
+
+def test_a_page_of_music_without_words_changes_nothing(monkeypatch, tmp_path):
+    result = _read_pages(monkeypatch, tmp_path, _verses((1, [EN[0]])), _verses(), _verses((1, [EN[1]])))
+    assert [v["lines"] for v in result["structured"]["verses"]] == [[EN[0]], [EN[1]]]
+    assert result["empty_pages"] == [2]
+    assert "plain_pages" not in result and "{" not in result["lyrics"]
+
+
+@pytest.mark.parametrize("number", ["Chorus", [1], None, "2"])
+def test_a_verse_can_have_a_name_instead_of_a_number(monkeypatch, tmp_path, number):
+    result = _read_pages(monkeypatch, tmp_path, _verses((1, [EN[0]]), (number, [EN[1]])))
+    assert result["structured"]["verses"][1] == {"number": 2, "lines": [EN[1]]}
+
+
 @pytest.mark.parametrize("answers, message", [
     (["恩典", None], None),  # one unreadable picture does not lose the others
     ([None, "NONE"], "no such model"),

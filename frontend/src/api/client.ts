@@ -247,6 +247,9 @@ export interface OcrExtractResponse {
   language: string;
   pages: number;
   structured?: { verses: { number: number; lines: string[] }[] };
+  /** Pages read without verses while others had them, to be checked. */
+  plain_pages: number[];
+  empty_pages: number[];
 }
 
 export async function extractLyricsFromScore(file: File): Promise<OcrExtractResponse> {

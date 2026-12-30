@@ -98,6 +98,9 @@ type TextDict = {
     title: string;
     subtitle: string;
     backgrounds: string;
+    noLyrics: string;
+    checkPages: string;
+    emptyPages: string;
   };
   youtube: {
     title: string;
@@ -459,6 +462,9 @@ export const UI_TEXT: Record<UILanguage, TextDict> = {
       title: '乐谱识别',
       subtitle: '上传乐谱图片或 PDF，使用 AI 自动提取歌词。',
       backgrounds: '背景',
+      noLyrics: '没有找到歌词。请换一张更清楚的图片，或在设置里选择其他模型。',
+      checkPages: '第 {pages} 页的歌词没有分好节。所有页都已按文字重新分页，请对照原谱检查每一张幻灯片。',
+      emptyPages: '第 {pages} 页没有找到歌词，请对照原谱检查。',
     },
     youtube: {
       title: 'YouTube 歌词提取',
@@ -759,6 +765,9 @@ export const UI_TEXT: Record<UILanguage, TextDict> = {
       title: 'Sheet Music OCR',
       subtitle: 'Upload a sheet music image or PDF to extract lyrics using AI.',
       backgrounds: 'Backgrounds',
+      noLyrics: 'No lyrics were found. Try a clearer picture, or another model in Settings.',
+      checkPages: 'The lyrics on page {pages} were not divided into verses. All pages were split into slides by their text instead, so please check every slide against the score.',
+      emptyPages: 'No lyrics were found on page {pages}. Please check the score.',
     },
     youtube: {
       title: 'YouTube Lyrics',

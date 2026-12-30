@@ -236,6 +236,12 @@ export default function OcrPage() {
       setLyrics(filtered);
       setLanguage(data.language as typeof language);
       setPages(data.pages);
+      const toCheck = [
+        [t.checkPages, data.plain_pages] as const,
+        [t.emptyPages, data.empty_pages] as const,
+      ].filter(([, pages]) => pages.length > 0)
+        .map(([text, pages]) => text.replace('{pages}', pages.join(', ')));
+      setError(data.lyrics.trim() ? toCheck.join(' ') : t.noLyrics);
 
       const allVerses = data.structured?.verses ?? null;
       setStructuredVerses(allVerses);

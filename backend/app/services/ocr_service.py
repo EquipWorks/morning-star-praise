@@ -172,7 +172,9 @@ def _parse_structured_lyrics(raw: str) -> dict | None:
     except Exception:
         return None
     verses = data.get("verses") if isinstance(data, dict) else None
-    if not isinstance(verses, list) or not verses:
+    if verses == []:  # a page of music without words
+        return {"verses": [], "language": None}
+    if not isinstance(verses, list):
         return None
     clean: list[dict] = []
     for i, v in enumerate(verses):
@@ -184,8 +186,12 @@ def _parse_structured_lyrics(raw: str) -> dict | None:
         lines_clean = [str(ln).strip() for ln in lines if str(ln).strip()]
         if not lines_clean:
             continue
+        try:
+            number = int(v.get("number") or i + 1)
+        except (TypeError, ValueError, OverflowError):  # "Chorus"
+            number = i + 1
         clean.append({
-            "number": int(v.get("number") or (i + 1)),
+            "number": number,
             "lines": _pair_translations(lines_clean),
         })
     if not clean:
@@ -222,6 +228,8 @@ def extract_lyrics_from_image(image_path: Path, session_id: str = "") -> dict:
     )
 
     structured = _parse_structured_lyrics(text)
+    if structured and not structured["verses"]:
+        return {"lyrics": "", "language": "en"}
     if structured:
         lyrics = _flatten_verses_to_lyrics(structured["verses"])
         language = structured["language"] or (
@@ -254,6 +262,8 @@ def _extract_lyrics_from_pages(page_images: list[Path], session_id: str) -> dict
     all_lyrics = []
     language = "en"
     merged_verses: list[dict] = []
+    plain_pages: list[int] = []
+    empty_pages: list[int] = []
 
     for idx, page_path in enumerate(page_images, start=1):
         try:
@@ -262,6 +272,9 @@ def _extract_lyrics_from_pages(page_images: list[Path], session_id: str) -> dict
             raise  # says what to do
         except Exception as exc:
             raise RuntimeError(f"Page {idx} of {len(page_images)} failed: {exc}") from exc
+        if not result["lyrics"].strip():
+            empty_pages.append(idx)
+            continue
         all_lyrics.append(result["lyrics"])
         if result["language"].startswith("zh"):
             language = result["language"]
@@ -269,6 +282,8 @@ def _extract_lyrics_from_pages(page_images: list[Path], session_id: str) -> dict
         # becomes the next available number instead of colliding with
         # page-1's verse 1.
         page_struct = (result.get("structured") or {}).get("verses") or []
+        if not page_struct:
+            plain_pages.append(idx)
         offset = merged_verses[-1]["number"] if merged_verses else 0
         for i, v in enumerate(page_struct, start=1):
             merged_verses.append({"number": offset + i, "lines": list(v["lines"])})
@@ -277,7 +292,11 @@ def _extract_lyrics_from_pages(page_images: list[Path], session_id: str) -> dict
         "lyrics": "\n\n".join(all_lyrics),
         "language": language,
         "pages": len(page_images),
+        "empty_pages": empty_pages,
     }
-    if merged_verses:
+    if merged_verses and plain_pages:
+        # Slides made from the verses alone would leave these pages out.
+        payload["plain_pages"] = plain_pages
+    elif merged_verses:
         payload["structured"] = {"verses": merged_verses}
     return payload
