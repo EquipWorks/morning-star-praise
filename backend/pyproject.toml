@@ -26,7 +26,8 @@ sheet = ["numpy", "opencv-python", "pdf2image==1.17.0"]
 # Neural fallback for scans where plain staff detection finds nothing. Heavy:
 # it downloads about 500 MB of model files on first use.
 sheet-omr = ["oemer==0.1.5"]
-youtube = ["yt-dlp==2025.3.31", "youtube-transcript-api==1.0.3", "numpy", "opencv-python"]
+# yt-dlp[default] brings the script YouTube downloads need; Node 22+ runs it.
+youtube = ["yt-dlp[default]==2026.12.12", "youtube-transcript-api==1.2.6", "numpy", "opencv-python"]
 # openai also talks to Ollama, MiniMax, Qwen and GLM.
 llm = ["openai>=3.76,<4", "anthropic>=2.25,<3", "google-genai==1.14.0"]
 library = ["psycopg[binary]==3.2.9"]

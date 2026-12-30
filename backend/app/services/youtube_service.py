@@ -3,6 +3,7 @@
 import logging
 import re
 import subprocess
+import sys
 import uuid
 from pathlib import Path
 
@@ -10,6 +11,11 @@ from app.config import settings
 from app.optional import require
 
 logger = logging.getLogger(__name__)
+
+# Run yt-dlp from this Python environment: the bare command is only on PATH
+# when the virtual environment is activated, which praise.sh and msp never do.
+# YouTube needs a JavaScript runtime; Node is not enabled by default.
+_YT_DLP = [sys.executable, "-m", "yt_dlp", "--js-runtimes", "node"]
 
 
 def extract_video_id(url: str) -> str | None:
@@ -29,8 +35,8 @@ def get_video_title(video_id: str) -> str:
     """Get video title using yt-dlp (no download)."""
     try:
         result = subprocess.run(
-            ['yt-dlp', '--get-title', '--no-download', f'https://youtube.com/watch?v={video_id}'],
-            capture_output=True, text=True, timeout=15,
+            [*_YT_DLP, '--get-title', '--no-download', f'https://youtube.com/watch?v={video_id}'],
+            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30,
         )
         if result.returncode == 0:
             return result.stdout.strip()
@@ -151,14 +157,14 @@ def extract_frames_from_video(
     video_path = work_dir / "video.mp4"
     dl_result = subprocess.run(
         [
-            'yt-dlp',
+            *_YT_DLP,
             '-f', 'bestvideo[height<=720]+bestaudio/best[height<=720]/best',
             '--merge-output-format', 'mp4',
             '--no-playlist',
             '-o', str(video_path),
             video_url,
         ],
-        capture_output=True, text=True, timeout=150,
+        capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=300,
     )
 
     # yt-dlp may add extension, check for any video file
