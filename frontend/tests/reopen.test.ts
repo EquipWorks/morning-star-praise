@@ -122,3 +122,22 @@ test('another Word song does not keep the author or score of the song before', a
   }
   assert.deepEqual(forgotten, [VIDEO_SCORE_FILE]);
 });
+
+test('a song that does not fit leaves the page as it was', () => {
+  const storage = tab({
+    'lyrics.title': 'Typed', 'lyrics.lyrics': 'by hand', 'lyrics.preview': [1],
+    'library.opened.lyrics': 'x', 'youtube.title': 'Other page',
+  });
+  const all = () => Object.fromEntries(
+    Array.from({ length: storage.length }, (_, i) => storage.key(i)!)
+      .sort().map((key) => [key, storage.getItem(key)]));
+  const before = all();
+  const write = storage.setItem;
+  storage.setItem = (key, value) => {
+    if (value.length > 100) throw new DOMException('full', 'QuotaExceededError');
+    write(key, value);
+  };
+  assert.throws(() => restorePageSnapshot(
+    'lyrics', { title: 'Saved', composer: 'New', lyrics: 'long '.repeat(50) }, storage));
+  assert.deepEqual(all(), before);
+});

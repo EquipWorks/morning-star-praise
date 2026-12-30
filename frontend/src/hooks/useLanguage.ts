@@ -217,6 +217,7 @@ type TextDict = {
     delete: string;
     deleteConfirm: string;
     replaceConfirm: string;
+    storageFull: string;
     fileExpired: string;
     analysisExpired: string;
   };
@@ -606,6 +607,7 @@ export const UI_TEXT: Record<UILanguage, TextDict> = {
       delete: '删除',
       deleteConfirm: '确认删除这条记录？（原文件不会被删除）',
       replaceConfirm: '那个页面里已经有内容。打开这首诗歌会替换它，未保存的内容将会丢失。要继续吗？',
+      storageFull: '浏览器的存储空间不够，没能打开这首诗歌。那个页面原来的内容还在。请先清除其他页面的内容，再试一次。',
       fileExpired: '文件已过期',
       analysisExpired: '分析缓存已过期，部分编辑功能不可用',
     },
@@ -913,6 +915,7 @@ export const UI_TEXT: Record<UILanguage, TextDict> = {
       delete: 'Delete',
       deleteConfirm: 'Delete this library entry? (The output file is not removed.)',
       replaceConfirm: 'That page already has content. Opening this song replaces it, and anything you have not saved is lost. Continue?',
+      storageFull: 'The browser has too little storage left to open this song. That page still has its earlier content. Clear the content of another page, then try again.',
       fileExpired: 'File expired',
       analysisExpired: 'Analysis cache expired — editor features limited',
     },

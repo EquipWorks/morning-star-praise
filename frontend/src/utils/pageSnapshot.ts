@@ -81,10 +81,23 @@ export function hasUnsavedWork(
 }
 
 /** Put a saved song where the page reads it when it opens. Whatever the song
- *  leaves empty stays empty: nothing of the last song or Word file remains. */
+ *  leaves empty stays empty: nothing of the last song or Word file remains.
+ *  If the browser's storage is too full, puts everything back and throws. */
 export function restorePageSnapshot(
   page: SourcePage, snapshot: Snapshot, storage: Storage = window.sessionStorage,
 ): void {
+  const before = [...pageKeys(page, storage), openedKey(page)]
+    .map((key) => [key, storage.getItem(key)] as const);
+  try {
+    writePageSnapshot(page, snapshot, storage);
+  } catch (error) {
+    for (const key of [...pageKeys(page, storage), openedKey(page)]) storage.removeItem(key);
+    for (const [key, value] of before) if (value !== null) storage.setItem(key, value);
+    throw error;
+  }
+}
+
+function writePageSnapshot(page: SourcePage, snapshot: Snapshot, storage: Storage): void {
   for (const key of pageKeys(page, storage)) {
     if (!isEdit(key.slice(PREFIX[page].length))) storage.removeItem(key);
   }

@@ -33,6 +33,7 @@ export default function SongsLibraryPage() {
   const [filter, setFilter] = usePersistedState<LibraryItemType | ''>('library.filter', '');
   const [loading, setLoading] = useState(true);
   const [dbDown, setDbDown] = useState(false);
+  const [storageFull, setStorageFull] = useState(false);
   const navigate = useNavigate();
 
   const fetchItems = async () => {
@@ -75,15 +76,20 @@ export default function SongsLibraryPage() {
     } catch {
       /* fall back to cached snapshot on DB blip */
     }
+    try {
+      restorePageSnapshot(page, page === 'worship-video'
+        ? videoPageFields({
+            snapshot,
+            analysisId: analysisExists ? item.analysis_id : null,
+            filename: item.filename,
+            srtFilename,
+          })
+        : snapshot);
+    } catch {
+      setStorageFull(true);
+      return;
+    }
     await forgetStoredFiles(files);
-    restorePageSnapshot(page, page === 'worship-video'
-      ? videoPageFields({
-          snapshot,
-          analysisId: analysisExists ? item.analysis_id : null,
-          filename: item.filename,
-          srtFilename,
-        })
-      : snapshot);
     navigate(PAGE_ROUTE[page]);
   };
 
@@ -148,6 +154,12 @@ export default function SongsLibraryPage() {
       {dbDown && (
         <div className="bg-yellow-900/30 border border-yellow-700 rounded-lg px-4 py-3 text-yellow-300 text-sm">
           {t.dbUnavailable}
+        </div>
+      )}
+
+      {storageFull && (
+        <div role="alert" className="bg-red-900/30 border border-red-700 rounded-lg px-4 py-3 text-red-300 text-sm">
+          {t.storageFull}
         </div>
       )}
 
