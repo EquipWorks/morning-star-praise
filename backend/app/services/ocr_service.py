@@ -260,6 +260,7 @@ def extract_lyrics_from_file(file_path: Path, session_id: str = "") -> dict:
 
 def _extract_lyrics_from_pages(page_images: list[Path], session_id: str) -> dict:
     all_lyrics = []
+    without_labels = []
     language = "en"
     merged_verses: list[dict] = []
     plain_pages: list[int] = []
@@ -284,6 +285,8 @@ def _extract_lyrics_from_pages(page_images: list[Path], session_id: str) -> dict
         page_struct = (result.get("structured") or {}).get("verses") or []
         if not page_struct:
             plain_pages.append(idx)
+        without_labels.append(
+            "\n\n".join("\n".join(v["lines"]) for v in page_struct) or result["lyrics"])
         offset = merged_verses[-1]["number"] if merged_verses else 0
         for i, v in enumerate(page_struct, start=1):
             merged_verses.append({"number": offset + i, "lines": list(v["lines"])})
@@ -295,7 +298,9 @@ def _extract_lyrics_from_pages(page_images: list[Path], session_id: str) -> dict
         "empty_pages": empty_pages,
     }
     if merged_verses and plain_pages:
-        # Slides made from the verses alone would leave these pages out.
+        # Slides made from the verses alone would leave these pages out. They are
+        # made from the text instead, where a label would become part of a slide.
+        payload["lyrics"] = "\n\n".join(without_labels)
         payload["plain_pages"] = plain_pages
     elif merged_verses:
         payload["structured"] = {"verses": merged_verses}

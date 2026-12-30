@@ -82,7 +82,7 @@ def _verses(*verses):
 def test_a_page_without_verses_is_not_left_out_of_the_slides(monkeypatch, tmp_path):
     result = _read_pages(monkeypatch, tmp_path, _verses((1, [EN[0]])), EN[1])
     assert "structured" not in result  # the page then splits the whole text
-    assert EN[0] in result["lyrics"] and EN[1] in result["lyrics"]
+    assert result["lyrics"] == f"{EN[0]}\n\n{EN[1]}"
     assert result["plain_pages"] == [2]
 
 
