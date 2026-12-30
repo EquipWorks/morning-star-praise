@@ -235,7 +235,7 @@ def _words(value, *, remarks: bool = False) -> list[str]:
 
 
 # "G", "F# minor", "Bb major", "1=G"
-_KEY_RE = re.compile(r"(?:1 ?= ?)?[A-G][#b♯♭]?(?: ?(?:m|maj|min|major|minor|[大小][調调]))?")
+_KEY_RE = re.compile(r"(?:1 ?= ?)?[A-G][#b♯♭]?(?: ?(?:m|[Mm]aj(?:or)?|[Mm]in(?:or)?|[大小][調调]))?")
 # "Am", "CM7", "G7(omit3)", "D/F#", "IV", "N.C.", "x2"
 _CHORD_RE = re.compile(
     r"[A-Ha-h][#b♯♭]?(?:maj|min?|m|M|dim|aug|Δ|°|ø)?(?:\d|sus|add|alt|omit|no|M|[#b♯♭+-]\d)*|"

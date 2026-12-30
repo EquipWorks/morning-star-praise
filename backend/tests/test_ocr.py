@@ -265,7 +265,7 @@ def test_a_verse_without_a_slide_does_not_hide_words(monkeypatch, tmp_path, vers
 
 
 @pytest.mark.parametrize("verse", [
-    {"label": "间奏"}, {"label": "Interlude (piano)"}, {"number": "2."}, {"key": "G"}, {"key": ["G", "F# minor"]},
+    {"label": "间奏"}, {"label": "Interlude (piano)"}, {"number": "2."}, {"key": "G"}, {"key": ["G", "F# minor", "C Major"]},
     {"chords": ["Am", "G/B", "Dsus4", "C"]}, {"chords": "| G | C |\n| Am7 | D |"},
     {"chords": ["CM7", "[G]", "(D)", "E7alt", "G7(omit3)", "CΔ7", "G–D", "am", "Hm", "IV", "N.C.", "x2"]},
     {"voices": ["soprano", "alto"]}, {"voices": "Soprano 1, Soprano 2"}, {"voices": "soprano; alto"}, {"composer": ["A. Smith", "B. Jones"]},
