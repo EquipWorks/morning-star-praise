@@ -123,7 +123,7 @@ If the app cannot read the database, it keeps all old results instead of cleanin
 1. **Copy the files you want to keep from `backend/output` to another folder.**
 2. Remove the `DATABASE_URL` line from `backend/.env` and restart the app.
 
-That start deletes finished files older than one hour there, including those saved in the Songs Library, unless a video draft uses them. They cannot be recovered.
+That start deletes finished files older than one hour in `backend/output`, including those saved in the Songs Library, unless a video draft uses them. They cannot be recovered.
 
 ### Which models fit your computer
 
