@@ -68,6 +68,8 @@
 uv run --project backend msp serve
 ```
 
+如果 Windows 阻止 `msp.exe` 运行，请改用 `uv run --project backend python -m app.cli serve`。
+
 浏览器会打开 [localhost:8000](http://localhost:8000)。第一次启动会安装所需组件并生成网页，以后几秒就能启动。按 `Ctrl+C` 停止。处理歌词、Word 文件和 PowerPoint 幻灯片，到这里就够了，不需要账号、API key 或数据库。
 
 ### 按需添加功能
@@ -83,7 +85,7 @@ uv run --project backend msp serve
 | 翻译和识别图片 | `uv sync --project backend --inexact --extra llm` | [Ollama](https://ollama.com)，或 API key |
 | 诗歌库 | `uv sync --project backend --inexact --extra library` | PostgreSQL 14 或更新版本 |
 
-`--extra all` 会一次装好所有 Python 组件。想知道这台电脑上哪些功能可以用、还缺什么，运行：
+`--extra all` 会一次装好所有 Python 组件。想知道这台电脑上哪些部分已经就绪、其他部分还缺什么，运行：
 
 ```bash
 uv run --project backend msp doctor
@@ -106,11 +108,15 @@ uv run --project backend msp doctor
 
 | 任务 | 模型 | 用时 | 内存峰值 |
 |---|---|---|---|
-| 识别一页简单的双语测试谱 | Qwen3.5 2B / 4B | 43 秒 / 66 秒 | 2.4 GB / 4.2 GB |
-| 翻译两小节歌词 | Qwen3.5 2B / 4B | 7 秒 / 15 秒 | 2.4 GB / 4.2 GB |
+| 识别一页简单的双语测试谱 | Qwen3.5 2B / 4B | 46 秒 / 66 秒 | 3.1 GB / 4.2 GB |
+| 翻译两小节歌词 | Qwen3.5 2B / 4B | 9 秒 / 15 秒 | 3.1 GB / 4.2 GB |
 | 为 2 分半钟的诗歌找出时间 | Whisper `small` / `medium` | 19 秒 / 74 秒 | 0.7 GB / 2.5 GB |
 
-两种大小的 Qwen 都正确识别了测试页。测试页是我们自己画的，真实的扫描谱会更难。2B 的翻译较差，漏掉了一节。内存较小时，建议人工翻译或使用云端模型，并且一定要核对结果。9B 的速度和内存没有实测。
+两种大小的 Qwen 都正确识别了测试页。测试页是我们自己画的，真实的扫描谱会更难。2B 的翻译较差，漏掉了一节。内存是 8 GB 时，可以关掉其他程序后试用 4B（在设置里选择），或人工翻译、使用云端模型，并且一定要核对结果。测试 4B 时用的是 Hugging Face 上同样大小的版本。9B 和 Qwen4 的内存要求是按下载大小估计的，没有实测。
+
+### 更新
+
+下载新代码后，把上表里你用到的 `uv sync` 命令再运行一次。如果你制作视频，也再运行一次 `npm ci --prefix remotion`。其余部分由 `msp serve` 自动更新。
 
 ### 其他运行方式
 
@@ -190,7 +196,7 @@ Claude Code、Codex 等 agent 可以替你制作幻灯片，也可以按你们�
 | `MINIMAX_API_KEY` | MiniMax API key |
 | `DASHSCOPE_API_KEY` | 通义千问（阿里云 DashScope）API key |
 | `ZHIPU_API_KEY` | 智谱 GLM API key |
-| `OLLAMA_BASE_URL` | Ollama 的 OpenAI 兼容地址，一般是 `http://localhost:11434/v1` |
+| `OLLAMA_BASE_URL` | Ollama 的 OpenAI 兼容地址，一般是 `http://127.0.0.1:11434/v1` |
 | `OLLAMA_TEXT_MODEL` / `OLLAMA_VISION_MODEL` | 本地文字与视觉模型；留空则自动选择适合这台电脑的 |
 | `OLLAMA_REASONING_EFFORT` | 本地模型回答前思考多少，默认 `none`，速度更快 |
 | `WHISPER_MODEL` | 本地语音模型；`auto` 按内存选择 `small` 或 `medium` |

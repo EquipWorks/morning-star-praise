@@ -68,6 +68,8 @@ Then download the code ([ZIP](https://github.com/EquipWorks/morning-star-praise/
 uv run --project backend msp serve
 ```
 
+If Windows blocks `msp.exe`, use `uv run --project backend python -m app.cli serve` instead.
+
 Your browser opens [localhost:8000](http://localhost:8000). The first start installs what it needs and builds the pages; later starts take a few seconds. Press `Ctrl+C` to stop. This is enough for lyrics, Word files, and PowerPoint slides. It needs no account, API key, or database.
 
 ### Add what you need
@@ -83,7 +85,7 @@ Each part is optional. Stop the app, run the command in the same folder, and sta
 | Translation and reading images | `uv sync --project backend --inexact --extra llm` | [Ollama](https://ollama.com), or an API key |
 | Songs Library | `uv sync --project backend --inexact --extra library` | PostgreSQL 14 or newer |
 
-`--extra all` installs every Python part at once. To see what works on your computer and what is still missing, run:
+`--extra all` installs every Python part at once. To see which parts are ready on your computer and what the others still need, run:
 
 ```bash
 uv run --project backend msp doctor
@@ -106,11 +108,15 @@ What we measured on one desktop computer, using only 4 processor threads and no 
 
 | Task | Model | Time | Peak memory |
 |---|---|---|---|
-| Read the lyrics from a simple two-language test page | Qwen3.5 2B / 4B | 43 s / 66 s | 2.4 GB / 4.2 GB |
-| Translate two short verses | Qwen3.5 2B / 4B | 7 s / 15 s | 2.4 GB / 4.2 GB |
+| Read the lyrics from a simple two-language test page | Qwen3.5 2B / 4B | 46 s / 66 s | 3.1 GB / 4.2 GB |
+| Translate two short verses | Qwen3.5 2B / 4B | 9 s / 15 s | 3.1 GB / 4.2 GB |
 | Find the timing of a 2.5-minute hymn | Whisper `small` / `medium` | 19 s / 74 s | 0.7 GB / 2.5 GB |
 
-Both Qwen sizes read the test page, which we drew ourselves, correctly. Real scans are harder. The 2B model translates poorly: it left out a verse. With little memory, translate by hand or use a cloud model, and always check the result. The 9B model has not been measured.
+Both Qwen sizes read the test page, which we drew ourselves, correctly. Real scans are harder. The 2B model translates poorly: it left out a verse. With 8 GB, try the 4B model with other programs closed (choose it in Settings), translate by hand, or use a cloud model, and always check the result. For the 4B model we used a build of the same size from Hugging Face. The memory limits for the 9B and Qwen4 models come from their download size, not from a measurement.
+
+### Updating
+
+Get the new code, then run your `uv sync` commands from the table again. If you make videos, also run `npm ci --prefix remotion` again. `msp serve` updates everything else itself.
 
 ### Other ways to run it
 
@@ -190,7 +196,7 @@ The app runs without any configuration. To change something, copy `backend/.env.
 | `MINIMAX_API_KEY` | MiniMax API key |
 | `DASHSCOPE_API_KEY` | Qwen / Alibaba DashScope API key |
 | `ZHIPU_API_KEY` | GLM / Zhipu API key |
-| `OLLAMA_BASE_URL` | Ollama OpenAI-compatible endpoint, normally `http://localhost:11434/v1` |
+| `OLLAMA_BASE_URL` | Ollama OpenAI-compatible endpoint, normally `http://127.0.0.1:11434/v1` |
 | `OLLAMA_TEXT_MODEL` / `OLLAMA_VISION_MODEL` | Local text and vision models; blank picks one that fits your computer |
 | `OLLAMA_REASONING_EFFORT` | How much local models think first; defaults to `none`, which is faster |
 | `WHISPER_MODEL` | Local speech model; `auto` picks `small` or `medium` by memory |

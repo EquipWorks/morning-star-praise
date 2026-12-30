@@ -15,7 +15,7 @@ Morning Star Praise turns bilingual lyrics, Word files, sheet music and recordin
 Run everything from the repository root. [uv](https://docs.astral.sh/uv/) installs Python and the base packages the first time.
 
 ```bash
-uv run --project backend msp doctor --json            # what works here, and how to add the rest
+uv run --project backend msp doctor --json            # what is ready here, and how to add the rest
 uv run --project backend msp slides song.txt --dry-run --json
 uv run --project backend msp slides song.txt --translation song.en.txt --title "奇异恩典" --title-en "Amazing Grace" -o song.pptx --json
 uv run --project backend msp slides song.docx --json
@@ -24,8 +24,9 @@ uv run --project backend msp serve --no-open          # the full app on http://l
 ```
 
 - Text files are UTF-8 with a blank line between verses. A translation has the same verses in the same line order. `-` reads from stdin.
+- If Windows blocks `msp.exe`, use `python -m app.cli` in place of `msp`.
 - With `--json`, stdout is one object with `ok`; on failure it also has `error`.
-- Exit codes: `0` done, `2` bad input, `3` a person must review the Word file.
+- Exit codes: `0` done, `2` wrong input or setup, `3` a person must review the Word file.
 - An existing file is kept unless you pass `--force`.
 - Video, sheet music, YouTube and AI features run through the app. Its HTTP API is described at `http://localhost:8000/docs` while it is running.
 
