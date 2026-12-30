@@ -1,6 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Leo Song
+import pytest
 from pptx import Presentation
+from pptx.oxml.ns import qn
 
 from app.services import ppt_service
 
@@ -44,3 +46,19 @@ def test_ppt_title_falls_back_to_composer_without_collection_metadata():
 
     text_boxes = [shape.text for shape in slide.shapes if shape.has_text_frame]
     assert "Traditional" in text_boxes
+
+
+@pytest.mark.parametrize("language, title_font", [("zh-hans", "PingFang SC"), ("zh-hant", "PingFang TC")])
+def test_chinese_text_names_the_mac_font_and_its_character_set(language, title_font):
+    """Windows has no PingFang: PowerPoint there picks a font by the character set."""
+    prs = Presentation()
+    size = (prs.slide_width, prs.slide_height)
+    title, lyrics = (prs.slides.add_slide(prs.slide_layouts[6]) for _ in range(2))
+    ppt_service._add_title_slide(title, "奇異恩典", "", language, *size, collection_zh="聖詩")
+    ppt_service._add_text_with_overlay(lyrics, "奇異恩典\nAmazing grace", language, None, *size)
+    ppt_service._add_text_with_overlay(lyrics, "Amazing grace\n奇異恩典", language, None, *size)
+    for slide, expected in ((title, title_font), (lyrics, "PingFang SC")):
+        fonts = [font for run in slide._element.iter(qn("a:r")) if "恩典" in run.text or "聖" in run.text
+                 for font in run.iter(qn("a:latin"), qn("a:ea"))]
+        assert len(fonts) == 4
+        assert {(f.get("typeface"), f.get("charset")) for f in fonts} == {(expected, "-122")}

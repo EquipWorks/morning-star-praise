@@ -28,10 +28,15 @@ def _emit(args: argparse.Namespace, data: dict, text: str) -> None:
     print(json.dumps(data, ensure_ascii=False) if args.json else text)
 
 
+# Question marks where English has none: two that do not follow a word, three
+# anywhere, or one at the start of a word.
+_LOST_CHINESE = re.compile(r"""(?<![A-Za-z?!.'")])\?[ ]?\?|\?{3}|(?<!\S)\?(?=\w)""")
+
+
 def _read_text(source: str) -> str:
     if source == "-":
         text = sys.stdin.read()
-        if text.isascii() and re.search(r"^[\s,.!;:]*\?\s?\?[?\s,.!;:]*$", text, re.MULTILINE):
+        if text.isascii() and _LOST_CHINESE.search(text):
             raise ValueError(
                 "The text arrived as question marks. Windows PowerShell does this to Chinese in a "
                 "pipe. Save the lyrics as a UTF-8 file and give its name instead of -."
@@ -216,6 +221,12 @@ class _Parser(argparse.ArgumentParser):
         raise ValueError(f"{message}. See: {self.prog} --help")
 
 
+def _port(value: str) -> int:
+    if not value.isdecimal() or not 0 < int(value) < 65536:
+        raise argparse.ArgumentTypeError(f"must be a number between 1 and 65535, not {value}")
+    return int(value)
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = _Parser(prog="msp", description="Morning Star Praise")
     commands = parser.add_subparsers(dest="command", required=True)
@@ -226,7 +237,7 @@ def build_parser() -> argparse.ArgumentParser:
         return sub
 
     serve = add("serve", cmd_serve, "Start the app in the browser")
-    serve.add_argument("--port", type=int)
+    serve.add_argument("--port", type=_port)
     serve.add_argument("--no-open", action="store_true", help="do not open a browser")
 
     slides = add("slides", cmd_slides, "Turn lyrics (.txt, .docx or - for stdin) into a PPTX")

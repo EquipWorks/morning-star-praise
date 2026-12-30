@@ -19,6 +19,7 @@ text band below each staff.
 from __future__ import annotations
 
 import logging
+import uuid
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal, Protocol
@@ -253,24 +254,41 @@ def _apply_oemer_numpy_shim() -> None:
             setattr(np, name, builtin)
 
 
+# Bytes of each file that the pinned oemer version downloads. A shorter one is
+# left over from a download that was interrupted.
+_OEMER_WEIGHT_SIZES = {
+    "1st_model.onnx": 70_767_752,
+    "1st_weights.h5": 70_977_288,
+    "2nd_model.onnx": 38_448_467,
+    "2nd_weights.h5": 38_570_576,
+}
+
+
 def _ensure_oemer_weights() -> None:
     """Replicate oemer.ete.main's download check — generate_pred doesn't
     trigger it, so calling the API directly 404s on a fresh install."""
     import os
     from oemer.ete import MODULE_PATH, CHECKPOINTS_URL, download_file
 
-    chk_path = os.path.join(MODULE_PATH, "checkpoints/unet_big/model.onnx")
-    if os.path.exists(chk_path):
-        return
-    logger.warning("oemer weights missing — downloading (~220 MB, one-time)")
     for title, url in CHECKPOINTS_URL.items():
-        save_dir = "unet_big" if title.startswith("1st") else "seg_net"
-        save_dir = os.path.join(MODULE_PATH, "checkpoints", save_dir)
-        os.makedirs(save_dir, exist_ok=True)
-        save_path = os.path.join(save_dir, title.split("_", 1)[1])
-        if os.path.exists(save_path):
+        folder = "unet_big" if title.startswith("1st") else "seg_net"
+        path = Path(MODULE_PATH) / "checkpoints" / folder / title.split("_", 1)[1]
+        size = _OEMER_WEIGHT_SIZES[title]
+        if path.is_file() and path.stat().st_size == size:
             continue
-        download_file(title, url, save_path)
+        logger.warning("oemer weights missing — downloading %s (~220 MB in all, one-time)", title)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        # Two pages may need it at once, so each download has a name of its own.
+        part = path.with_name(f"{path.name}.{uuid.uuid4().hex[:8]}.part")
+        try:
+            download_file(title, url, str(part))
+            # oemer does not notice when the connection ends early.
+            if part.stat().st_size != size:
+                raise RuntimeError(
+                    "The download of the model that finds staff lines did not finish. Try again.")
+            os.replace(part, path)
+        finally:
+            part.unlink(missing_ok=True)
 
 
 class OemerBackend:

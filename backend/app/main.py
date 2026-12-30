@@ -104,7 +104,7 @@ def _remove_old_results() -> None:
     if draft_analyses:
         # Only the browser knows which pictures and score crops a draft uses.
         kept_uploads |= {settings.EXTRACTED_BG_DIR.name, sheet.SHEET_ROOT.name}
-    _cleanup_old_files(settings.UPLOADS_DIR, hours, kept_uploads)
+    _cleanup_old_files(settings.UPLOADS_DIR, settings.UPLOAD_CLEANUP_HOURS, kept_uploads)
 
 
 @asynccontextmanager

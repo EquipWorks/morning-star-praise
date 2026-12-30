@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Leo Song
-import { createPersistedGlobalState } from './usePersistedGlobalState';
+import { createPersistedGlobalState } from './usePersistedGlobalState.ts';
 
 /** Per-user LLM routing — stored in localStorage, sent to the backend via
  *  X-LLM-* headers on every /api call. API keys never leave the backend;
@@ -87,8 +87,9 @@ export function resolveLLMHeaders(s: LLMSettings): Record<string, string> {
   }
   if (s.textProvider) headers['X-LLM-Text-Provider'] = s.textProvider;
   if (s.visionProvider) headers['X-LLM-Vision-Provider'] = s.visionProvider;
-  if (s.apiTextModel) headers['X-LLM-Text-Model'] = s.apiTextModel;
-  if (s.apiVisionModel) headers['X-LLM-Vision-Model'] = s.apiVisionModel;
+  // Without a provider the server uses its default, which may not know the model.
+  if (s.textProvider && s.apiTextModel) headers['X-LLM-Text-Model'] = s.apiTextModel;
+  if (s.visionProvider && s.apiVisionModel) headers['X-LLM-Vision-Model'] = s.apiVisionModel;
   return headers;
 }
 

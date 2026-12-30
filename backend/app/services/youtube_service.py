@@ -2,6 +2,7 @@
 # Copyright (C) 2026 Leo Song
 import logging
 import re
+import shutil
 import subprocess
 import sys
 import uuid
@@ -145,9 +146,18 @@ def extract_frames_from_video(
     Returns: {title, frames: [{image_path, timestamp}]}
     """
     require("youtube")
-    title = get_video_title(video_id)
     work_dir = settings.UPLOADS_DIR / f"yt_{uuid.uuid4().hex[:8]}"
     work_dir.mkdir(parents=True, exist_ok=True)
+    try:
+        return _extract_frames(video_id, work_dir, interval_seconds, session_id)
+    except BaseException:
+        # Nobody can use the video or its pictures without a result.
+        shutil.rmtree(work_dir, ignore_errors=True)
+        raise
+
+
+def _extract_frames(video_id: str, work_dir: Path, interval_seconds: float, session_id: str) -> dict:
+    title = get_video_title(video_id)
     frames_dir = work_dir / "frames"
     frames_dir.mkdir(exist_ok=True)
 
@@ -248,7 +258,6 @@ def extract_frames_from_video(
         if bg_frame and bg_frame.exists():
             bg_name = f"bg_{i+1:03d}.jpg"
             bg_out = work_dir / bg_name
-            import shutil
             shutil.copy2(str(bg_frame), str(bg_out))
             kept_names.add(bg_name)
             bg_url = f'/api/youtube/frame/{work_dir.name}/{bg_name}'

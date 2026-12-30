@@ -172,6 +172,9 @@ def test_different_verse_counts_are_pointed_out(tmp_path, capsys, english, warne
 
 @pytest.mark.parametrize("text, lost", [
     ("????,????\n??????\n", True), ("Amazing grace\n????\n", True),
+    ("1. ????\n", True), ("Amazing Grace ????\n", True), ("Jesus ?? me\n", True), ("?Lord?\n", True),
+    ("Amazing????\n", True), ("(????)\n", True), ("1.????\n", True),
+    ("Who is He? Why? \"Who?\" he said?!\nWhat child is this?\n", False),
     ("Were you there?\nWho is this?? The King\n", False), ("你在那里吗？\n??\n", False),
 ])
 def test_chinese_lost_in_a_pipe_is_not_made_into_slides(monkeypatch, capsys, text, lost):
@@ -208,3 +211,10 @@ def test_wrong_number_in_the_settings_is_json_too(port):
     )
     assert result.returncode == cli.EXIT_BAD_INPUT
     assert "BACKEND_PORT" in json.loads(result.stdout)["error"]
+
+
+@pytest.mark.parametrize("port", ["70000", "0", "-1", "http"])
+def test_a_port_that_cannot_exist_is_explained(monkeypatch, capsys, port):
+    monkeypatch.setattr(cli, "_build_pages", lambda folder: pytest.fail("must stop before this"))
+    assert cli.main(["serve", f"--port={port}", "--no-open"]) == cli.EXIT_BAD_INPUT
+    assert "between 1 and 65535" in capsys.readouterr().err

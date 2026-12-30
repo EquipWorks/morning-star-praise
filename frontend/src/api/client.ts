@@ -242,15 +242,19 @@ export async function uploadBackground(file: File, tags: string): Promise<Backgr
   return data;
 }
 
-export interface OcrExtractResponse {
+/** Pages of a score to compare with the result: lyrics that were not sorted
+ *  into verses, and no lyrics found. */
+export interface PagesToCheck {
+  plain_pages: number[];
+  empty_pages: number[];
+}
+
+export type OcrExtractResponse = {
   lyrics: string;
   language: string;
   pages: number;
   structured?: { verses: { number: number; lines: string[] }[] };
-  /** Pages read without verses while others had them, to be checked. */
-  plain_pages: number[];
-  empty_pages: number[];
-}
+} & PagesToCheck;
 
 export async function extractLyricsFromScore(file: File): Promise<OcrExtractResponse> {
   const formData = new FormData();
@@ -466,7 +470,7 @@ export interface ExtractedBackground {
   url: string;
 }
 
-export interface ExtractLyricsResponse {
+export interface ExtractLyricsResponse extends PagesToCheck {
   lyrics: string;
   language: string;
   backgrounds: ExtractedBackground[];

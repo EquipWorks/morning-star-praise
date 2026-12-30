@@ -55,6 +55,9 @@ class ExtractLyricsResponse(BaseModel):
     slides: int
     title: str = ""
     composer: str = ""
+    # As in OcrResponse, when the file is a score.
+    plain_pages: list[int] = []
+    empty_pages: list[int] = []
 
 
 def _resolve_sheet_crop_paths(session_id: str, filenames: list[str]) -> list[Path]:
@@ -734,6 +737,8 @@ async def extract_lyrics_for_video(file: UploadFile = File(...)):
         language=result.get("language", "en"),
         backgrounds=[],
         slides=result.get("pages", 1),
+        plain_pages=result.get("plain_pages", []),
+        empty_pages=result.get("empty_pages", []),
     )
 
 

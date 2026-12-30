@@ -8,9 +8,11 @@ from concurrent.futures import ThreadPoolExecutor
 from types import SimpleNamespace
 
 import pytest
+from fastapi.testclient import TestClient
 from PIL import Image
 
 from app.config import settings
+from app.main import app
 from app.services import llm_service, local_ocr, ocr_service, youtube_service
 
 ZH = ["奇異恩典，何等甘甜，", "我罪已得赦免；"]
@@ -86,11 +88,21 @@ def _verses(*verses):
     return json.dumps({"language": "en", "verses": [{"number": n, "lines": lines} for n, lines in verses]})
 
 
-def test_a_page_without_verses_is_not_left_out_of_the_slides(monkeypatch, tmp_path):
-    result = _read_pages(monkeypatch, tmp_path, _verses((1, [EN[0]])), EN[1])
+def test_only_the_page_without_verses_falls_back_to_text(monkeypatch, tmp_path):
+    text = f"Verse 1:\n{EN[1]}\n\n{ZH[0]}"
+    result = _read_pages(monkeypatch, tmp_path, _verses((1, EN)), text, _verses((1, ZH)))
+    assert result["structured"]["verses"] == [
+        {"number": 1, "lines": EN}, {"number": 2, "lines": [EN[1]]},
+        {"number": 3, "lines": [ZH[0]]}, {"number": 4, "lines": ZH}]
+    assert EN[1] in result["lyrics"]
+    assert result["plain_pages"] == [2]
+
+
+def test_pages_that_are_all_text_are_split_as_text(monkeypatch, tmp_path):
+    result = _read_pages(monkeypatch, tmp_path, EN[0], EN[1])
     assert "structured" not in result  # the page then splits the whole text
     assert result["lyrics"] == f"{EN[0]}\n\n{EN[1]}"
-    assert result["plain_pages"] == [2]
+    assert result["plain_pages"] == [1, 2]
 
 
 @pytest.mark.parametrize("empty", [
@@ -98,6 +110,8 @@ def test_a_page_without_verses_is_not_left_out_of_the_slides(monkeypatch, tmp_pa
     '{"language": "en", "title": "Song", "verses": []}',
     '{"verses": [{"number": 1, "label": "Verse 1", "lines": []}]}',
     '{"title": "Cover"}', '{"title": "Cover", "composer": "Someone", "verses": []}', '{"language": "en", "verses": null}', '{"language": "en"}',
+    '{"subtitle": "Hymn", "key": "G", "tempo": "Slow", "type": "cover", "note": "No lyrics", "verses": []}',
+    '{"timeSignature": "3/4", "Key Signature": "G", "verses": [{"number": 1, "name": "Intro", "type": "verse", "lines": []}]}',
 ])
 def test_a_page_of_music_without_words_changes_nothing(monkeypatch, tmp_path, empty):
     result = _read_pages(monkeypatch, tmp_path, _verses((1, [EN[0]])), empty, _verses((1, [EN[1]])))
@@ -117,11 +131,50 @@ def test_a_page_of_music_without_words_changes_nothing(monkeypatch, tmp_path, em
 ])
 def test_words_under_another_name_are_kept_and_named_to_check(monkeypatch, tmp_path, answer):
     result = _read_pages(monkeypatch, tmp_path, _verses((1, [EN[0]])), answer)
+    slides = [line for verse in result["structured"]["verses"] for line in verse["lines"]]
+    assert slides[0] == EN[0] and slides[-1] == "Third line"  # not the JSON itself
     assert EN[0] in result["lyrics"] and "Third line" in result["lyrics"]
     assert (result["plain_pages"], result["empty_pages"]) == ([2], [])
     for alone in (_read_pages(monkeypatch, tmp_path, answer),
                   _read_picture(monkeypatch, tmp_path, answer)):
         assert "Third line" in alone["lyrics"] and alone["plain_pages"] == [1]
+
+
+@pytest.mark.parametrize("answer", [
+    {"verses": [{"number": 1, "lines": EN}], "chorus": ["Third line"]},
+    {"verses": [{"number": 1, "lines": EN}], "refrain": {"lines": ["Third line"]}},
+    {"verses": [{"number": 1, "lines": EN, "translation": ["Third line"]}]},
+])
+def test_words_beside_good_verses_are_named_to_check(monkeypatch, tmp_path, answer):
+    result = _read_pages(monkeypatch, tmp_path, _verses((1, ZH)), json.dumps(answer))
+    assert [v["lines"] for v in result["structured"]["verses"]] == [ZH, EN]
+    assert result["plain_pages"] == [2]
+    assert _read_picture(monkeypatch, tmp_path, json.dumps(answer))["plain_pages"] == [1]
+
+
+def test_descriptions_beside_good_verses_need_no_check(monkeypatch, tmp_path):
+    answer = json.dumps({"title": "Song", "subtitle": "Hymn", "key": "G", "verses": [
+        {"number": 1, "type": "verse", "name": "Verse 1", "lines": EN},
+        {"number": 2, "type": "chorus", "lines": []}]})
+    for result in (_read_pages(monkeypatch, tmp_path, answer), _read_picture(monkeypatch, tmp_path, answer)):
+        assert result["structured"]["verses"] == [{"number": 1, "lines": EN}]
+        assert "plain_pages" not in result
+
+
+def test_the_model_is_told_how_to_answer_for_a_page_without_lyrics():
+    assert '{"language": "en", "verses": []}' in ocr_service.OCR_PROMPT
+
+
+def test_the_video_page_learns_which_pages_to_check(monkeypatch, tmp_path):
+    replies = iter([_verses((1, EN)), "Third line", _verses()])
+    monkeypatch.setattr(llm_service, "generate_from_image", lambda *a, **k: next(replies))
+    pages = [tmp_path / f"{i}.png" for i in range(3)]
+    for page in pages:
+        page.write_bytes(b"x")
+    monkeypatch.setattr(ocr_service, "_pdf_to_images", lambda pdf, folder: pages)
+    answer = TestClient(app).post(
+        "/api/videos/extract-lyrics", files={"file": ("a.pdf", b"x", "application/pdf")}).json()
+    assert (answer["plain_pages"], answer["empty_pages"]) == ([2], [3])
 
 
 @pytest.mark.parametrize("number", ["Chorus", [1], None, "2"])

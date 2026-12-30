@@ -33,8 +33,8 @@ class OcrResponse(BaseModel):
     language: str
     pages: int
     structured: StructuredLyrics | None = None
-    # For a person to check: pages read without verses, and pages where no
-    # lyrics were found.
+    # For a person to check: pages whose lyrics the model did not sort into
+    # verses, and pages where no lyrics were found.
     plain_pages: list[int] = []
     empty_pages: list[int] = []
 

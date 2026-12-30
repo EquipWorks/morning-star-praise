@@ -12,6 +12,7 @@ from pptx.util import Inches, Pt, Emu
 from pptx.dml.color import RGBColor
 from pptx.enum.shapes import MSO_SHAPE
 from pptx.enum.text import PP_ALIGN, MSO_ANCHOR
+from pptx.oxml.ns import qn
 from lxml import etree
 
 from app.config import settings
@@ -212,17 +213,22 @@ def _compute_secondary_size(primary_size: int, secondary_lines: list[str]) -> in
     return base
 
 
-def _set_east_asian_font(run, font_name: str):
-    """Set East Asian font via lxml for proper Chinese rendering."""
+def _set_chinese_font(run, *, traditional: bool = False) -> None:
+    """PingFang, which every Mac has. Windows does not, and PowerPoint there
+    picks a font by the character set: Microsoft YaHei, which has the traditional
+    characters too. Without it the choice is left to that computer, and Latin
+    letters in the line get another font."""
+    run.font.name = "PingFang TC" if traditional else "PingFang SC"
     rPr = run._r.get_or_add_rPr()
-    nsmap = {"a": "http://schemas.openxmlformats.org/drawingml/2006/main"}
-    ea = rPr.find("a:ea", nsmap)
+    latin = rPr.find(qn("a:latin"))
+    ea = rPr.find(qn("a:ea"))
     if ea is None:
-        ea = etree.SubElement(
-            rPr,
-            "{http://schemas.openxmlformats.org/drawingml/2006/main}ea",
-        )
-    ea.set("typeface", font_name)
+        ea = etree.Element(qn("a:ea"))
+        latin.addnext(ea)
+    for font in (latin, ea):
+        font.set("typeface", run.font.name)
+        font.set("pitchFamily", "34")  # sans serif
+        font.set("charset", "-122")  # GB2312
 
 
 def _padding_palette(padding_style: str) -> dict:
@@ -400,8 +406,7 @@ def _add_text_with_overlay(
             run.font.bold = False
             run.font.color.rgb = secondary_text_rgb
             if line_is_zh:
-                run.font.name = "PingFang SC"
-                _set_east_asian_font(run, "PingFang SC")
+                _set_chinese_font(run)
             else:
                 run.font.name = "Arial"
             p.line_spacing = Pt(secondary_size * (line_spacing_multiplier or 1.3))
@@ -409,8 +414,7 @@ def _add_text_with_overlay(
             run.font.size = Pt(size)
             run.font.bold = True
             if line_is_zh:
-                run.font.name = "PingFang SC"
-                _set_east_asian_font(run, "PingFang SC")
+                _set_chinese_font(run)
             else:
                 run.font.name = "Arial"
             p.line_spacing = Pt(size * (zh_spacing if line_is_zh else en_spacing))
@@ -486,9 +490,7 @@ def _add_title_slide(
     run.font.color.rgb = title_rgb
     run.font.bold = True
     if is_zh:
-        zh_font = "PingFang TC" if language == "zh-hant" else "PingFang SC"
-        run.font.name = zh_font
-        _set_east_asian_font(run, zh_font)
+        _set_chinese_font(run, traditional=language == "zh-hant")
     else:
         run.font.name = "Arial"
 
@@ -512,9 +514,7 @@ def _add_title_slide(
         run2.font.color.rgb = composer_rgb
         run2.font.bold = True
         if chinese:
-            zh_font = "PingFang TC" if language == "zh-hant" else "PingFang SC"
-            run2.font.name = zh_font
-            _set_east_asian_font(run2, zh_font)
+            _set_chinese_font(run2, traditional=language == "zh-hant")
         else:
             run2.font.name = "Arial"
 
@@ -612,8 +612,7 @@ def _add_sheet_with_lyrics_slide(
         run.font.color.rgb = RGBColor(0, 0, 0)
         line_is_zh = contains_chinese(line)
         if line_is_zh:
-            run.font.name = "PingFang SC"
-            _set_east_asian_font(run, "PingFang SC")
+            _set_chinese_font(run)
         else:
             run.font.name = "Arial"
         p.line_spacing = Pt(size * (zh_spacing if line_is_zh else en_spacing))

@@ -282,7 +282,7 @@ The app runs without any configuration. To change something, copy `backend/.env.
 | `FRONTEND_URL` | Allowed frontend origin; defaults to `http://localhost:5173` |
 | `LLM_TEXT_PROVIDER` | `openai`, `anthropic`, `gemini`, `minimax`, `qwen`, `glm`, `ollama`, or empty to switch it off. Settings in the web pages come first |
 | `LLM_VISION_PROVIDER` | Provider used for OCR and image analysis, or empty |
-| `LLM_TEXT_MODEL` / `LLM_VISION_MODEL` | Optional model names. They apply to every provider, so clear them before you switch |
+| `LLM_TEXT_MODEL` / `LLM_VISION_MODEL` | Optional model names for the two providers above, so change them together. They are not used when Settings names another provider |
 | `OPENAI_API_KEY` | OpenAI API key |
 | `ANTHROPIC_API_KEY` | Anthropic API key |
 | `GOOGLE_API_KEY` | Gemini API key |
@@ -336,7 +336,7 @@ Keep `.env` out of version control. API keys never belong in commits, browser st
 
 - You are responsible for permission to project or share copyrighted lyrics, sheet music, recordings, and the media you make from them.
 - Uploaded files, results, and drafts stay on your computer. The app sends text and images out only when a cloud model you chose works on them. [An AI agent you use](#local-or-cloud-models) may send what it reads to its own provider.
-- **Download finished files right away.** Each time the app starts, it deletes results and uploads older than one hour, except those in the Songs Library or in a video draft. Backgrounds taken from a PowerPoint file and score crops stay while there is any video draft whose audio you have analyzed. Backgrounds you uploaded to the background collection always stay. Files made with `msp slides` or by an agent are kept.
+- **Download finished files right away.** Each time the app starts, it deletes results older than one hour, and uploaded scores and pictures older than one week, except those in the Songs Library or in a video draft. Backgrounds taken from a PowerPoint file and score crops stay while there is any video draft whose audio you have analyzed. Backgrounds you uploaded to the background collection always stay. Files made with `msp slides` or by an agent are kept.
 - **Clear current content** empties the page. On the Video page it also deletes the analysis files and videos that the Songs Library does not use; if the library cannot be read, they stay. A score you added is deleted too, unless a saved song uses it. On the other pages, finished PowerPoint files stay until the cleanup at startup.
 - [Remotion](https://www.remotion.dev/docs/license), which makes the videos, has its own license. It is free for individuals, non-profits, and for-profit organizations with up to three employees; larger ones need a paid license.
 

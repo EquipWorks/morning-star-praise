@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Leo Song
+import json
 import re
 import tempfile
 from pathlib import Path
@@ -127,6 +128,8 @@ Rules:
 - IGNORE musical notation, chord symbols (Am/G/C/D7 etc.), clefs, time/key signatures, measure numbers, dynamics.
 - If no verse numbering is visible, put all lyrics into a single verse (number 1).
 - Preserve original CJK characters exactly; do NOT add pinyin or romanization.
+- Put every lyric line in "lines" and add no other fields.
+- If the page has no lyrics, such as a cover or music without words, output {"language": "en", "verses": []}.
 - Exclude the song title, composer credits, copyright lines, and psalm citations.
 - "language" is "zh-hans" for simplified Chinese, "zh-hant" for traditional, "en" if there is no Chinese. It does not limit which lyrics you extract."""
 
@@ -148,16 +151,50 @@ def _pair_translations(lines: list[str]) -> list[str]:
     return [f"{zh}\n{en}" for zh, en in pairs]
 
 
+# Names under which a model describes the page or a verse. Text under any other
+# name may be lyrics, so it is never dropped without telling the user.
+_DESCRIPTIONS = frozenset("""
+    language number title subtitle label name type kind section
+    composer author lyricist arranger translator credits copyright license ccli
+    key keysignature time timesignature meter tempo style genre
+    source reference scripture page pagenumber id
+    note notes comment comments description message reason
+""".split())
+
+
+def _words(value) -> list[str]:
+    """Every text in an answer that may be lyrics, in order."""
+    if isinstance(value, dict):
+        return [word for name, inner in value.items()
+                if re.sub(r"[\W_]", "", str(name)).lower() not in _DESCRIPTIONS
+                for word in _words(inner)]
+    if isinstance(value, list):
+        return [word for inner in value for word in _words(inner)]
+    return [value.strip()] if isinstance(value, str) and value.strip() else []
+
+
+def _verse_lines(verse) -> tuple[list[str], bool]:
+    """The lines of one verse, and whether a person must check them because the
+    model did not put all of its text into "lines"."""
+    lines = verse.get("lines") if isinstance(verse, dict) else None
+    if isinstance(lines, list) and not any(isinstance(ln, (dict, list)) for ln in lines):
+        clean = [str(ln).strip() for ln in lines if ln is not None and str(ln).strip()]
+        if clean:
+            return clean, bool(_words({k: v for k, v in verse.items() if k != "lines"}))
+    clean = [ln.strip() for word in _words(verse) for ln in word.splitlines() if ln.strip()]
+    return clean, bool(clean)
+
+
 def _parse_structured_lyrics(raw: str) -> dict | None:
-    """Try to coerce the LLM's JSON response into our verses schema. Returns
-    None on any parse failure so callers can fall back to flat-text mode.
+    """Read the model's JSON answer as {verses, language, text, check}, or None
+    if it is not JSON, so callers can fall back to flat-text mode.
+
+    ``text`` holds the lyrics of an answer without verses. ``check`` is true when
+    lyrics were found outside the place the prompt asks for.
 
     LLMs sometimes wrap the JSON in ```json fences or add leading prose; we
     strip both before parsing.
     """
-    import json
-    import re
-
     stripped = raw.strip()
     # Peel common wrappers: ```json ... ```, ``` ... ```, leading "JSON:" etc.
     fence = re.match(r"^```(?:json)?\s*(.*?)\s*```$", stripped, re.DOTALL)
@@ -171,44 +208,33 @@ def _parse_structured_lyrics(raw: str) -> dict | None:
         data = json.loads(stripped)
     except Exception:
         return None
-    verses = data.get("verses") if isinstance(data, dict) else None
-    if isinstance(data, dict) and not _has_words(data):  # a page of music without words
-        return {"verses": [], "language": None}
-    if not isinstance(verses, list):
+    if not isinstance(data, dict):
         return None
+    beside = _words({k: v for k, v in data.items() if k != "verses"})
+    check = bool(beside)
+    verses = data.get("verses")
     clean: list[dict] = []
-    for i, v in enumerate(verses):
-        lines = v.get("lines") if isinstance(v, dict) else None
-        lines_clean = [str(ln).strip() for ln in lines if str(ln).strip()] \
-            if isinstance(lines, list) else []
-        if not lines_clean:
-            if _has_words(v):
-                return None  # the text of the whole page, rather than lose this verse
+    for i, v in enumerate(verses if isinstance(verses, list) else [verses]):
+        lines, unsure = _verse_lines(v)
+        if not lines:
             continue
+        check = check or unsure
         try:
-            number = int(v.get("number") or i + 1)
+            number = int((v.get("number") if isinstance(v, dict) else None) or i + 1)
         except (TypeError, ValueError, OverflowError):  # "Chorus"
             number = i + 1
-        clean.append({
-            "number": number,
-            "lines": _pair_translations(lines_clean),
-        })
-    if not clean:
-        return None
+        clean.append({"number": number, "lines": _pair_translations(lines)})
     lang = data.get("language") if isinstance(data.get("language"), str) else None
-    return {"verses": clean, "language": lang}
+    return {"verses": clean, "language": lang, "check": check,
+            "text": "" if clean else "\n".join(beside)}
 
 
-def _has_words(value) -> bool:
-    """The answer holds any text besides labels and credits: words under an
-    unexpected name must not be lost."""
-    if isinstance(value, dict):
-        return any(_has_words(v) for k, v in value.items()
-                   if k not in ("language", "number", "title", "label",
-                                "composer", "author", "copyright"))
-    if isinstance(value, list):
-        return any(_has_words(v) for v in value)
-    return isinstance(value, str) and bool(value.strip())
+def _text_to_verses(text: str) -> list[dict]:
+    """Verses for a page that was read as plain text: one for each block, without
+    labels, which would become part of a slide."""
+    blocks = [[ln.strip() for ln in block.splitlines() if ln.strip() and not _LABEL_RE.match(ln)]
+              for block in re.split(r"\n\s*\n", text)]
+    return [{"lines": _pair_translations(lines)} for lines in blocks if lines]
 
 
 def _flatten_verses_to_lyrics(verses: list[dict]) -> str:
@@ -226,8 +252,9 @@ def _flatten_verses_to_lyrics(verses: list[dict]) -> str:
 def extract_lyrics_from_image(image_path: Path, session_id: str = "") -> dict:
     """Extract lyrics from a sheet music image via the configured vision LLM.
 
-    Returns {lyrics, language, structured?} — ``structured`` is a
+    Returns {lyrics, language, structured?, check?} — ``structured`` is a
     ``{verses: [{number, lines}]}`` dict when the LLM returned parseable JSON.
+    ``check`` is there when a person must compare the result with the score.
     """
     from app.services import llm_service
 
@@ -239,24 +266,24 @@ def extract_lyrics_from_image(image_path: Path, session_id: str = "") -> dict:
     )
 
     structured = _parse_structured_lyrics(text)
-    if structured and not structured["verses"]:
-        return {"lyrics": "", "language": "en"}
-    if structured:
+    if structured and structured["verses"]:
         lyrics = _flatten_verses_to_lyrics(structured["verses"])
         language = structured["language"] or (
             "zh-hans" if contains_chinese(lyrics) else "en"
         )
-        return {
+        result = {
             "lyrics": lyrics,
             "language": language,
             "structured": {"verses": structured["verses"]},
         }
+        return {**result, "check": True} if structured["check"] else result
 
-    # LLM didn't produce parseable JSON — likely a less-capable model.
+    # No verses — likely a less-capable model, or a page without lyrics.
     # Fall back to the original behaviour so the feature still works.
-    lyrics = _merge_wrapped_lines(text)
+    lyrics = structured["text"] if structured else _merge_wrapped_lines(text)
     language = "zh-hans" if contains_chinese(lyrics) else "en"
-    return {"lyrics": lyrics, "language": language}
+    result = {"lyrics": lyrics, "language": language}
+    return {**result, "check": True} if lyrics.strip() else result
 
 
 def extract_lyrics_from_file(file_path: Path, session_id: str = "") -> dict:
@@ -266,18 +293,18 @@ def extract_lyrics_from_file(file_path: Path, session_id: str = "") -> dict:
             return _extract_lyrics_from_pages(_pdf_to_images(file_path, Path(folder)), session_id)
     result = extract_lyrics_from_image(file_path, session_id=session_id)
     result["pages"] = 1
-    if result["lyrics"].strip() and "structured" not in result:
+    if result.pop("check", False):
         result["plain_pages"] = [1]
     return result
 
 
 def _extract_lyrics_from_pages(page_images: list[Path], session_id: str) -> dict:
     all_lyrics = []
-    without_labels = []
     language = "en"
     merged_verses: list[dict] = []
     plain_pages: list[int] = []
     empty_pages: list[int] = []
+    any_structured = False
 
     for idx, page_path in enumerate(page_images, start=1):
         try:
@@ -292,14 +319,15 @@ def _extract_lyrics_from_pages(page_images: list[Path], session_id: str) -> dict
         all_lyrics.append(result["lyrics"])
         if result["language"].startswith("zh"):
             language = result["language"]
+        if result.get("check"):
+            plain_pages.append(idx)
         # Concat verse lists across pages. Renumber so verse-1 on page 2
         # becomes the next available number instead of colliding with
-        # page-1's verse 1.
+        # page-1's verse 1. A page read as text takes its place among them,
+        # so the slides of the other pages stay as they are.
         page_struct = (result.get("structured") or {}).get("verses") or []
-        if not page_struct:
-            plain_pages.append(idx)
-        without_labels.append(
-            "\n\n".join("\n".join(v["lines"]) for v in page_struct) or result["lyrics"])
+        any_structured = any_structured or bool(page_struct)
+        page_struct = page_struct or _text_to_verses(result["lyrics"])
         offset = merged_verses[-1]["number"] if merged_verses else 0
         for i, v in enumerate(page_struct, start=1):
             merged_verses.append({"number": offset + i, "lines": list(v["lines"])})
@@ -310,11 +338,7 @@ def _extract_lyrics_from_pages(page_images: list[Path], session_id: str) -> dict
         "pages": len(page_images),
         "empty_pages": empty_pages,
     }
-    if merged_verses and plain_pages:
-        # Slides made from the verses alone would leave these pages out. They are
-        # made from the text instead, where a label would become part of a slide.
-        payload["lyrics"] = "\n\n".join(without_labels)
-    elif merged_verses:
+    if any_structured:
         payload["structured"] = {"verses": merged_verses}
     if plain_pages:
         payload["plain_pages"] = plain_pages

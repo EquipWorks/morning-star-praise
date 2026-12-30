@@ -115,12 +115,10 @@ async def ollama_models():
         "automatic": {"text": "", "vision": ""},
     }
     try:
-        data = await asyncio.to_thread(llm_service.ask_ollama, "/api/tags")
+        names = sorted(await asyncio.to_thread(llm_service.list_ollama_models))
     except llm_service.LLMError as exc:
         return {**answer, "error": str(exc)}
 
-    names = sorted({m["name"] for m in data.get("models", []) if m.get("name")})
-    llm_service.remember_installed(set(names))
     found = dict(zip(names, await asyncio.gather(
         *(asyncio.to_thread(_capabilities, name) for name in names))))
     return {

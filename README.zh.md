@@ -282,7 +282,7 @@ Claude Code、Codex 等 agent 可以替你制作幻灯片，也可以按你们�
 | `FRONTEND_URL` | 允许访问的前端地址，默认为 `http://localhost:5173` |
 | `LLM_TEXT_PROVIDER` | `openai`、`anthropic`、`gemini`、`minimax`、`qwen`、`glm`、`ollama`，留空则关闭。网页设置优先 |
 | `LLM_VISION_PROVIDER` | 用于 OCR 和图片分析的服务商，也可以留空 |
-| `LLM_TEXT_MODEL` / `LLM_VISION_MODEL` | 可选，指定模型名称。对所有服务商都有效，更换服务商前请先清空 |
+| `LLM_TEXT_MODEL` / `LLM_VISION_MODEL` | 可选，为上面两个服务商指定模型名称，更换服务商时请一起改。在设置里选了别的服务商时不会使用 |
 | `OPENAI_API_KEY` | OpenAI API key |
 | `ANTHROPIC_API_KEY` | Anthropic API key |
 | `GOOGLE_API_KEY` | Gemini API key |
@@ -336,7 +336,7 @@ Claude Code、Codex 等 agent 可以替你制作幻灯片，也可以按你们�
 
 - 投影或分享受版权保护的歌词、乐谱、录音，以及由它们制作的成品，须由你自行取得许可。
 - 上传的文件、成品和草稿都留在你的电脑上。只有你选择的云端模型处理文字或图片时，程序才会把这些内容发出去。[你使用的 AI agent](#本地或云端模型) 可能会把读到的内容发给它自己的服务商。
-- **成品做好后请马上下载。** 程序每次启动时，会删除一小时以前的成品和上传文件，只保留诗歌库和视频草稿用到的。只要还有分析过音频的视频草稿，从 PPT 提取的背景图和乐谱截图都会保留。你加进背景库的背景一直保留。用 `msp slides` 或由 agent 制作的文件不会被删除。
+- **成品做好后请马上下载。** 程序每次启动时，会删除一小时以前的成品，以及一周以前上传的乐谱和图片，只保留诗歌库和视频草稿用到的。只要还有分析过音频的视频草稿，从 PPT 提取的背景图和乐谱截图都会保留。你加进背景库的背景一直保留。用 `msp slides` 或由 agent 制作的文件不会被删除。
 - **清除当前内容**会清空当前页面。在视频页，它还会删除诗歌库没有用到的分析文件和视频；如果读不到诗歌库，这些文件会保留。加入的乐谱也会删除，除非存过的诗歌还在使用。在其他页面，已生成的 PowerPoint 文件要等下次启动时才清理。
 - 生成视频用的 [Remotion](https://www.remotion.dev/docs/license) 有自己的许可证。个人、非营利机构和不超过三名雇员的营利组织可以免费使用，更大的需要付费。
 
