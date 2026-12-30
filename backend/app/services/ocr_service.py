@@ -234,14 +234,12 @@ def _words(value, *, remarks: bool = False) -> list[str]:
     return _texts(value)
 
 
-# In a verse without a slide, several texts under these are still no lyrics.
-_NEVER_SUNG = _NAMES | frozenset(
-    "tune hymnal publisher credit credits copyright license ccli style genre instrument instruments dynamics".split())
-# Keys, chords and times without their signs, such as "F# minor", "G/B" or "3/4".
-_NOTATION_RE = re.compile(r"\d*(?:[A-G](?:maj|min|dim|aug|sus|add|[mb\dA-G])*|[Mm]ajor|[Mm]inor|NC)?")
-# Under "chords", also "CM7", "Hm", "E7alt", "IV" or "x2". Elsewhere this could be "I am".
+# "G", "F# minor", "Bb major", "1=G"
+_KEY_RE = re.compile(r"(?:1 ?= ?)?[A-G][#b♯♭]?(?: ?(?:m|maj|min|major|minor|[大小][調调]))?")
+# "Am", "CM7", "G7(omit3)", "D/F#", "IV", "N.C.", "x2"
 _CHORD_RE = re.compile(
-    r"\d*(?:[A-Ha-h](?:maj|min?|dim|aug|sus|add|alt|omit|no|[mMbøΔA-H\d])*|[IViv]+\d*|NC|x\d+|[Rr]epeat)?")
+    r"[A-Ha-h][#b♯♭]?(?:maj|min?|m|M|dim|aug|Δ|°|ø)?(?:\d|sus|add|alt|omit|no|M|[#b♯♭+-]\d)*|"
+    r"(?:omit|no|add|x)\d+|[IV]{2,}|N\.?C\.?|[\W\d_]*")
 
 
 def _is_plain_label(text: str) -> bool:
@@ -251,30 +249,35 @@ def _is_plain_label(text: str) -> bool:
             and len(set(words)) == len(words) and not (len(words) > 1 and words[0] in "abcd"))
 
 
-def _hides_words(verse) -> bool:
-    """A second look at a verse that made no slide: could any of its text be
-    lyrics that _words takes for a description or a label?"""
-    def sung(value, notation=_NOTATION_RE) -> bool:
-        return any(not (_is_plain_label(line) or _QUIET_REMARK_RE.fullmatch(line)
-                        or all(notation.fullmatch(re.sub(r"[\W_]", "", word)) for word in re.split(r"[\s|,]+", line)))
-                   for text in _texts(value) for line in map(str.strip, text.splitlines()))
+def _is_harmless(name: str, text: str) -> bool:
+    if not re.search(r"[^\W\d_]", text):  # no letters, as in "2." or "3/4"
+        return True
+    if name == "key":
+        return bool(_KEY_RE.fullmatch(text.strip()))
+    if name in ("chord", "chords"):
+        return all(map(_CHORD_RE.fullmatch, re.split(r"[\s|,/()\[\]–—]+", text)))
+    if name in ("voice", "voices"):
+        return set(re.findall(r"[^\W\d_]+", text.lower())) <= {"soprano", "alto", "tenor", "bass"}
+    return name in _VERSE_NAMES and _is_plain_label(text)
 
-    if not isinstance(verse, dict):
-        return sung(verse)
-    for name, inner in verse.items():
-        plain_name = _plain(name)
-        if plain_name in _NEVER_SUNG:
+
+def _hides_words(verse) -> bool:
+    """A second look at a verse that made no slide: is there anything in it that
+    is not known to be harmless? What is unknown may be lyrics."""
+    todo = [("", verse)]
+    while todo:  # not recursive, because an answer can be nested very deeply
+        name, value = todo.pop()
+        if name in ("title", "composer", "author", "copyright", "language"):
             continue
-        if plain_name in _VERSE_NAMES:
-            for part in inner if isinstance(inner, list) else [inner]:
-                if isinstance(part, str) and plain_name in ("voice", "voices"):
-                    pieces = [piece.strip().lower() for piece in re.split(r"[,;&\n]", part)]
-                    part = pieces if len(set(pieces)) == len(pieces) else part  # "Soprano 1, Soprano 2"
-                if _hides_words(part) if isinstance(part, dict) else not all(map(_is_plain_label, _texts(part))):
-                    return True
-        elif isinstance(inner, (dict, list)) or (isinstance(inner, str) and "\n" in inner.strip()):
-            if sung(inner, _CHORD_RE if plain_name in ("chord", "chords") else _NOTATION_RE):
-                return True
+        if isinstance(value, dict):
+            # Under a label there may be a verse. Any other name counts for all that is in it.
+            todo += [(_plain(k) if not name or name in _VERSE_NAMES else name, v) for k, v in value.items()]
+        elif isinstance(value, list):
+            if name in _VERSE_NAMES - {"voice", "voices"} and sum(map(bool, value)) > 1:
+                return True  # a verse has one label
+            todo += [(name, v) for v in value]
+        elif isinstance(value, str) and not _is_harmless(name, value):
+            return True
     return False
 
 

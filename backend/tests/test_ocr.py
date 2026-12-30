@@ -253,6 +253,11 @@ def test_the_name_of_music_without_words_makes_no_slide(monkeypatch, tmp_path, n
     {"lines": [], "key": "第一行\n第二行"},
     {"lines": [], "stanza": "A song, a song!"},
     {"lines": [], "key": ["I am", "I am"]}, {"lines": [], "voices": "Song, song"}, {"lines": [], "chords": ["第一行"]},
+    {"number": 2, "stanza": [{"source": "第一行"}, {"source": "第二行"}]},
+    {"number": 2, "stanza": [{"source": "First line"}, {"source": "Second line"}]},
+    {"number": 2, "source": "第一行"}, {"number": 2, "source": "FACE"}, {"number": 2, "credits": ["第一行", "第二行"]},
+    {"number": 2, "stanza": ["Hymn", "Hymn"]}, {"number": 2, "chords": ["I am"]}, {"number": 2, "tempo": "Andante"},
+    {"number": 2, "unexpected": [{"title": "Third line"}]}, {"number": 2, "key": {"title": "Third line"}},
 ])
 def test_a_verse_without_a_slide_does_not_hide_words(monkeypatch, tmp_path, verse):
     result = _read_picture(monkeypatch, tmp_path, json.dumps({"verses": [{"number": 1, "lines": EN}, verse]}))
@@ -270,6 +275,11 @@ def test_an_empty_section_needs_no_check(monkeypatch, tmp_path, verse):
     for empty in ({"number": 2, **verse}, {**verse, "lines": []}):
         result = _read_picture(monkeypatch, tmp_path, json.dumps({"verses": [{"number": 1, "lines": EN}, empty]}))
         assert [v["lines"] for v in result["structured"]["verses"]] == [EN] and "plain_pages" not in result
+
+
+def test_a_deeply_nested_verse_is_read(monkeypatch, tmp_path):
+    answer = _verses((1, EN))[:-2] + ', {"key": ' + "[" * 900 + '"第一行"' + "]" * 900 + "}]}"
+    assert _read_picture(monkeypatch, tmp_path, answer)["plain_pages"] == [1]
 
 
 def test_words_in_the_list_under_a_name_are_kept(monkeypatch, tmp_path):
