@@ -223,6 +223,9 @@ export default function WorshipVideoPage() {
     lineSpacing: number | null;
     chineseLineSpacing: number | null;
     englishLineSpacing: number | null;
+    extractedBgs: ExtractedBackground[];
+    sheetSession: string | null;
+    sheetCrops: SheetCrop[];
   }>>('worship-video', (payload) => {
     const s = payload.snapshot;
     if (s.title != null) setTitle(s.title);
@@ -235,6 +238,9 @@ export default function WorshipVideoPage() {
     if (s.selectedBgIds != null) setSelectedBgIds(s.selectedBgIds);
     if (s.lyricsSource != null) setLyricsSource(s.lyricsSource);
     if (s.youtubeUrl != null) setYoutubeUrl(s.youtubeUrl);
+    if (s.extractedBgs != null) setExtractedBgs(s.extractedBgs);
+    if (s.sheetSession != null) setSheetSession(s.sheetSession);
+    if (s.sheetCrops != null) setSheetCrops(s.sheetCrops);
     if (s.usePptBackgrounds != null) setUsePptBackgrounds(s.usePptBackgrounds);
     if (s.karaokeMode != null) setKaraokeMode(s.karaokeMode);
     if (s.backgroundMotion != null) setBackgroundMotion(s.backgroundMotion);
@@ -265,6 +271,7 @@ export default function WorshipVideoPage() {
         stage: 'Complete',
         progress: 100,
         video_filename: payload.filename,
+        srt_filename: payload.srt_filename,
       });
     }
   });
@@ -1360,6 +1367,9 @@ export default function WorshipVideoPage() {
             secondaryFontSize,
             chineseLineSpacing,
             englishLineSpacing,
+            extractedBgs,
+            sheetSession,
+            sheetCrops,
           }}
           onRendered={(latest) => {
             setJob(latest);

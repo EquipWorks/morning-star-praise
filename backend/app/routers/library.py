@@ -9,6 +9,7 @@ DELETE /api/library/{id}       — remove a record (does not delete the output f
 from __future__ import annotations
 
 import logging
+from pathlib import Path
 
 from fastapi import APIRouter, HTTPException, Query
 
@@ -48,6 +49,8 @@ def get_library_item(item_id: int):
     # output file has been manually removed, or disable the editor when the
     # analysis cache is gone.
     file_exists = file_inside(settings.OUTPUT_DIR, item.get("filename") or "") is not None
+    srt = f"{Path(item.get('filename') or '').stem}.srt"
+    srt_exists = item["item_type"] == "video" and file_inside(settings.OUTPUT_DIR, srt)
     analysis_exists = False
     if item.get("analysis_id"):
         analysis_exists = (
@@ -57,6 +60,7 @@ def get_library_item(item_id: int):
     return {
         **item,
         "file_exists": file_exists,
+        "srt_filename": srt if srt_exists else None,
         "analysis_exists": analysis_exists,
     }
 

@@ -63,10 +63,12 @@ export default function SongsLibraryPage() {
     // Grab fresh detail so Resume reflects the current file/analysis availability.
     let snapshot: Record<string, unknown> = item.input_snapshot || {};
     let analysisExists = false;
+    let srtFilename: string | null = null;
     try {
       const detail = await getLibraryItem(item.id);
       snapshot = detail.input_snapshot || snapshot;
       analysisExists = detail.analysis_exists;
+      srtFilename = detail.srt_filename;
     } catch {
       /* fall back to cached snapshot on DB blip */
     }
@@ -81,6 +83,7 @@ export default function SongsLibraryPage() {
       analysis_id: item.analysis_id,
       analysis_exists: analysisExists,
       filename: item.filename,
+      srt_filename: srtFilename,
     };
     window.sessionStorage.setItem(
       RESUME_KEY_PREFIX + item.source_page,

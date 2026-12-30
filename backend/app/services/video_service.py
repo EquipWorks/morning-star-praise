@@ -1066,19 +1066,15 @@ def _sanitize_stem(stem: str, default: str = "worship_video") -> str:
     return cleaned[:80]
 
 
-def _unique_output_path(output_dir: Path, stem: str, suffix: str) -> Path:
-    """Return a Path inside ``output_dir`` that doesn't collide with an
-    existing file: tries ``stem.suffix`` first, then ``stem_2.suffix``, etc.
-    """
-    candidate = output_dir / f"{stem}{suffix}"
-    if not candidate.exists():
-        return candidate
-    counter = 2
+def _unique_output_paths(output_dir: Path, stem: str) -> tuple[Path, Path]:
+    """The MP4 and SRT for one video. They always share a name, so the subtitles
+    can be found from the video: ``stem``, then ``stem_2`` and so on."""
+    name, counter = stem, 2
     while True:
-        candidate = output_dir / f"{stem}_{counter}{suffix}"
-        if not candidate.exists():
-            return candidate
-        counter += 1
+        video, srt = output_dir / f"{name}.mp4", output_dir / f"{name}.srt"
+        if not video.exists() and not srt.exists():
+            return video, srt
+        name, counter = f"{stem}_{counter}", counter + 1
 
 
 @dataclass
@@ -1478,8 +1474,7 @@ def build_video_from_plan(
             )
 
     stem = _sanitize_stem(output_stem) if output_stem else f"worship_video_{uuid.uuid4().hex[:8]}"
-    video_path = _unique_output_path(output_dir, stem, ".mp4")
-    srt_path = _unique_output_path(output_dir, stem, ".srt")
+    video_path, srt_path = _unique_output_paths(output_dir, stem)
 
     render_via_remotion(
         audio_path=audio_path,

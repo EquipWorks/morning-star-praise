@@ -79,6 +79,31 @@ def _cleanup_old_files(
             shutil.rmtree(entry.path, ignore_errors=True)
 
 
+def _remove_old_results() -> None:
+    """Clean up at startup, but keep what a saved song or a video draft still
+    needs to be downloaded or continued."""
+    from app.services import library_service
+
+    try:
+        kept_files, kept_analyses = library_service.referenced_artifacts()
+        kept_uploads = library_service.referenced_uploads()
+    except Exception as exc:
+        # Saved songs must not lose their files because the database is down or
+        # its driver is not installed.
+        logger.warning("Old results are kept, because the Songs Library is not readable: %s", exc)
+        return
+    draft_files, draft_analyses = videos.referenced_draft_artifacts()
+    hours = settings.OUTPUT_CLEANUP_HOURS
+    _cleanup_old_files(settings.OUTPUT_DIR, hours, kept_files | draft_files)
+    # Inside uploads, but swept on its own because its entries are analyses.
+    _cleanup_old_files(settings.VIDEO_WORK_DIR, hours, kept_analyses | draft_analyses)
+    kept_uploads.add(settings.VIDEO_WORK_DIR.name)
+    if draft_analyses:
+        # Only the browser knows which pictures and score crops a draft uses.
+        kept_uploads |= {settings.EXTRACTED_BG_DIR.name, sheet.SHEET_ROOT.name}
+    _cleanup_old_files(settings.UPLOADS_DIR, hours, kept_uploads)
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     # Ensure directories exist
@@ -88,50 +113,20 @@ async def lifespan(app: FastAPI):
     settings.VIDEO_WORK_DIR.mkdir(parents=True, exist_ok=True)
     settings.EXTRACTED_BG_DIR.mkdir(parents=True, exist_ok=True)
 
-    # Cleanup old generated files on startup — but protect anything the
-    # Songs Library still references (outputs + their analysis_id caches)
-    # so 'Download' and 'Resume session' stay alive for persisted history.
-    protected_files: set[str] = set()
-    protected_analyses: set[str] = set()
-    library_readable = True
-    try:
-        from app.services import library_service
-        library_files, library_analyses = library_service.referenced_artifacts()
-        protected_files.update(library_files)
-        protected_analyses.update(library_analyses)
-    except Exception:
-        library_readable = False
-        logger.warning("Songs Library is not readable, so old results are kept", exc_info=True)
-    try:
-        draft_files, draft_analyses = videos.referenced_draft_artifacts()
-        protected_files.update(draft_files)
-        protected_analyses.update(draft_analyses)
-    except Exception:
-        logger.exception("Could not read browser draft references during cleanup")
-    # Saved songs must not lose their files because the database is down or
-    # its driver is not installed.
-    if library_readable:
-        _cleanup_old_files(settings.OUTPUT_DIR, settings.OUTPUT_CLEANUP_HOURS, protected_files)
-        _cleanup_old_files(
-            settings.VIDEO_WORK_DIR, settings.OUTPUT_CLEANUP_HOURS, protected_analyses,
-        )
-    # The video folder is inside uploads but has its own sweep above, which
-    # knows what is still in use.
-    _cleanup_old_files(
-        settings.UPLOADS_DIR, settings.OUTPUT_CLEANUP_HOURS, {settings.VIDEO_WORK_DIR.name},
-    )
-    _cleanup_old_files(settings.EXTRACTED_BG_DIR, settings.OUTPUT_CLEANUP_HOURS)
-
-    # Initialize database tables. Without DATABASE_URL there is nothing to try;
-    # connecting anyway would hold up startup until the attempt timed out.
+    # Without DATABASE_URL there is nothing to try; connecting anyway would hold
+    # up startup until the attempt timed out.
     if settings.DATABASE_URL:
         try:
             from app.database import init_tables
             init_tables()
             logger.info("Database tables initialized")
         except Exception as e:
-            logger.warning(f"Database not available, running without persistence: {e}")
+            logger.warning("Database not available, running without persistence: %s", e)
 
+    try:
+        _remove_old_results()
+    except Exception:
+        logger.exception("Old results could not be cleaned up")
     yield
 
 

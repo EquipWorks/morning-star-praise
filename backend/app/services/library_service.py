@@ -144,8 +144,29 @@ def referenced_artifacts() -> tuple[set[str], set[str]]:
     with get_db() as conn:
         rows = conn.execute("SELECT filename, analysis_id FROM ppt_library").fetchall()
     filenames = {r["filename"] for r in rows if r.get("filename")}
+    # The subtitles are saved next to their video, under the same name.
+    filenames |= {f"{name[:-4]}.srt" for name in filenames if name.endswith(".mp4")}
     analysis_ids = {r["analysis_id"] for r in rows if r.get("analysis_id")}
     return filenames, analysis_ids
+
+
+def referenced_uploads() -> set[str]:
+    """Upload folders a saved session needs again when it is resumed: score
+    crops, video frames and pictures taken from a PPTX. Raises like above."""
+    if not _db_available():
+        return set()
+    from app.database import get_db
+
+    with get_db() as conn:
+        rows = conn.execute("SELECT input_snapshot FROM ppt_library").fetchall()
+    folders: set[str] = set()
+    for row in rows:
+        snapshot = _row_snapshot(row)
+        folders |= {str(snapshot[key]) for key in ("sheetSession", "workDir") if snapshot.get(key)}
+        folders |= {
+            str(bg.get("filename", "")).split("/")[0] for bg in snapshot.get("extractedBgs") or []
+        }
+    return folders - {""}
 
 
 _READABLE_TTL_SEC = 60
@@ -165,13 +186,17 @@ def is_readable() -> bool:
     return _readable[1]
 
 
-def _row_to_dict(row: dict) -> dict:
+def _row_snapshot(row: dict) -> dict:
     snapshot = row.get("input_snapshot")
     if isinstance(snapshot, str):
         try:
             snapshot = json.loads(snapshot)
-        except Exception:
+        except ValueError:
             snapshot = {}
+    return snapshot if isinstance(snapshot, dict) else {}
+
+
+def _row_to_dict(row: dict) -> dict:
     return {
         "id": row["id"],
         "item_type": row["item_type"],
@@ -180,6 +205,6 @@ def _row_to_dict(row: dict) -> dict:
         "language": row.get("language"),
         "filename": row.get("filename"),
         "analysis_id": row.get("analysis_id"),
-        "input_snapshot": snapshot or {},
+        "input_snapshot": _row_snapshot(row),
         "created_at": str(row["created_at"]) if row.get("created_at") else None,
     }

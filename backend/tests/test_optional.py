@@ -1,8 +1,11 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Leo Song
 import asyncio
+import json
 import os
 import runpy
+import shutil
+from contextlib import contextmanager
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -12,8 +15,8 @@ from fastapi.testclient import TestClient
 from app import cli, database, main, optional
 from app.config import settings
 from app.main import app
-from app.routers import library, youtube
-from app.services import library_service, llm_service, ocr_service, ppt_service
+from app.routers import library, sheet, videos, youtube
+from app.services import library_service, llm_service, ocr_service, ppt_service, video_service
 
 client = TestClient(main.app)
 
@@ -228,6 +231,77 @@ def test_saved_songs_keep_their_files_when_the_library_cannot_be_read(tmp_path, 
         os.utime(path, (0, 0))
     with TestClient(app):
         assert [file.is_file() for file in saved] == [False, True]
+
+
+def _old_files(root: Path, *names: str) -> dict[str, Path]:
+    files = {name: root / name for name in names}
+    for file in files.values():
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_text("{}")
+    for path in root.rglob("*"):
+        os.utime(path, (0, 0))
+    return files
+
+
+@pytest.fixture
+def app_folders(tmp_path, monkeypatch):
+    for name, folder in (
+        ("OUTPUT_DIR", "output"), ("UPLOADS_DIR", "uploads"), ("VIDEO_WORK_DIR", "uploads/video_jobs"),
+        ("EXTRACTED_BG_DIR", "uploads/extracted_bgs"),
+    ):
+        monkeypatch.setattr(settings, name, tmp_path / folder)
+    monkeypatch.setattr(videos, "ANALYSIS_ROOT", tmp_path / "uploads/video_jobs/analyses")
+    return tmp_path
+
+
+def test_restart_keeps_the_pictures_of_a_video_draft(app_folders):
+    pictures = ("uploads/extracted_bgs/s1/slide_001.jpg", "uploads/sheet/s2/crop_00.png")
+    files = _old_files(app_folders, "uploads/video_jobs/analyses/a1/.draft.json",
+                       "uploads/yt_1/slide_001.jpg", *pictures)
+    with TestClient(app):
+        assert all(files[name].is_file() for name in pictures)
+        assert not files["uploads/yt_1/slide_001.jpg"].exists()
+
+    # Without a draft nothing needs them any more.
+    shutil.rmtree(app_folders / "uploads/video_jobs/analyses/a1")
+    _old_files(app_folders, *pictures)
+    with TestClient(app):
+        assert not any(files[name].exists() for name in pictures)
+
+
+def test_restart_keeps_what_a_saved_song_needs(app_folders, monkeypatch):
+    rows = [
+        {"filename": "song.mp4", "analysis_id": "a1", "input_snapshot": {
+            "extractedBgs": [{"filename": "s1/slide_001.jpg"}], "sheetSession": "s2"}},
+        {"filename": "deck.pptx", "analysis_id": None, "input_snapshot": json.dumps({"workDir": "yt_1"})},
+        {"filename": "older.pptx", "analysis_id": None, "input_snapshot": None},
+    ]
+
+    @contextmanager
+    def fake_db():
+        yield SimpleNamespace(execute=lambda *_: SimpleNamespace(fetchall=lambda: rows))
+
+    monkeypatch.setattr(library_service, "_db_available", lambda: True)
+    monkeypatch.setattr(database, "get_db", fake_db)
+    needed = ("output/song.mp4", "output/song.srt", "output/deck.pptx",
+              "uploads/extracted_bgs/s1/slide_001.jpg", "uploads/sheet/s2/crop_00.png",
+              "uploads/yt_1/slide_001.jpg", "uploads/video_jobs/analyses/a1/plan.json")
+    unused = ("output/other.mp4", "output/other.srt", "uploads/extracted_bgs/s9/slide_001.jpg",
+              "uploads/sheet/s9/crop_00.png", "uploads/yt_9/slide_001.jpg")
+    files = _old_files(app_folders, *needed, *unused)
+    with TestClient(app):
+        assert [name for name in needed if not files[name].exists()] == []
+        assert [name for name in unused if files[name].exists()] == []
+    # Clearing the page must not take them away either.
+    monkeypatch.setattr(sheet, "SHEET_ROOT", app_folders / "uploads" / "sheet")
+    client.delete("/api/sheet/s2")
+    assert files["uploads/sheet/s2/crop_00.png"].is_file()
+
+
+def test_video_and_subtitles_always_share_a_name(tmp_path):
+    (tmp_path / "song.srt").write_text("subtitles of another video")
+    video, srt = video_service._unique_output_paths(tmp_path, "song")
+    assert (video.name, srt.name) == ("song_2.mp4", "song_2.srt")
 
 
 def test_every_step_that_is_not_a_command_is_translated():

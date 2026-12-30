@@ -729,6 +729,8 @@ export interface LibraryItem {
 }
 
 export interface LibraryItemDetail extends LibraryItem {
+  /** Subtitles of a video, when they are still there. */
+  srt_filename: string | null;
   file_exists: boolean;
   analysis_exists: boolean;
 }

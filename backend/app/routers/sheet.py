@@ -25,7 +25,7 @@ from fastapi.responses import FileResponse
 from app.config import settings
 from app.optional import MissingExtraError
 from app.paths import file_inside
-from app.services import sheet_music_service
+from app.services import library_service, sheet_music_service
 from app.services.llm_service import LLMError
 
 logger = logging.getLogger(__name__)
@@ -136,10 +136,17 @@ def get_preview(session_id: str, name: str):
     return FileResponse(path, media_type="image/png", filename=name)
 
 
+def _saved_in_library(session_id: str) -> bool:
+    try:
+        return session_id in library_service.referenced_uploads()
+    except Exception:
+        return True  # cannot tell, so keep it
+
+
 @router.delete("/{session_id}")
 def delete_session(session_id: str):
     d = _session_dir(session_id)
-    if d.exists():
+    if d.exists() and not _saved_in_library(session_id):
         # Drop cached OMR entries keyed by the paths we're about to remove,
         # so a future session that happens to pick the same path doesn't
         # return stale crops.

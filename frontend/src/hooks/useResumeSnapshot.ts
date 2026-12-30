@@ -14,6 +14,7 @@ export interface ResumePayload<S = Record<string, unknown>> {
   analysis_id: string | null;
   analysis_exists: boolean;
   filename: string | null;
+  srt_filename: string | null;
 }
 
 /** Run ``apply`` with the resume payload if one was left for this page, then
