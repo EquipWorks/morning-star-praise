@@ -31,7 +31,7 @@ from pathlib import Path
 from typing import Callable, Optional
 
 from app.config import settings
-from app.optional import require
+from app.optional import npm_ci_command, require
 from app.services.chinese_service import is_cjk_char
 
 logger = logging.getLogger(__name__)
@@ -1010,8 +1010,8 @@ def render_via_remotion(
     remotion_cli = project_dir / "node_modules" / "@remotion" / "cli" / "remotion-cli.js"
     if not node or not remotion_cli.is_file():
         raise RuntimeError(
-            "The video renderer is not installed. Install Node.js 22 or newer, "
-            "then run in the project folder: npm ci --prefix remotion"
+            "The video renderer is not installed. Install Node.js 22.12 or newer, "
+            f"then run in the project folder: {npm_ci_command('remotion')}"
         )
     cmd = [
         node, str(remotion_cli), "render",

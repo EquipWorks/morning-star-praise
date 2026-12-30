@@ -44,5 +44,5 @@ backend/data/analyses/
 .dev-logs/
 .service-logs/
 
-# Vendored third-party checkouts (cloned locally per README; not mirrored)
+# Vendored third-party checkouts (cloned locally; not part of the install)
 third_party/

@@ -12,6 +12,7 @@ from __future__ import annotations
 import re
 import shutil
 import subprocess
+import sys
 from collections.abc import Iterable
 from functools import lru_cache
 from importlib.util import find_spec
@@ -29,7 +30,7 @@ EXTRAS: dict[str, tuple[str, ...]] = {
     "library": ("psycopg",),
     "mcp": ("mcp",),
 }
-MIN_NODE = 22
+MIN_NODE = (22, 12)  # what Vite needs to build the pages
 
 
 class MissingExtraError(RuntimeError):
@@ -54,6 +55,12 @@ def _module_available(name: str) -> bool:
         return False
 
 
+def npm_ci_command(folder: str) -> str:
+    # PowerShell's default policy blocks the npm.ps1 script behind plain "npm".
+    npm = "npm.cmd" if sys.platform == "win32" else "npm"
+    return f"{npm} ci --prefix {folder}"
+
+
 def is_installed(extra: str) -> bool:
     return all(_module_available(m) for m in EXTRAS[extra])
 
@@ -64,19 +71,19 @@ def require(extra: str) -> None:
 
 
 @lru_cache(maxsize=1)
-def node_major() -> int:
-    """Major version of the ``node`` on PATH, or 0 when there is none."""
+def node_version() -> tuple[int, int]:
+    """Major and minor version of the ``node`` on PATH, or (0, 0) without one."""
     node = shutil.which("node")
     if not node:
-        return 0
+        return (0, 0)
     try:
         out = subprocess.run(
             [node, "--version"], capture_output=True, text=True, timeout=10,
         ).stdout
     except (OSError, subprocess.TimeoutExpired):
-        return 0
-    match = re.match(r"v(\d+)", out.strip())
-    return int(match.group(1)) if match else 0
+        return (0, 0)
+    match = re.match(r"v(\d+)\.(\d+)", out.strip())
+    return (int(match[1]), int(match[2])) if match else (0, 0)
 
 
 def npm_packages_current(folder: Path) -> bool:
@@ -88,7 +95,7 @@ def npm_packages_current(folder: Path) -> bool:
 
 # Steps that are not commands. The web page translates them (featureNotice.steps
 # in useLanguage.ts), so keep both in step.
-INSTALL_NODE = "Install Node.js 22 or newer"
+INSTALL_NODE = "Install Node.js 22.12 or newer"
 INSTALL_FFMPEG = "Install ffmpeg"
 INSTALL_POPPLER = "Install poppler to open PDF scores"
 CHOOSE_AI = "Install Ollama and download a model, or add an API key to backend/.env"
@@ -108,10 +115,10 @@ def report() -> list[dict]:
     """Every feature with ``ready`` and the exact steps that are left."""
     from app.services.llm_service import is_any_provider_usable
 
-    old_node = node_major() < MIN_NODE
+    old_node = node_version() < MIN_NODE
     video = [INSTALL_NODE] if old_node else []
     if not npm_packages_current(settings.REMOTION_PROJECT_DIR):
-        video.append("npm ci --prefix remotion")
+        video.append(npm_ci_command("remotion"))
     youtube = [INSTALL_NODE] if old_node else []
     if not shutil.which("ffmpeg"):
         youtube.append(INSTALL_FFMPEG)
@@ -120,7 +127,8 @@ def report() -> list[dict]:
         _feature("slides", None),
         _feature("video", "video", video),
         _feature("sheet", "sheet", hints=[] if shutil.which("pdftoppm") else [INSTALL_POPPLER]),
-        _feature("sheet-omr", "sheet-omr"),
+        _feature("sheet-omr", "sheet-omr",
+                 [] if is_installed("sheet") else [install_command("sheet")]),
         _feature("youtube", "youtube", youtube),
         _feature("llm", "llm", [] if is_any_provider_usable() else [CHOOSE_AI]),
         _feature("library", "library", [] if settings.DATABASE_URL else [SET_DATABASE]),

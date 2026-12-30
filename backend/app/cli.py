@@ -130,7 +130,7 @@ def _build_pages(frontend: Path) -> None:
         return
     npm = shutil.which("npm")
     if not npm:
-        raise RuntimeError("Building the web pages needs Node.js 22 or newer: https://nodejs.org")
+        raise RuntimeError("Building the web pages needs Node.js 22.12 or newer: https://nodejs.org")
     print("Building the web pages (first start and after updates only)...", flush=True)
     if not npm_packages_current(frontend):
         subprocess.run([npm, "ci", "--no-audit", "--no-fund"], cwd=frontend, check=True)

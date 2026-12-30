@@ -584,7 +584,7 @@ export const UI_TEXT: Record<UILanguage, TextDict> = {
       filterVideo: '视频',
       emptyTitle: '还没有已生成的作品',
       emptyBody: '每次成功生成 PPT 或视频后都会自动保存到这里。',
-      dbUnavailable: '诗歌库需要 Postgres 数据库（参见 README 的 Database 一节）。',
+      dbUnavailable: '诗歌库需要 Postgres 数据库（参见 README 的“数据库”一节）。',
       download: '下载',
       resume: '恢复会话',
       delete: '删除',
@@ -640,7 +640,7 @@ export const UI_TEXT: Record<UILanguage, TextDict> = {
     featureNotice: {
       intro: '这个页面还需要下面的可选组件才能完整使用。请在项目文件夹里完成这些步骤，然后重新启动：',
       steps: {
-        'Install Node.js 22 or newer': '安装 Node.js 22 或更新版本',
+        'Install Node.js 22.12 or newer': '安装 Node.js 22.12 或更新版本',
         'Install ffmpeg': '安装 ffmpeg',
         'Install poppler to open PDF scores': '安装 poppler，用于打开 PDF 乐谱',
         'Install Ollama and download a model, or add an API key to backend/.env': '安装 Ollama 并下载一个模型，或在 backend/.env 里填写 API key',
@@ -930,7 +930,7 @@ export const UI_TEXT: Record<UILanguage, TextDict> = {
     featureNotice: {
       intro: 'This page still needs the optional parts below. Do these steps in the project folder, then restart:',
       steps: {
-        'Install Node.js 22 or newer': 'Install Node.js 22 or newer',
+        'Install Node.js 22.12 or newer': 'Install Node.js 22.12 or newer',
         'Install ffmpeg': 'Install ffmpeg',
         'Install poppler to open PDF scores': 'Install poppler to open PDF scores',
         'Install Ollama and download a model, or add an API key to backend/.env': 'Install Ollama and download a model, or add an API key to backend/.env',

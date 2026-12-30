@@ -4,6 +4,7 @@ import asyncio
 import os
 import runpy
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
@@ -26,6 +27,12 @@ def test_slides_are_ready_without_any_extra(no_extras):
     assert features["slides"] == {"feature": "slides", "ready": True, "to_fix": []}
     assert features["video"]["ready"] is False
     assert optional.install_command("video") in features["video"]["to_fix"]
+
+
+def test_harder_scans_also_need_the_sheet_part(monkeypatch):
+    monkeypatch.setattr(optional, "is_installed", lambda extra: extra != "sheet")
+    features = {f["feature"]: f for f in client.get("/api/capabilities").json()["features"]}
+    assert features["sheet-omr"]["to_fix"] == [optional.install_command("sheet")]
 
 
 def test_capabilities_never_include_configured_values(monkeypatch):
@@ -145,3 +152,26 @@ def test_every_step_that_is_not_a_command_is_translated():
     for step in (optional.INSTALL_NODE, optional.INSTALL_FFMPEG, optional.INSTALL_POPPLER,
                  optional.CHOOSE_AI, optional.SET_DATABASE):
         assert text.count(f"'{step}':") == 2
+
+
+@pytest.mark.parametrize("platform, command", [
+    ("win32", "npm.cmd ci --prefix remotion"),  # PowerShell blocks plain "npm"
+    ("darwin", "npm ci --prefix remotion"),
+])
+def test_npm_command_works_in_the_users_terminal(monkeypatch, platform, command):
+    monkeypatch.setattr(optional.sys, "platform", platform)
+    assert optional.npm_ci_command("remotion") == command
+
+
+@pytest.mark.parametrize("printed, version, enough", [
+    ("v22.11.0", (22, 11), False), ("v22.12.0", (22, 12), True), ("v24.1.0", (24, 1), True),
+])
+def test_node_must_be_new_enough_to_build_the_pages(monkeypatch, printed, version, enough):
+    monkeypatch.setattr(optional.shutil, "which", lambda name: name)
+    monkeypatch.setattr(optional.subprocess, "run", lambda *a, **k: SimpleNamespace(stdout=printed))
+    optional.node_version.cache_clear()
+    try:
+        assert optional.node_version() == version
+        assert (version >= optional.MIN_NODE) is enough
+    finally:
+        optional.node_version.cache_clear()
