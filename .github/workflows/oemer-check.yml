@@ -1,0 +1,51 @@
+# Temporary: removed before this pull request is ready.
+name: oemer check
+on: pull_request
+permissions:
+  contents: read
+jobs:
+  oemer:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest, python: "3.14" }
+          - { os: ubuntu-latest, python: "3.13" }
+          - { os: macos-latest, python: "3.14" }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    env:
+      UV_PYTHON: ${{ matrix.python }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - run: uv sync --locked --project backend --extra sheet-omr
+      - name: Find the staves of a drawn score with oemer
+        working-directory: backend
+        shell: bash
+        run: |
+          cat > draw.py <<'PY'
+          import sys
+          from PIL import Image, ImageDraw
+          im=Image.new('RGB',(1600,1100),'white'); d=ImageDraw.Draw(im)
+          import random; random.seed(1)
+          for s in range(3):
+              y=150+s*300
+              for l in range(5): d.rectangle([100,y+l*20,1500,y+l*20+2],fill='black')
+              d.rectangle([100,y,103,y+82],fill='black'); d.rectangle([1497,y,1500,y+82],fill='black')
+              for i in range(12):
+                  x=250+i*100; ny=y+random.randint(0,8)*10
+                  d.ellipse([x-13,ny-9,x+13,ny+9],fill='black'); d.rectangle([x+11,ny-70,x+13,ny],fill='black')
+                  if i%4==3: d.rectangle([x+45,y,x+47,y+82],fill='black')
+          im.save(sys.argv[1])
+          PY
+          uv run --no-sync python draw.py score.png
+          uv run --no-sync python -c "
+          import sys, onnxruntime
+          from pathlib import Path
+          from app.services.sheet_music_service import OemerBackend
+          boxes = OemerBackend().detect_staffs([Path('score.png')])
+          print('RESULT', sys.version.split()[0], onnxruntime.__version__, boxes)
+          assert boxes" | tr '\r' '\n' | tail -n 5
