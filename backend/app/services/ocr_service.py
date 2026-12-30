@@ -172,10 +172,7 @@ def _parse_structured_lyrics(raw: str) -> dict | None:
     except Exception:
         return None
     verses = data.get("verses") if isinstance(data, dict) else None
-    # A title or a label alone is not a lyric.
-    words = [v.get("lines") if isinstance(v, dict) else v for v in verses] \
-        if isinstance(verses, list) else data
-    if isinstance(data, dict) and not _has_words(words):  # a page of music without words
+    if isinstance(data, dict) and not _has_words(data):  # a page of music without words
         return {"verses": [], "language": None}
     if not isinstance(verses, list):
         return None
@@ -204,9 +201,11 @@ def _parse_structured_lyrics(raw: str) -> dict | None:
 
 
 def _has_words(value) -> bool:
-    """The answer holds any text besides the language and the verse numbers."""
+    """The answer holds any text besides its labels: words under an unexpected
+    name must not be lost."""
     if isinstance(value, dict):
-        return any(_has_words(v) for k, v in value.items() if k not in ("language", "number"))
+        return any(_has_words(v) for k, v in value.items()
+                   if k not in ("language", "number", "title", "label"))
     if isinstance(value, list):
         return any(_has_words(v) for v in value)
     return isinstance(value, str) and bool(value.strip())
@@ -267,6 +266,8 @@ def extract_lyrics_from_file(file_path: Path, session_id: str = "") -> dict:
             return _extract_lyrics_from_pages(_pdf_to_images(file_path, Path(folder)), session_id)
     result = extract_lyrics_from_image(file_path, session_id=session_id)
     result["pages"] = 1
+    if result["lyrics"].strip() and "structured" not in result:
+        result["plain_pages"] = [1]
     return result
 
 
@@ -313,7 +314,8 @@ def _extract_lyrics_from_pages(page_images: list[Path], session_id: str) -> dict
         # Slides made from the verses alone would leave these pages out. They are
         # made from the text instead, where a label would become part of a slide.
         payload["lyrics"] = "\n\n".join(without_labels)
-        payload["plain_pages"] = plain_pages
     elif merged_verses:
         payload["structured"] = {"verses": merged_verses}
+    if plain_pages:
+        payload["plain_pages"] = plain_pages
     return payload

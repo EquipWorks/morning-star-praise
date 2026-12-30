@@ -75,6 +75,13 @@ def _read_pages(monkeypatch, tmp_path, *answers):
     return ocr_service._extract_lyrics_from_pages(pages, "")
 
 
+def _read_picture(monkeypatch, tmp_path, answer):
+    monkeypatch.setattr(llm_service, "generate_from_image", lambda *a, **k: answer)
+    page = tmp_path / "page.png"
+    page.write_bytes(b"x")
+    return ocr_service.extract_lyrics_from_file(page)
+
+
 def _verses(*verses):
     return json.dumps({"language": "en", "verses": [{"number": n, "lines": lines} for n, lines in verses]})
 
@@ -90,13 +97,29 @@ def test_a_page_without_verses_is_not_left_out_of_the_slides(monkeypatch, tmp_pa
     _verses(), _verses((1, [])), _verses(("Chorus", ["", " "])),
     '{"language": "en", "title": "Song", "verses": []}',
     '{"verses": [{"number": 1, "label": "Verse 1", "lines": []}]}',
-    '{"language": "en", "verses": null}', '{"language": "en"}',
+    '{"title": "Cover"}', '{"language": "en", "verses": null}', '{"language": "en"}',
 ])
 def test_a_page_of_music_without_words_changes_nothing(monkeypatch, tmp_path, empty):
     result = _read_pages(monkeypatch, tmp_path, _verses((1, [EN[0]])), empty, _verses((1, [EN[1]])))
     assert [v["lines"] for v in result["structured"]["verses"]] == [[EN[0]], [EN[1]]]
     assert result["empty_pages"] == [2]
     assert "plain_pages" not in result and "{" not in result["lyrics"]
+    alone = _read_picture(monkeypatch, tmp_path, empty)
+    assert alone["lyrics"] == "" and "plain_pages" not in alone
+
+
+@pytest.mark.parametrize("answer", [
+    '{"verses": [{"number": 2, "text": "Third line"}]}',
+    '{"verses": [{"number": 2, "content": ["Third line"], "lines": []}]}',
+    '{"title": "Song", "lyrics": "Third line"}',
+])
+def test_words_under_another_name_are_kept_and_named_to_check(monkeypatch, tmp_path, answer):
+    result = _read_pages(monkeypatch, tmp_path, _verses((1, [EN[0]])), answer)
+    assert EN[0] in result["lyrics"] and "Third line" in result["lyrics"]
+    assert (result["plain_pages"], result["empty_pages"]) == ([2], [])
+    for alone in (_read_pages(monkeypatch, tmp_path, answer),
+                  _read_picture(monkeypatch, tmp_path, answer)):
+        assert "Third line" in alone["lyrics"] and alone["plain_pages"] == [1]
 
 
 @pytest.mark.parametrize("number", ["Chorus", [1], None, "2"])
