@@ -40,7 +40,8 @@ def memory_gb() -> float:
             if not ctypes.windll.kernel32.GetPhysicallyInstalledSystemMemory(ctypes.byref(kilobytes)):
                 return 0.0
             return kilobytes.value / 1024**2
-        return os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES") / 1024**3
+        # -1 means "unknown" to sysconf
+        return max(os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES") / 1024**3, 0.0)
     except (AttributeError, OSError, ValueError):
         return 0.0
 
