@@ -29,11 +29,16 @@ different shape — adding them is straightforward follow-up work.
 from __future__ import annotations
 
 import base64
+import contextlib
 import contextvars
+import json
 import logging
+import re
+import urllib.request
 from typing import Literal
 
 from app.config import settings
+from app.hardware import fitting_ollama_models, recommended_ollama_model
 from app.optional import require
 
 logger = logging.getLogger(__name__)
@@ -97,11 +102,15 @@ def active_vision_provider() -> str:
 
 
 def active_text_model(provider: str) -> str:
-    return _text_model_cv.get() or settings.LLM_TEXT_MODEL or DEFAULT_TEXT_MODELS.get(provider, "")
+    return _text_model_cv.get() or settings.LLM_TEXT_MODEL or (
+        _default_ollama_model("text") if provider == "ollama" else DEFAULT_TEXT_MODELS.get(provider, "")
+    )
 
 
 def active_vision_model(provider: str) -> str:
-    return _vision_model_cv.get() or settings.LLM_VISION_MODEL or DEFAULT_VISION_MODELS.get(provider, "")
+    return _vision_model_cv.get() or settings.LLM_VISION_MODEL or (
+        _default_ollama_model("vision") if provider == "ollama" else DEFAULT_VISION_MODELS.get(provider, "")
+    )
 
 
 # --------------------------------------------------------------------------
@@ -116,7 +125,7 @@ DEFAULT_TEXT_MODELS = {
     "minimax": "MiniMax-M3",
     "qwen": "qwen3.7-plus",
     "glm": "glm-4.7-flash",
-    "ollama": settings.OLLAMA_TEXT_MODEL,
+    "ollama": settings.OLLAMA_TEXT_MODEL or recommended_ollama_model(),
 }
 
 DEFAULT_VISION_MODELS = {
@@ -126,7 +135,7 @@ DEFAULT_VISION_MODELS = {
     "minimax": "MiniMax-M3",
     "qwen": "qwen3.7-plus",
     "glm": "glm-4.6v-flash",
-    "ollama": settings.OLLAMA_VISION_MODEL,
+    "ollama": settings.OLLAMA_VISION_MODEL or recommended_ollama_model(),
 }
 
 _OPENAI_COMPAT_BASE_URLS = {
@@ -148,6 +157,63 @@ def _provider_api_key(provider: str) -> str:
         "glm": settings.ZHIPU_API_KEY,
         "ollama": "ollama",  # Ollama ignores the key; send a placeholder.
     }.get(provider, "")
+
+
+# --------------------------------------------------------------------------
+# Ollama model choice
+# --------------------------------------------------------------------------
+
+# What this app used by default before it matched the model to the computer.
+# Someone who downloaded these must not have to download anything new.
+_EARLIER_OLLAMA_DEFAULTS = {
+    "text": ("gemma4:e4b", "qwen3.5:9b"),
+    "vision": ("qwen3-vl:8b",),
+}
+
+
+def _installed_ollama_models(timeout: float = 5) -> set[str]:
+    base = settings.OLLAMA_BASE_URL.rstrip("/").removesuffix("/v1")
+    try:
+        with urllib.request.urlopen(f"{base}/api/tags", timeout=timeout) as response:
+            return {m["name"] for m in json.load(response).get("models", [])}
+    except (OSError, ValueError) as exc:
+        raise LLMError(
+            f"Ollama is not answering at {base}. Install it from https://ollama.com and "
+            "start it, or choose a cloud provider on the Settings page."
+        ) from exc
+
+
+def _default_ollama_model(
+    kind: Literal["text", "vision"], installed: set[str] | None = None,
+) -> str:
+    """The model from ``.env``, else the best known one that is installed."""
+    configured = settings.OLLAMA_TEXT_MODEL if kind == "text" else settings.OLLAMA_VISION_MODEL
+    if configured:
+        return configured
+    if installed is None:
+        installed = _installed_ollama_models()
+    for name in (*fitting_ollama_models(), *_EARLIER_OLLAMA_DEFAULTS[kind]):
+        if name in installed:
+            return name
+    raise LLMError(
+        f"No local model is ready. Run: ollama pull {recommended_ollama_model()}  "
+        "(or pick one you already have on the Settings page)"
+    )
+
+
+def provider_defaults(provider: str) -> tuple[str, str]:
+    """(text, vision) models a request without an explicit model would use."""
+    text, vision = DEFAULT_TEXT_MODELS.get(provider, ""), DEFAULT_VISION_MODELS.get(provider, "")
+    if provider == "ollama":
+        # Without a usable model, keep naming the one to download.
+        installed: set[str] = set()
+        with contextlib.suppress(LLMError):
+            installed = _installed_ollama_models(timeout=1)
+        with contextlib.suppress(LLMError):
+            text = _default_ollama_model("text", installed)
+        with contextlib.suppress(LLMError):
+            vision = _default_ollama_model("vision", installed)
+    return text, vision
 
 
 # --------------------------------------------------------------------------
@@ -341,37 +407,45 @@ def _openai_compat_client(provider: str):
     return OpenAI(api_key=api_key or "placeholder", base_url=base_url)
 
 
-def _openai_compat_text(provider: str, prompt: str, model: str) -> str:
+def _openai_compat_chat(provider: str, model: str, content) -> str:
     client = _openai_compat_client(provider)
-    resp = client.chat.completions.create(
-        model=model,
-        messages=[{"role": "user", "content": prompt}],
-    )
-    return (resp.choices[0].message.content or "").strip()
+    request = {"model": model, "messages": [{"role": "user", "content": content}]}
+    effort = settings.OLLAMA_REASONING_EFFORT if provider == "ollama" else ""
+    if effort not in ("", "default"):
+        from openai import BadRequestError
+
+        try:
+            resp = client.chat.completions.create(**request, reasoning_effort=effort)
+        except BadRequestError:  # this model or Ollama version has no such level
+            resp = client.chat.completions.create(**request)
+    else:
+        resp = client.chat.completions.create(**request)
+    text = resp.choices[0].message.content or ""
+    # Some reasoning models put their thoughts in the answer itself.
+    return re.sub(r"\A\s*<think>.*?</think>", "", text, flags=re.DOTALL).strip()
+
+
+def _openai_compat_text(provider: str, prompt: str, model: str) -> str:
+    return _openai_compat_chat(provider, model, prompt)
 
 
 def _openai_compat_vision(
     provider: str, image_bytes: bytes, mime_type: str, prompt: str, model: str,
 ) -> str:
-    client = _openai_compat_client(provider)
-    data_url = _b64_data_url(image_bytes, mime_type)
+    require("llm")
+    from openai import APIConnectionError, NotFoundError
+
+    content = [
+        {"type": "image_url", "image_url": {"url": _b64_data_url(image_bytes, mime_type)}},
+        {"type": "text", "text": prompt},
+    ]
     try:
-        resp = client.chat.completions.create(
-            model=model,
-            messages=[
-                {
-                    "role": "user",
-                    "content": [
-                        {"type": "image_url", "image_url": {"url": data_url}},
-                        {"type": "text", "text": prompt},
-                    ],
-                }
-            ],
-        )
+        return _openai_compat_chat(provider, model, content)
+    except (LLMError, APIConnectionError, NotFoundError):
+        raise  # not running or not installed: nothing to do with images
     except Exception as e:
         # Surface a cleaner error for the common case of a text-only model
         # being configured for vision (especially on Ollama).
         raise LLMUnsupportedError(
             f"{provider} model {model!r} doesn't appear to support vision: {e}"
         ) from e
-    return (resp.choices[0].message.content or "").strip()

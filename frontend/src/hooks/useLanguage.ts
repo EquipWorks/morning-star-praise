@@ -249,6 +249,7 @@ type TextDict = {
     modelsDir: string;
     modelsDirHint: string;
     modelsRefresh: string;
+    modelRecommended: string;
     modelsUnavailable: string;
     providerConfigured: string;
     providerMissingKey: string;
@@ -623,6 +624,7 @@ export const UI_TEXT: Record<UILanguage, TextDict> = {
       modelsDir: 'Ollama 模型目录',
       modelsDirHint: '可选：如果你把 Ollama 模型放在非默认路径（比如外接 SSD），选择目录告诉系统。留空用 Ollama 默认位置。\n默认路径 · macOS: /Users/<你的用户名>/.ollama/models   ·   Windows: C:\\Users\\<Your User Name>\\.ollama\\models',
       modelsRefresh: '刷新',
+      modelRecommended: '适合这台电脑内存的模型（翻译和识别图片都用它）：',
       modelsUnavailable: '未检测到运行中的 Ollama（默认 http://localhost:11434）',
       providerConfigured: '已就绪',
       providerMissingKey: '缺少 API key',
@@ -905,6 +907,7 @@ export const UI_TEXT: Record<UILanguage, TextDict> = {
       modelsDir: 'Ollama models directory',
       modelsDirHint: 'Optional: if you keep Ollama models in a non-default location (e.g. external SSD), pick the folder. Leave blank for the Ollama default.\nDefault path · macOS: /Users/<Your User Name>/.ollama/models   ·   Windows: C:\\Users\\<Your User Name>\\.ollama\\models',
       modelsRefresh: 'Refresh',
+      modelRecommended: 'Model that suits this computer’s memory (for translation and reading images):',
       modelsUnavailable: 'No running Ollama detected (default http://localhost:11434)',
       providerConfigured: 'Ready',
       providerMissingKey: 'API key missing',

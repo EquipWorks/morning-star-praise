@@ -2,6 +2,7 @@
 # Copyright (C) 2026 Leo Song
 from pathlib import Path
 
+from app.hardware import whisper_model
 from app.secrets import get_secret
 
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -35,10 +36,9 @@ class Settings:
     MAX_UPLOAD_SIZE_MB = 10
     MAX_AUDIO_UPLOAD_SIZE_MB = 50  # MP3s can be larger than images
 
-    # Video generation — rendered via Remotion. ``medium`` keeps local
-    # Mandarin transcription useful without crowding a 16 GB laptop during
-    # the subsequent Remotion render.
-    WHISPER_MODEL = get_secret("WHISPER_MODEL", "medium")
+    # Video generation — rendered via Remotion. "auto" picks a Whisper size
+    # that leaves room for the render: see app/hardware.py.
+    WHISPER_MODEL = whisper_model(get_secret("WHISPER_MODEL", "auto"))
     WHISPER_COMPUTE_TYPE = get_secret("WHISPER_COMPUTE_TYPE", "int8")
     WHISPER_CPU_THREADS = int(get_secret("WHISPER_CPU_THREADS", "4"))
     WHISPER_NUM_WORKERS = int(get_secret("WHISPER_NUM_WORKERS", "1"))
@@ -59,9 +59,8 @@ class Settings:
     # LLM provider selection — see llm_service.py for supported values.
     # Empty string = "LLM features disabled". Text and vision can use
     # different providers so you can run e.g. Ollama text + Gemini vision.
-    # Vision defaults to ollama because qwen3-vl:8b runs fully local and
-    # beats PaddleOCR on sheet-music lyric extraction; switch to a cloud
-    # provider if you don't want to install Ollama.
+    # Vision defaults to ollama because it runs fully local; switch to a
+    # cloud provider if you don't want to install Ollama.
     LLM_TEXT_PROVIDER = get_secret("LLM_TEXT_PROVIDER", "gemini").lower()
     LLM_VISION_PROVIDER = get_secret("LLM_VISION_PROVIDER", "ollama").lower()
 
@@ -77,14 +76,15 @@ class Settings:
     LLM_TEXT_MODEL = get_secret("LLM_TEXT_MODEL", "")
     LLM_VISION_MODEL = get_secret("LLM_VISION_MODEL", "")
 
-    # Ollama (local) — defaults to the standard localhost port.
-    # Text:    gemma4:e4b (default, 8B) or qwen3.5:9b (alternative, strong CJK).
-    # Vision:  qwen3-vl:8b handles both OCR (lyric sheet / frame extraction)
-    #          and vision reasoning (YouTube frame KEEP/SKIP filtering, dedup)
-    #          in one model.
+    # Ollama (local) — defaults to the standard localhost port. Blank models
+    # are chosen at call time from what is installed and fits this computer;
+    # see llm_service._default_ollama_model.
     OLLAMA_BASE_URL = get_secret("OLLAMA_BASE_URL", "http://localhost:11434/v1")
-    OLLAMA_TEXT_MODEL = get_secret("OLLAMA_TEXT_MODEL", "gemma4:e4b")
-    OLLAMA_VISION_MODEL = get_secret("OLLAMA_VISION_MODEL", "qwen3-vl:8b")
+    OLLAMA_TEXT_MODEL = get_secret("OLLAMA_TEXT_MODEL", "")
+    OLLAMA_VISION_MODEL = get_secret("OLLAMA_VISION_MODEL", "")
+    # How much a local model thinks before it answers. "none" is several times
+    # faster and enough for translation and OCR; "default" leaves it to the model.
+    OLLAMA_REASONING_EFFORT = get_secret("OLLAMA_REASONING_EFFORT", "none")
 
 
 settings = Settings()

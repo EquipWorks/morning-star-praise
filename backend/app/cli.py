@@ -88,14 +88,21 @@ def cmd_backgrounds(args: argparse.Namespace) -> int:
 
 
 def cmd_doctor(args: argparse.Namespace) -> int:
-    from app import optional
+    from app import hardware, optional
+    from app.config import settings
 
     features = optional.report()
-    lines = []
+    memory = round(hardware.memory_gb())
+    models = {"ollama": hardware.recommended_ollama_model(), "whisper": settings.WHISPER_MODEL}
+    lines = [
+        f"Memory: {memory or 'unknown'} GB",
+        f"Local model that fits: {models['ollama']}  (ollama pull {models['ollama']})",
+        f"Speech model for videos: {models['whisper']}", "",
+    ]
     for item in features:
         lines.append(f"{'ready  ' if item['ready'] else 'not yet'}  {item['feature']}")
         lines += [f"           - {step}" for step in item["to_fix"]]
-    _emit(args, {"ok": True, "features": features}, "\n".join(lines))
+    _emit(args, {"ok": True, "memory_gb": memory, "models": models, "features": features}, "\n".join(lines))
     return 0
 
 

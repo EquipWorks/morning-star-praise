@@ -753,6 +753,8 @@ export interface OllamaModels {
   error?: string;
   text: string[];
   vision: string[];
+  /** Model that suits this computer's memory; reads text and images. */
+  recommended: string;
 }
 
 export async function getOllamaModels(): Promise<OllamaModels> {

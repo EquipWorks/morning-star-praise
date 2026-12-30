@@ -8,9 +8,12 @@ instructions. API keys themselves never leave the server.
 """
 from __future__ import annotations
 
+import asyncio
+
 from fastapi import APIRouter
 
 from app.config import settings
+from app.hardware import recommended_ollama_model
 from app.services import llm_service
 
 router = APIRouter()
@@ -122,7 +125,6 @@ async def ollama_models():
     each model in parallel via ``asyncio.gather`` + ``to_thread`` so the
     async event loop isn't blocked by synchronous urllib on a 10-model box.
     """
-    import asyncio
     import json
     import urllib.request
 
@@ -132,7 +134,10 @@ async def ollama_models():
             lambda: json.loads(urllib.request.urlopen(f"{base}/api/tags", timeout=5).read().decode())
         )
     except Exception as e:
-        return {"available": False, "error": str(e), "text": [], "vision": []}
+        return {
+            "available": False, "error": str(e), "text": [], "vision": [],
+            "recommended": recommended_ollama_model(),
+        }
 
     names = [m["name"] for m in data.get("models", []) if m.get("name")]
     caps_results = await asyncio.gather(
@@ -153,6 +158,7 @@ async def ollama_models():
         "available": True,
         "text": sorted(text_models),
         "vision": sorted(vision_models),
+        "recommended": recommended_ollama_model(),
     }
 
 
@@ -166,11 +172,14 @@ async def llm_status():
 
     providers = []
     for meta in _PROVIDERS_META:
+        # Asks the local Ollama server what is installed, so not on the event loop.
+        text_model, vision_model = await asyncio.to_thread(
+            llm_service.provider_defaults, meta["key"])
         providers.append({
             **meta,
             "configured": _key_configured(meta["key"]),
-            "default_text_model": llm_service.DEFAULT_TEXT_MODELS.get(meta["key"], ""),
-            "default_vision_model": llm_service.DEFAULT_VISION_MODELS.get(meta["key"], ""),
+            "default_text_model": text_model,
+            "default_vision_model": vision_model,
         })
 
     return {

@@ -475,6 +475,13 @@ function LocalProviderPicker({
         </button>
       </div>
 
+      {ollama && !ollama.vision.includes(ollama.recommended) && (
+        <p className="text-xs text-slate-400">
+          {labels.modelRecommended}{' '}
+          <code className="text-slate-200 select-all">ollama pull {ollama.recommended}</code>
+        </p>
+      )}
+
       <div className="grid grid-cols-2 gap-4">
         <ModelDropdown
           label={labels.textModel}
