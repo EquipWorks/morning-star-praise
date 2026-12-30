@@ -115,7 +115,9 @@ def track_call(session_id: str, action: str, response) -> None:
     if hasattr(response, 'usage_metadata') and response.usage_metadata:
         meta = response.usage_metadata
         input_tokens = getattr(meta, 'prompt_token_count', 0) or 0
-        output_tokens = getattr(meta, 'candidates_token_count', 0) or 0
+        # Thinking is billed as output but counted apart.
+        output_tokens = (getattr(meta, 'candidates_token_count', 0) or 0) + (
+            getattr(meta, 'thoughts_token_count', 0) or 0)
 
     # Count images in the request (estimated from action name)
     if action in ("ocr", "frame_filter", "frame_ocr", "image_scale"):

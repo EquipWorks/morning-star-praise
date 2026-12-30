@@ -235,6 +235,7 @@ def _fake_openai(monkeypatch, reply):
 
 
 def test_local_models_skip_thinking_and_cloud_requests_are_unchanged(monkeypatch):
+    monkeypatch.setattr(settings, "OLLAMA_REASONING_EFFORT", "none")
     pytest.importorskip("openai")
     calls = _fake_openai(monkeypatch, lambda request: "<think>hm</think>\n恩典")
     assert llm_service._openai_compat_text("ollama", "p", "m") == "恩典"
@@ -253,6 +254,7 @@ def test_slow_local_models_get_time_and_are_not_asked_twice(monkeypatch):
 
 
 def test_model_without_thinking_levels_still_answers(monkeypatch):
+    monkeypatch.setattr(settings, "OLLAMA_REASONING_EFFORT", "none")
     openai = pytest.importorskip("openai")
     import httpx
 
@@ -266,13 +268,24 @@ def test_model_without_thinking_levels_still_answers(monkeypatch):
     assert llm_service._openai_compat_text("ollama", "p", "m") == "ok"
 
 
-def test_no_default_is_a_model_its_vendor_has_withdrawn():
-    withdrawn = {
-        "gpt-4o", "gpt-4o-mini", "gemini-2.5-flash", "gemini-3.1-flash-image-preview",
-        "qwen-plus", "qwen-vl-plus", "glm-4-flash", "glm-4v-flash", "abab6.5s-chat",
+def test_default_cloud_models():
+    """Exact on purpose. Before changing a name, look it up in the vendor's list."""
+    assert llm_service.DEFAULT_TEXT_MODELS == {
+        "openai": "gpt-6-luna", "anthropic": "claude-haiku-5-5", "gemini": "gemini-3.5-flash-lite",
+        "minimax": "MiniMax-M3", "qwen": "qwen3.7-plus", "glm": "glm-4.7-flash",
     }
-    used = {*llm_service.DEFAULT_TEXT_MODELS.values(), *llm_service.DEFAULT_VISION_MODELS.values()}
-    assert not used & withdrawn
+    assert llm_service.DEFAULT_VISION_MODELS == {
+        "openai": "gpt-6-luna", "anthropic": "claude-sonnet-5-6", "gemini": "gemini-3.8-flash",
+        "minimax": "MiniMax-M3", "qwen": "qwen3.7-plus", "glm": "glm-4.6v-flash",
+    }
+    assert llm_service.GEMINI_IMAGE_EDIT_MODEL == "gemini-3.1-flash-lite-image"
+
+
+def test_thinking_is_part_of_the_cost():
+    usage = SimpleNamespace(prompt_token_count=0, candidates_token_count=400_000, thoughts_token_count=600_000)
+    usage_tracker.track_call("thinking", "ocr", SimpleNamespace(
+        usage_metadata=usage, model_version="gemini-3.5-flash-lite"))
+    assert usage_tracker.get_session("thinking").total_cost == pytest.approx(2.50)
 
 
 def test_cost_uses_the_price_of_the_model_that_answered():

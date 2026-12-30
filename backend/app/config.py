@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Leo Song
+import os
 from pathlib import Path
 
 from app.hardware import whisper_model
@@ -8,12 +9,25 @@ from app.secrets import get_secret
 BASE_DIR = Path(__file__).resolve().parent.parent
 
 
+def _number(key: str, default: int) -> int:
+    value = get_secret(key, str(default))
+    try:
+        return int(value)
+    except ValueError:
+        raise ValueError(f"{key} in backend/.env must be a whole number, not {value!r}") from None
+
+
+def _provider(key: str, default: str) -> str:
+    """An empty value switches the feature off; a missing one means the default."""
+    return "" if os.environ.get(key) == "" else get_secret(key, default).strip().lower()
+
+
 class Settings:
     APP_NAME = "晨星赞美 · Morning Star Praise"
     # No login protects the API, so it only listens on this computer unless
     # the owner opts in to sharing it on the network.
     BACKEND_HOST = get_secret("BACKEND_HOST", "127.0.0.1")
-    BACKEND_PORT = int(get_secret("BACKEND_PORT", "8000"))
+    BACKEND_PORT = _number("BACKEND_PORT", 8000)
     FRONTEND_URL = get_secret("FRONTEND_URL", "http://localhost:5173")
 
     # Directories
@@ -41,8 +55,8 @@ class Settings:
     # that leaves room for the render: see app/hardware.py.
     WHISPER_MODEL = whisper_model(get_secret("WHISPER_MODEL", "auto"))
     WHISPER_COMPUTE_TYPE = get_secret("WHISPER_COMPUTE_TYPE", "int8")
-    WHISPER_CPU_THREADS = int(get_secret("WHISPER_CPU_THREADS", "4"))
-    WHISPER_NUM_WORKERS = int(get_secret("WHISPER_NUM_WORKERS", "1"))
+    WHISPER_CPU_THREADS = _number("WHISPER_CPU_THREADS", 4)
+    WHISPER_NUM_WORKERS = _number("WHISPER_NUM_WORKERS", 1)
     FRONTEND_DIR = BASE_DIR.parent / "frontend"
     REMOTION_PROJECT_DIR = BASE_DIR.parent / "remotion"
     REMOTION_RENDER_TIMEOUT_SEC = 1800
@@ -62,8 +76,8 @@ class Settings:
     # different providers so you can run e.g. Ollama text + Gemini vision.
     # Vision defaults to ollama because it runs fully local; switch to a
     # cloud provider if you don't want to install Ollama.
-    LLM_TEXT_PROVIDER = get_secret("LLM_TEXT_PROVIDER", "gemini").lower()
-    LLM_VISION_PROVIDER = get_secret("LLM_VISION_PROVIDER", "ollama").lower()
+    LLM_TEXT_PROVIDER = _provider("LLM_TEXT_PROVIDER", "gemini")
+    LLM_VISION_PROVIDER = _provider("LLM_VISION_PROVIDER", "ollama")
 
     # Per-provider API keys. Each is optional — only the ones you route to
     # via LLM_*_PROVIDER need to be set.
@@ -72,6 +86,10 @@ class Settings:
     MINIMAX_API_KEY = get_secret("MINIMAX_API_KEY", "")
     DASHSCOPE_API_KEY = get_secret("DASHSCOPE_API_KEY", "")  # Alibaba Qwen
     ZHIPU_API_KEY = get_secret("ZHIPU_API_KEY", "")  # Zhipu GLM
+
+    # MiniMax keys belong to one region, each with its own address. Blank keeps
+    # the address this app has always used.
+    MINIMAX_BASE_URL = get_secret("MINIMAX_BASE_URL", "https://api.minimax.chat/v1")
 
     # Model overrides — defaults are set per-provider in llm_service.
     LLM_TEXT_MODEL = get_secret("LLM_TEXT_MODEL", "")

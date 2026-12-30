@@ -7,7 +7,7 @@ Supported providers (configured via ``LLM_TEXT_PROVIDER`` / ``LLM_VISION_PROVIDE
     openai      OpenAI GPT                  (OpenAI SDK, api.openai.com)
     anthropic   Claude Sonnet / Haiku       (Anthropic SDK)
     gemini      Google Gemini               (google-genai SDK, existing default)
-    minimax     MiniMax                     (OpenAI-compatible, api.minimax.chat)
+    minimax     MiniMax                     (OpenAI-compatible, MINIMAX_BASE_URL)
     qwen        Alibaba Qwen / Qwen-VL      (OpenAI-compatible, DashScope)
     glm         Zhipu GLM                   (OpenAI-compatible, open.bigmodel.cn)
     ollama      Local models via Ollama     (OpenAI-compatible, localhost:11434)
@@ -150,7 +150,7 @@ GEMINI_IMAGE_EDIT_MODEL = "gemini-3.1-flash-lite-image"
 
 _OPENAI_COMPAT_BASE_URLS = {
     "openai": "https://api.openai.com/v1",
-    "minimax": "https://api.minimax.chat/v1",
+    "minimax": settings.MINIMAX_BASE_URL,
     "qwen": "https://dashscope-intl.aliyuncs.com/compatible-mode/v1",
     "glm": "https://open.bigmodel.cn/api/paas/v4",
     "ollama": settings.OLLAMA_BASE_URL,

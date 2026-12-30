@@ -49,7 +49,7 @@ _PROVIDERS_META = [
         "key": "minimax",
         "label": "MiniMax",
         "env_var": "MINIMAX_API_KEY",
-        "get_key_url": "https://api.minimax.chat/",
+        "get_key_url": "https://platform.minimax.io/",
         "supports_text": True,
         "supports_vision": True,
     },
