@@ -286,7 +286,8 @@ def main(argv: list[str] | None = None) -> int:
     # Windows consoles default to a legacy code page that cannot print Chinese.
     for stream in (sys.stdin, sys.stdout, sys.stderr):
         if hasattr(stream, "reconfigure"):
-            stream.reconfigure(encoding="utf-8")
+            # Windows PowerShell can put a byte order mark before piped text.
+            stream.reconfigure(encoding="utf-8-sig" if stream is sys.stdin else "utf-8")
     as_json = "--json" in (sys.argv[1:] if argv is None else argv)
 
     try:

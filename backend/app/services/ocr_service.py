@@ -234,6 +234,47 @@ def _words(value, *, remarks: bool = False) -> list[str]:
     return _texts(value)
 
 
+# In a verse without a slide, several texts under these are still no lyrics.
+_NEVER_SUNG = _NAMES | frozenset(
+    "tune hymnal publisher credit credits copyright license ccli style genre instrument instruments dynamics".split())
+# Keys, chords and times, such as "F# minor", "G/B" or "3/4".
+_NOTATION_RE = re.compile(
+    r"(?:[A-G](?:maj|min|dim|aug|sus|add|[m\d#b♯♭°ø+()/A-G-])*|[Mm]ajor|[Mm]inor|N\.?C\.?|[\W\d_]+)")
+
+
+def _is_plain_label(text: str) -> bool:
+    """Stricter than _names_a_verse: "A song, a song!" is made of label words too."""
+    words = re.findall(r"[^\W\d_]+", text.lower())
+    return (_names_a_verse(text) and not re.search(r"[\n!?;！？；]|[,，](?!\s*\d)", text.strip())
+            and len(set(words)) == len(words) and not (len(words) > 1 and words[0] in "abcd"))
+
+
+def _hides_words(verse) -> bool:
+    """A second look at a verse that made no slide: could any of its text be
+    lyrics that _words takes for a description or a label?"""
+    def sung(value) -> bool:
+        return any(not (_is_plain_label(line) or _QUIET_REMARK_RE.fullmatch(line)
+                        or all(_NOTATION_RE.fullmatch(word) for word in re.split(r"[\s|,]+", line) if word))
+                   for text in _texts(value) for line in map(str.strip, text.splitlines()))
+
+    if not isinstance(verse, dict):
+        return sung(verse)
+    for name, inner in verse.items():
+        plain_name = _plain(name)
+        if plain_name in _NEVER_SUNG:
+            continue
+        if plain_name in _VERSE_NAMES:
+            for part in inner if isinstance(inner, list) else [inner]:
+                if isinstance(part, str) and plain_name in ("voice", "voices"):
+                    part = part.replace(",", " ")  # "soprano, alto"
+                if _hides_words(part) if isinstance(part, dict) else not all(map(_is_plain_label, _texts(part))):
+                    return True
+        elif isinstance(inner, (dict, list)) or (isinstance(inner, str) and "\n" in inner.strip()):
+            if sung(inner):
+                return True
+    return False
+
+
 def _verse_lines(verse) -> tuple[list[str], bool]:
     """The lines of one verse, and whether a person must check them because the
     model did not put all of its text into "lines"."""
@@ -246,7 +287,7 @@ def _verse_lines(verse) -> tuple[list[str], bool]:
         # Music without words: its name makes no slide.
         kept = {k: v for k, v in verse.items() if isinstance(v, (dict, list)) or _plain(k) not in _VERSE_NAMES}
     clean = [ln.strip() for word in _words(kept) for ln in word.splitlines() if ln.strip()]
-    return clean, bool(_words(verse, remarks=True))
+    return clean, bool(_words(verse, remarks=True)) or (not clean and _hides_words(verse))
 
 
 # What a model says before its answer. A lyric line can begin with "Here is" too.

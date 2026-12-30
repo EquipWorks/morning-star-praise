@@ -185,6 +185,12 @@ def test_chinese_lost_in_a_pipe_is_not_made_into_slides(monkeypatch, capsys, tex
     assert ("question marks" in result.get("error", "")) is lost
 
 
+def test_a_mark_before_piped_text_does_not_hide_lost_chinese(monkeypatch, capsys):
+    for text, code in ((b"????\n", cli.EXIT_BAD_INPUT), ("奇異恩典\n".encode(), 0)):
+        monkeypatch.setattr(cli.sys, "stdin", io.TextIOWrapper(io.BytesIO(b"\xef\xbb\xbf" + text), encoding="cp1252"))
+        assert run(capsys, "slides", "-", "--dry-run")[0] == code
+
+
 @pytest.mark.parametrize("model, provider, warned", [
     ("secret-name", None, True), ("secret-name", "", True), ("secret-name", "gemini", False), ("", None, False)])
 def test_doctor_points_out_a_model_without_its_provider(monkeypatch, capsys, model, provider, warned):
