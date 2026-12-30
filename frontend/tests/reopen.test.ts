@@ -6,7 +6,9 @@ import { test } from 'node:test';
 import {
   hasUnsavedWork, restorePageSnapshot, takePageSnapshot, videoPageFields,
 } from '../src/utils/pageSnapshot.ts';
-import { currentWordDraftSignature, fieldsFromWordDraft } from '../src/utils/wordLyricsHandoff.ts';
+import {
+  currentWordDraftSignature, fieldsFromWordDraft, sendToSlides, sendToVideo, VIDEO_SCORE_FILE,
+} from '../src/utils/wordLyricsHandoff.ts';
 
 const WORD = {
   title: '我知谁掌管明天', titleEn: 'I Know Who Holds Tomorrow',
@@ -104,4 +106,19 @@ test('asks when only the chosen YouTube frames were changed', () => {
   assert.equal(hasUnsavedWork('youtube', storage), false);
   storage.setItem('youtube.selectedFrameIndices', '[0]');
   assert.equal(hasUnsavedWork('youtube', storage), true);
+});
+
+test('another Word song does not keep the author or score of the song before', async () => {
+  const song = (p: string) => ({
+    [`${p}title`]: 'Another song', [`${p}composer`]: 'Someone', [`${p}sheetSession`]: 's1',
+    [`${p}sheetFilename`]: 'score.png', [`${p}sheetCrops`]: [{ filename: 'a.png' }], [`${p}maxLines`]: 4,
+  });
+  const storage = tab({ ...song('lyrics.'), ...song('worshipVideo.') });
+  const forgotten: string[] = [];
+  sendToSlides(WORD, storage);
+  await sendToVideo(WORD, storage, async (names) => { forgotten.push(...names); });
+  for (const page of ['lyrics', 'worship-video'] as const) {
+    assert.deepEqual(takePageSnapshot(page, storage), { title: 'Another song', maxLines: 4 });
+  }
+  assert.deepEqual(forgotten, [VIDEO_SCORE_FILE]);
 });

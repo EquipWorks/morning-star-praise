@@ -10,6 +10,7 @@ import {
 } from '../api/client';
 import { useUILanguage } from '../hooks/useLanguage';
 import { usePersistedState } from '../hooks/usePersistedState';
+import { hasStoredFile } from '../hooks/usePersistedFile';
 import ClearCurrentButton from '../components/shared/ClearCurrentButton';
 import {
   clearWordLyricsDraft,
@@ -18,6 +19,7 @@ import {
   sendToVideo,
   slidesDraftExists,
   videoDraftExists,
+  VIDEO_SCORE_FILE,
 } from '../utils/wordLyricsHandoff';
 
 const MAX_BYTES = 10 * 1024 * 1024;
@@ -521,10 +523,11 @@ export default function WordLyricsPage() {
     navigate('/slides');
   };
 
-  const handleSendVideo = () => {
+  const handleSendVideo = async () => {
     if (!result || blockingMessages.length > 0 || reviewBlocked) return;
-    if (videoDraftExists() && !window.confirm(t.overwriteVideo)) return;
-    sendToVideo({
+    if ((videoDraftExists() || await hasStoredFile([VIDEO_SCORE_FILE]))
+      && !window.confirm(t.overwriteVideo)) return;
+    await sendToVideo({
       title: result.title_zh,
       titleEn: result.title_en,
       collectionZh: result.collection_zh,

@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Leo Song
 
+import { forgetStoredFiles } from '../hooks/usePersistedFile.ts';
+
 export interface WordLyricsToSlidesPayload {
   title: string;
   titleEn?: string;
@@ -32,6 +34,16 @@ const TO_SLIDES_KEY = 'app.wordLyricsToSlides';
 const TO_VIDEO_KEY = 'app.wordLyricsToVideo';
 const SHARED_DRAFT_KEY = 'app.wordLyricsSharedDraft';
 
+/** The score file of the video page, kept with `usePersistedFile`. */
+export const VIDEO_SCORE_FILE = 'worshipVideo.sheetFile';
+
+/** The author and score belong to the song before, and Word files have neither. */
+function dropAuthorAndScore(prefix: string, storage: Storage): void {
+  for (const name of ['composer', 'sheetSession', 'sheetFilename', 'sheetCrops']) {
+    storage.removeItem(prefix + name);
+  }
+}
+
 function readStoredString(key: string): string {
   try {
     const raw = window.sessionStorage.getItem(key);
@@ -58,23 +70,34 @@ export function slidesDraftExists(): boolean {
   return Boolean(
     readStoredString('lyrics.title').trim()
       || readStoredString('lyrics.lyrics').trim()
-      || readStoredString('lyrics.translatedLyrics').trim(),
+      || readStoredString('lyrics.translatedLyrics').trim()
+      || readStoredString('lyrics.sheetSession'),
   );
 }
 
 export function videoDraftExists(): boolean {
   return Boolean(
     readStoredString('worshipVideo.title').trim()
-      || readStoredString('worshipVideo.lyrics').trim(),
+      || readStoredString('worshipVideo.lyrics').trim()
+      || readStoredString('worshipVideo.sheetSession'),
   );
 }
 
-export function sendToSlides(payload: WordLyricsToSlidesPayload): void {
-  window.sessionStorage.setItem(TO_SLIDES_KEY, JSON.stringify(payload));
+export function sendToSlides(
+  payload: WordLyricsToSlidesPayload, storage: Storage = window.sessionStorage,
+): void {
+  dropAuthorAndScore('lyrics.', storage);
+  storage.setItem(TO_SLIDES_KEY, JSON.stringify(payload));
 }
 
-export function sendToVideo(payload: WordLyricsToVideoPayload): void {
-  window.sessionStorage.setItem(TO_VIDEO_KEY, JSON.stringify(payload));
+export async function sendToVideo(
+  payload: WordLyricsToVideoPayload,
+  storage: Storage = window.sessionStorage,
+  forgetFiles = forgetStoredFiles,
+): Promise<void> {
+  await forgetFiles([VIDEO_SCORE_FILE]);
+  dropAuthorAndScore('worshipVideo.', storage);
+  storage.setItem(TO_VIDEO_KEY, JSON.stringify(payload));
 }
 
 export function consumeSlidesHandoff(): WordLyricsToSlidesPayload | null {
