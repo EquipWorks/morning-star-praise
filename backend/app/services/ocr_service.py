@@ -158,12 +158,12 @@ _DESCRIPTIONS = frozenset("""
     composer author lyricist arranger translator lyricsby musicby tune hymnal publisher credit credits copyright license ccli
     key keysignature time timesignature meter tempo tempomarking style genre chord chords
     source reference scripture scripturereference page pagenumber pagetype id
-    instrument instruments dynamics year confidence lang
+    instrument instruments dynamics year
 """.split())
 # Of these, only a single text describes the page. Several may be lyrics.
 _CAPTIONS = frozenset("subtitle source".split())
 # A title or a person can come in parts: {"title": {"zh": "...", "en": "..."}}.
-_NAMES = frozenset("title titleen titlezh songtitle composer author lyricist arranger translator".split())
+_NAMES = frozenset("title titleen titlezh songtitle composer author lyricist arranger translator lyricsby musicby".split())
 _NAME_PARTS = frozenset("""
     zh en zhhans zhhant zhcn zhtw chinese english main original name first last born died birth death dates years role
     text pinyin traditional simplified
@@ -171,7 +171,9 @@ _NAME_PARTS = frozenset("""
 # These say what a verse is, but a model may also put its lines there.
 _VERSE_NAMES = frozenset("number label name type kind section versetype verselabel stanza voice voices".split())
 # Remarks make no slides, but beside lyrics a person should look at them.
-_REMARKS = frozenset("note notes comment comments description message reason".split())
+_REMARKS = frozenset("note notes comment comments description message reason confidence lang".split())
+# Except "confidence": "high" and "lang": "zh-hant".
+_QUIET_REMARK_RE = re.compile(r"high|medium|low|[\d.]+ ?%?|(?:zh|en)(?:[-_]\w{2,4})?|chinese|english", re.IGNORECASE)
 
 
 # The words a label is made of, such as "Pre-Chorus 2 (Solo)" or "主歌一".
@@ -179,7 +181,7 @@ _LABEL_WORD_RE = re.compile(
     r"(?:(?:pre)?chorus|pre|verse|bridge|refrain|intro|outro|interlude|coda|tag|ending|vamp|stanza|"
     r"cover|title|song|hymn|lyrics?|line|text|music|instrumental|solo|soprano|alto|tenor|bass|piano|organ|guitar|"
     r"封面|歌曲|[詩诗]歌|歌[詞词]|副歌|主歌|[間间前尾]奏|[橋桥]段|[結结]尾|[節节段])?"
-    r"第?(?:\d+|[一二三四五六七八九十]+)?[段節节]?[a-d]?")
+    r"第?(?:\d+|[二三四五六七八九]?十[一二三四五六七八九]?|[一二三四五六七八九])?[段節节]?[a-d]?")
 
 
 def _names_a_verse(value) -> bool:
@@ -221,6 +223,8 @@ def _words(value, *, remarks: bool = False) -> list[str]:
                 inner = [part for part in parts if isinstance(part, dict)]
                 if plain_name in _NAMES:
                     inner = [{k: v for k, v in part.items() if not _is_part_of_name(k, v)} for part in inner]
+            elif plain_name in ("confidence", "lang"):
+                inner = [v for v in parts if not (isinstance(v, str) and _QUIET_REMARK_RE.fullmatch(v.strip()))]
             elif plain_name in _VERSE_NAMES:
                 inner = [v for v in parts if isinstance(v, (dict, list)) or not _names_a_verse(v)]
             words += _words(inner, remarks=remarks)

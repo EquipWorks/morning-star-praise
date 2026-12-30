@@ -261,7 +261,7 @@ def test_brackets_around_or_before_the_answer(monkeypatch, tmp_path, form, check
 @pytest.mark.parametrize("about", [
     {"title": {"zh": "奇異恩典", "en": "Amazing Grace"}}, {"composer": {"name": "Someone", "born": "1800"}},
     {"author": [{"name": "Someone"}, {"name": "Another"}]}, {"confidence": "high", "lang": "zh-hant"},
-    {"title": {"text": "Amazing Grace", "pinyin": "Qiyi"}},
+    {"title": {"text": "Amazing Grace", "pinyin": "Qiyi"}}, {"lyricsBy": {"name": "Someone"}, "music_by": {"zh": "某人"}},
 ])
 def test_a_description_in_parts_is_not_sung(monkeypatch, tmp_path, about):
     cover = _read_pages(monkeypatch, tmp_path, _verses((1, EN)), json.dumps({**about, "verses": []}))
@@ -276,6 +276,7 @@ def test_a_description_in_parts_is_not_sung(monkeypatch, tmp_path, about):
 @pytest.mark.parametrize("name, words", [
     ("language", {"zh": "奇異恩典", "en": "Amazing grace"}), ("page", {"zh": "奇異恩典"}), ("key", {"main": "Third line"}),
     ("reference", {"original": "Third line"}), ("title", {"zh": "奇異恩典\n何等甘甜"}),
+    ("confidence", "low - second verse unreadable"), ("lang", ["Third line"]), ("label", "三一"),
     ("title", {"lyrics": "Third line"}), ("composer", {"zh": ["奇異恩典", "何等甘甜"]}),
 ])
 def test_words_in_other_descriptions_are_named_to_check(monkeypatch, tmp_path, name, words):
