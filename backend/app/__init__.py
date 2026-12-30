@@ -18,7 +18,7 @@ import warnings
 # therefore keep to syntax that old versions can read.
 if sys.version_info < (3, 13):
     sys.exit(
-        "Morning Star Praise needs Python 3.13 or newer, but this is Python {}.{}.\n"
+        "Morning Star Praise needs Python 3.13 or 3.14, but this is Python {}.{}.\n"
         "Install uv (https://docs.astral.sh/uv/) and run this in the project folder. "
         "It brings the right Python:\n\n    uv run --project backend msp serve\n\n"
         "If you used videos or other optional parts, add them again: "

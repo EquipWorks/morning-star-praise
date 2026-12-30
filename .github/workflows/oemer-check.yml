@@ -53,7 +53,6 @@ jobs:
           except Exception as e:
               print("RESULT", what, type(e).__name__, str(e)[-160:])
           PY
-          try() { uv run --no-sync python find.py 2>&1 | tr '\r' '\n' | grep RESULT; }
-          try
-          for v in 1.24.1 1.25.0 1.26.0 1.27.0 1.28.0 1.29.0 1.30.0 1.31.0; do uv pip install --no-config -q onnxruntime==$v || { echo skip $v; continue; }; try; done
-          uv pip install --no-config -q oemer==0.1.8 onnxruntime==1.32.0; try
+          uv run --no-sync python find.py 2>&1 | tr '\r' '\n' | grep -E "RESULT|Error"
+          curl -sSfLo score.png https://raw.githubusercontent.com/BreezeWhite/oemer/main/figures/tabi.jpg
+          uv run --no-sync python find.py 2>&1 | tr '\r' '\n' | grep -E "RESULT|Error"

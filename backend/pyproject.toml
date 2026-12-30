@@ -23,12 +23,14 @@ dependencies = [
 # faster-whisper 1.2.1 cannot open a recording with av 19.
 video = ["faster-whisper==1.2.1", "av<19"]
 # Cut scanned scores into slides. pdf2image also needs poppler.
-sheet = ["numpy", "opencv-python<5.1", "pdf2image==1.17.0"]
+# oemer 0.1.5 finds no staves with opencv 5, without an error.
+sheet = ["numpy", "opencv-python<5", "pdf2image==1.17.0"]
 # Neural fallback for scans where plain staff detection finds nothing. Heavy:
-# it downloads about 220 MB of model files on first use.
-sheet-omr = ["morning-star-praise[sheet]", "oemer==0.1.5"]
+# it downloads about 220 MB of model files on first use, which onnxruntime 1.28
+# and newer cannot load.
+sheet-omr = ["morning-star-praise[sheet]", "oemer==0.1.5", "onnxruntime<1.28"]
 # yt-dlp[default] brings the script YouTube downloads need; Node 22.12+ runs it.
-youtube = ["yt-dlp[default]==2026.12.12", "youtube-transcript-api==1.2.6", "numpy", "opencv-python<5.1"]
+youtube = ["yt-dlp[default]==2026.12.12", "youtube-transcript-api==1.2.6", "numpy", "opencv-python<5"]
 # openai also talks to Ollama, MiniMax, Qwen and GLM.
 llm = ["openai>=3.76,<4", "anthropic>=2.25,<3", "google-genai==1.14.0"]
 library = ["psycopg[binary]==3.2.13"]
@@ -40,12 +42,11 @@ all = ["morning-star-praise[video,sheet,sheet-omr,youtube,llm,library,mcp]"]
 dev = ["pytest==9.2.0", "httpx2>=2.10"]
 
 [tool.uv]
-# Older Macs. opencv-python 5.1 needs macOS 15; newer onnxruntime releases need
-# macOS 14 and have no Intel Mac build. Only those newer ones run on Python 3.14.
-required-environments = [
-    "sys_platform == 'darwin' and platform_machine == 'x86_64'",
-    "sys_platform == 'darwin' and platform_machine == 'arm64'",
-]
+# Older uv versions install an unfinished Python 3.14.
+required-version = ">=0.9"
+# Older Macs. Only onnxruntime before 1.24 runs on macOS 13 and Intel Macs, and
+# only newer ones run on Python 3.14.
+required-environments = ["sys_platform == 'darwin' and platform_machine == 'x86_64'"]
 constraint-dependencies = [
     "onnxruntime<1.24; sys_platform == 'darwin' and python_version < '3.14'",
     "onnxruntime>=1.24.1; sys_platform != 'darwin' or python_version >= '3.14'",
@@ -53,7 +54,8 @@ constraint-dependencies = [
 # So an Intel Mac has no onnxruntime on Python 3.14. faster-whisper needs it only to
 # skip silence, which the app does not use, so videos work there without it. oemer
 # does need it: optional.install_command goes back to Python 3.13 for that.
-override-dependencies = ["onnxruntime>=1.14,<2; sys_platform != 'darwin' or platform_machine != 'x86_64' or python_version < '3.14'"]
+# This line replaces the onnxruntime limits of all packages, also of sheet-omr above.
+override-dependencies = ["onnxruntime>=1.14,<1.28; sys_platform != 'darwin' or platform_machine != 'x86_64' or python_version < '3.14'"]
 
 [project.scripts]
 msp = "app.cli:main"

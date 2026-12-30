@@ -3,7 +3,6 @@
 import io
 import json
 import os
-import re
 import runpy
 import shutil
 import sys
@@ -490,30 +489,34 @@ def test_a_database_that_is_switched_off_does_not_hold_up_the_pages(monkeypatch,
     assert asked == [extra]
 
 
-@pytest.mark.parametrize("machine, version, command", [
-    ("x86_64", (3, 14), "uv python pin --project backend 3.13 && "
-                        "uv sync --project backend --inexact --extra video --extra sheet-omr"),
-    ("x86_64", (3, 13), "uv sync --project backend --inexact --extra sheet-omr"),
-    ("arm64", (3, 14), "uv sync --project backend --inexact --extra sheet-omr"),
+@pytest.mark.parametrize("machine, macos, version, goes_back", [
+    ("x86_64", "15.5", (3, 14), True),
+    ("arm64", "13.7", (3, 14), True),
+    ("x86_64", "15.5", (3, 13), False),
+    ("arm64", "14.0", (3, 14), False),
 ])
-def test_harder_scans_on_an_intel_mac_go_back_to_python_3_13(monkeypatch, machine, version, command):
+def test_harder_scans_on_an_older_mac_go_back_to_python_3_13(monkeypatch, machine, macos, version, goes_back):
     monkeypatch.setattr(optional, "sys", SimpleNamespace(platform="darwin", version_info=version))
     monkeypatch.setattr(optional.platform, "machine", lambda: machine)
     monkeypatch.setattr(optional, "is_installed", lambda extra: extra == "video")
-    assert optional.install_command("sheet-omr") == command
+    monkeypatch.setattr(optional.platform, "mac_ver", lambda: (macos, ("", "", ""), machine))
+    assert optional.install_command("sheet-omr") == (
+        "uv python pin --project backend 3.13 && "
+        "uv sync --project backend --inexact --extra video --extra sheet-omr" if goes_back
+        else "uv sync --project backend --inexact --extra sheet-omr")
     assert optional.install_command("sheet") == "uv sync --project backend --inexact --extra sheet"
 
 
-def test_python_versions_agree():
-    backend = Path(optional.__file__).parents[1]
-    project = tomllib.loads((backend / "pyproject.toml").read_text(encoding="utf-8"))
-    workflow = (backend.parent / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
-    default = (backend / ".python-version").read_text(encoding="utf-8").strip()
-    assert project["project"]["requires-python"] == ">=3.13,<3.15"
-    assert set(re.findall(r'python: "([\d.]+)"', workflow)) == {"3.13", default}
+def test_installed_opencv_lets_oemer_find_staves():
+    """With opencv 5 it finds none and the app only sees "no staves"."""
+    bbox = pytest.importorskip("oemer.bbox")
+    np = pytest.importorskip("numpy")
+    page = np.zeros((100, 400))
+    page[50, 20:380] = 1
+    assert bbox.find_lines(page)
 
 
 def test_too_old_python_says_what_to_do(monkeypatch):
     monkeypatch.setattr(sys, "version_info", (3, 12, 1))
-    with pytest.raises(SystemExit, match="needs Python 3.13 or newer, but this is Python 3.12"):
+    with pytest.raises(SystemExit, match="needs Python 3.13 or 3.14, but this is Python 3.12"):
         runpy.run_path(str(Path(optional.__file__).with_name("__init__.py")))

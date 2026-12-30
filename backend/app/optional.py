@@ -45,10 +45,14 @@ class MissingExtraError(RuntimeError):
         )
 
 
+def _is_older_mac() -> bool:
+    return sys.platform == "darwin" and (
+        platform.machine() == "x86_64" or int(platform.mac_ver()[0].split(".")[0] or 0) < 14)
+
+
 def install_command(extra: str) -> str:
     sync = "uv sync --project backend --inexact"
-    if (extra == "sheet-omr" and sys.platform == "darwin" and platform.machine() == "x86_64"
-            and sys.version_info >= (3, 14)):
+    if extra == "sheet-omr" and sys.version_info >= (3, 14) and _is_older_mac():
         # onnxruntime has no build for this combination. Another Python means a new
         # environment, so name the parts that are there now as well.
         keep = [e for e in EXTRAS if e != extra and is_installed(e)]
