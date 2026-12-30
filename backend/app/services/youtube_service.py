@@ -6,11 +6,10 @@ import subprocess
 import uuid
 from pathlib import Path
 
-logger = logging.getLogger(__name__)
-
-from youtube_transcript_api import YouTubeTranscriptApi
-
 from app.config import settings
+from app.optional import require
+
+logger = logging.getLogger(__name__)
 
 
 def extract_video_id(url: str) -> str | None:
@@ -48,6 +47,9 @@ def extract_lyrics_from_subtitles(
 
     Returns: {title, lyrics, language, subtitle_type}
     """
+    require("youtube")
+    from youtube_transcript_api import YouTubeTranscriptApi
+
     if languages is None:
         languages = ['zh-Hans', 'zh-Hant', 'zh', 'en', 'ko', 'ja']
 
@@ -136,6 +138,7 @@ def extract_frames_from_video(
 
     Returns: {title, frames: [{image_path, timestamp}]}
     """
+    require("youtube")
     title = get_video_title(video_id)
     work_dir = settings.UPLOADS_DIR / f"yt_{uuid.uuid4().hex[:8]}"
     work_dir.mkdir(parents=True, exist_ok=True)
@@ -155,7 +158,7 @@ def extract_frames_from_video(
             '-o', str(video_path),
             video_url,
         ],
-        capture_output=True, text=True, timeout=300,
+        capture_output=True, text=True, timeout=150,
     )
 
     # yt-dlp may add extension, check for any video file

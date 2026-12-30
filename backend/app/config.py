@@ -42,12 +42,16 @@ class Settings:
     WHISPER_COMPUTE_TYPE = get_secret("WHISPER_COMPUTE_TYPE", "int8")
     WHISPER_CPU_THREADS = int(get_secret("WHISPER_CPU_THREADS", "4"))
     WHISPER_NUM_WORKERS = int(get_secret("WHISPER_NUM_WORKERS", "1"))
+    FRONTEND_DIR = BASE_DIR.parent / "frontend"
     REMOTION_PROJECT_DIR = BASE_DIR.parent / "remotion"
     REMOTION_RENDER_TIMEOUT_SEC = 1800
     REMOTION_BROWSER_EXECUTABLE = get_secret("REMOTION_BROWSER_EXECUTABLE", "")
 
     # File cleanup
     OUTPUT_CLEANUP_HOURS = 1
+
+    # Songs Library (optional PostgreSQL)
+    DATABASE_URL = get_secret("DATABASE_URL")
 
     # API keys (resolved via env → Google Secret Manager → default)
     GOOGLE_API_KEY = get_secret("GOOGLE_API_KEY")

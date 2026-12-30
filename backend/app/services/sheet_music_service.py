@@ -23,6 +23,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal, Protocol
 
+from app.optional import is_installed, require
+
 logger = logging.getLogger(__name__)
 
 
@@ -123,6 +125,12 @@ def run_homr(image_path: Path, work_dir: Path) -> Path | None:
         return None
     out_xml = staged.with_suffix(".musicxml")
     return out_xml if out_xml.exists() else None
+
+
+def _can_draw_musicxml() -> bool:
+    from importlib.util import find_spec
+
+    return bool(find_spec("verovio") and find_spec("cairosvg"))
 
 
 def render_musicxml_to_pngs(musicxml_path: Path, output_dir: Path) -> list[Path]:
@@ -334,6 +342,7 @@ class CvStaffBackend:
     """
 
     def detect_staffs(self, image_paths: list[Path]) -> list[StaffBox]:
+        require("sheet")
         import cv2
         import numpy as np
 
@@ -499,6 +508,7 @@ def prepare_pages(upload_path: Path) -> list[Path]:
     if suffix in {".jpg", ".jpeg", ".png", ".webp"}:
         return [upload_path]
     if suffix == ".pdf":
+        require("sheet")
         from pdf2image import convert_from_path
 
         parent = upload_path.parent
@@ -683,8 +693,13 @@ def render_clean_pages(upload_pages: list[Path], work_dir: Path) -> list[Path]:
         homr_work = work_dir / "homr"
         xml_path = run_homr(page_path, homr_work)
 
-        # Fallback: oemer. Keep the app usable when homr isn't set up.
+        # Fallback: oemer. Keep the app usable when homr isn't set up. Without
+        # Verovio its result could not be drawn, so skip the ~500 MB model
+        # download and let the caller crop the original scan.
         if xml_path is None:
+            if not (is_installed("sheet-omr") and _can_draw_musicxml()):
+                logger.info("oemer or Verovio not installed; cropping the original scan")
+                continue
             try:
                 _apply_oemer_numpy_shim()
                 _ensure_oemer_weights()
@@ -885,7 +900,7 @@ def _cached_omr(
     if from_clean_render and not staffs:
         logger.info("CV staff detector found no clean-render staves; falling back to blank-band segmentation")
         staffs = HomrBackend().detect_staffs(pages)
-    elif mode in {"crop", "rebuild"} and not staffs:
+    elif mode in {"crop", "rebuild"} and not staffs and is_installed("sheet-omr"):
         logger.info("CV staff detector found no source staves; falling back to oemer")
         staffs = OemerBackend().detect_staffs(pages)
     ordered = _filter_and_sort_staffs(staffs, widths)

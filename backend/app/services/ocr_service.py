@@ -4,8 +4,7 @@ import base64
 import re
 from pathlib import Path
 
-from PIL import Image
-
+from app.optional import require
 from app.services.chinese_service import contains_chinese, is_cjk_char
 
 
@@ -28,12 +27,12 @@ def _get_mime_type(path: Path) -> str:
 
 
 def _pdf_to_images(pdf_path: Path) -> list[Path]:
-    """Convert PDF pages to images using pdf2image (poppler) or Pillow fallback."""
+    """Convert PDF pages to images using pdf2image (poppler)."""
+    require("sheet")
+    from pdf2image import convert_from_path
+
     try:
-        from pdf2image import convert_from_path
         images = convert_from_path(str(pdf_path), dpi=150)
-    except ImportError:
-        images = [Image.open(pdf_path)]
     except Exception as exc:
         # pdf2image can raise PDFInfoNotInstalledError, PDFPageCountError, or
         # PDFSyntaxError. Re-raise with a human-readable message so the user

@@ -34,6 +34,7 @@ import logging
 from typing import Literal
 
 from app.config import settings
+from app.optional import require
 
 logger = logging.getLogger(__name__)
 
@@ -233,6 +234,7 @@ def generate_from_image(
 
 
 def _gemini_client():
+    require("llm")
     from google import genai
 
     if not settings.GOOGLE_API_KEY:
@@ -278,13 +280,9 @@ def _gemini_vision(
 
 
 def _anthropic_client():
-    try:
-        import anthropic
-    except ImportError as e:
-        raise LLMError(
-            "Anthropic provider selected but 'anthropic' package isn't installed. "
-            "Run: pip install anthropic"
-        ) from e
+    require("llm")
+    import anthropic
+
     if not settings.ANTHROPIC_API_KEY:
         raise LLMError("ANTHROPIC_API_KEY is not set but LLM provider is anthropic")
     return anthropic.Anthropic(api_key=settings.ANTHROPIC_API_KEY)
@@ -333,13 +331,9 @@ def _anthropic_vision(
 
 
 def _openai_compat_client(provider: str):
-    try:
-        from openai import OpenAI
-    except ImportError as e:
-        raise LLMError(
-            "OpenAI-compatible provider selected but 'openai' package isn't installed. "
-            "Run: pip install openai"
-        ) from e
+    require("llm")
+    from openai import OpenAI
+
     api_key = _provider_api_key(provider)
     if provider != "ollama" and not api_key:
         raise LLMError(f"{provider.upper()}_API_KEY is not set but LLM provider is {provider}")

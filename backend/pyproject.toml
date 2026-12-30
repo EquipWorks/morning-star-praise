@@ -1,0 +1,51 @@
+[project]
+name = "morning-star-praise"
+version = "0.2.0"
+description = "Bilingual worship slides and synchronized lyric videos, on your own computer"
+license = "GPL-3.0-or-later"
+requires-python = ">=3.11,<3.14"
+# The base install covers the most used path: lyrics or a Word file in, an
+# editable PPTX out. Anything heavier is an optional extra below, imported
+# only when its feature runs (see app/optional.py).
+dependencies = [
+    "fastapi==0.170.4",
+    "uvicorn==0.58.0",
+    "python-multipart==0.0.37",
+    "python-dotenv>=1.0.1",
+    "python-pptx==1.0.2",
+    "python-docx==1.1.2",
+    "Pillow==13.0.0",
+    "opencc-python-reimplemented==0.1.7",
+]
+
+[project.optional-dependencies]
+# Audio timing for lyric videos (rendering also needs ../remotion and Chrome).
+video = ["faster-whisper==1.2.1"]
+# Cut scanned scores into slides. pdf2image also needs poppler.
+sheet = ["numpy", "opencv-python", "pdf2image==1.17.0"]
+# Neural fallback for scans where plain staff detection finds nothing. Heavy:
+# it downloads about 500 MB of model files on first use.
+sheet-omr = ["oemer==0.1.5"]
+youtube = ["yt-dlp==2025.3.31", "youtube-transcript-api==1.0.3", "numpy", "opencv-python"]
+# openai also talks to Ollama, MiniMax, Qwen and GLM.
+llm = ["openai>=3.76,<4", "anthropic>=2.25,<3", "google-genai==1.14.0"]
+library = ["psycopg[binary]==3.2.9"]
+all = ["morning-star-praise[video,sheet,sheet-omr,youtube,llm,library]"]
+
+[dependency-groups]
+dev = ["pytest==9.2.0", "httpx2>=2.10"]
+
+[project.scripts]
+msp = "app.cli:main"
+
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+include = ["app*"]
+
+[tool.pytest.ini_options]
+markers = [
+    'network: needs the live internet (YouTube); deselect with -m "not network"',
+]

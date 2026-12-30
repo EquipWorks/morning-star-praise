@@ -7,10 +7,12 @@ import time
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
+from app import optional
 from app.config import settings
 from app.routers import ppt, lyrics, backgrounds, youtube, ocr, songs, templates, videos, library, llm, sheet
 
@@ -109,13 +111,15 @@ async def lifespan(app: FastAPI):
     )
     _cleanup_old_files(settings.EXTRACTED_BG_DIR, settings.OUTPUT_CLEANUP_HOURS)
 
-    # Initialize database tables (optional — only if PostgreSQL is available)
-    try:
-        from app.database import init_tables
-        init_tables()
-        logger.info("Database tables initialized")
-    except Exception as e:
-        logger.warning(f"Database not available, running without persistence: {e}")
+    # Initialize database tables. Without DATABASE_URL there is nothing to try;
+    # connecting anyway would hold up startup until the attempt timed out.
+    if settings.DATABASE_URL:
+        try:
+            from app.database import init_tables
+            init_tables()
+            logger.info("Database tables initialized")
+        except Exception as e:
+            logger.warning(f"Database not available, running without persistence: {e}")
 
     yield
 
@@ -188,6 +192,17 @@ app.include_router(llm.router, prefix="/api/llm", tags=["llm"])
 app.include_router(sheet.router, prefix="/api/sheet", tags=["sheet"])
 
 
+@app.exception_handler(optional.MissingExtraError)
+async def missing_extra_handler(_request, exc: optional.MissingExtraError):
+    return JSONResponse(status_code=501, content={"detail": str(exc)})
+
+
+@app.get("/api/capabilities")
+def capabilities():
+    """Which features work on this install, and the steps left for the rest."""
+    return {"features": optional.report()}
+
+
 @app.get("/api/health")
 async def health():
     return {"status": "ok"}
@@ -205,3 +220,20 @@ async def get_usage(session_id: str):
     from app.services.usage_tracker import get_session
     session = get_session(session_id)
     return session.summary()
+
+
+# ``msp serve`` builds the pages once and serves them from here, so using the
+# app takes one process. In development Vite serves them instead.
+_DIST_DIR = (settings.FRONTEND_DIR / "dist").resolve()
+
+
+@app.get("/{path:path}", include_in_schema=False)
+async def frontend(path: str):
+    if path.startswith(("api/", "static/")):
+        raise HTTPException(status_code=404, detail="Not Found")
+    file = (_DIST_DIR / path).resolve()
+    if not (file.is_relative_to(_DIST_DIR) and file.is_file()):
+        file = _DIST_DIR / "index.html"  # client-side route such as /slides
+    if not file.is_file():
+        raise HTTPException(status_code=404, detail="The web page is not built. Run: msp serve")
+    return FileResponse(file)

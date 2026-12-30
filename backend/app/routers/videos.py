@@ -25,6 +25,7 @@ from pydantic import BaseModel
 
 from app.config import settings
 from app.models import PaddingStyle
+from app.optional import require
 from app.services import ppt_extract_service, video_job_service, video_service
 from app.services.background_service import assign_backgrounds, build_id_to_path
 
@@ -528,6 +529,7 @@ async def analyze_audio_endpoint(
         )
     if not lyrics_text.strip():
         raise HTTPException(status_code=400, detail="Lyrics text is required")
+    require("video")
 
     analysis_id = uuid.uuid4().hex
     analysis_dir = ANALYSIS_ROOT / analysis_id

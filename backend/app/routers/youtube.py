@@ -9,6 +9,7 @@ from pydantic import BaseModel
 logger = logging.getLogger(__name__)
 
 from app.config import settings
+from app.optional import require
 from app.services.youtube_service import (
     extract_video_id,
     extract_lyrics_from_subtitles,
@@ -56,6 +57,7 @@ def extract_lyrics(request: YouTubeURLRequest):
     video_id = extract_video_id(request.url)
     if not video_id:
         raise HTTPException(status_code=400, detail="Invalid YouTube URL")
+    require("youtube")
     try:
         result = extract_lyrics_from_subtitles(video_id, request.languages)
         return LyricsResponse(**result)
@@ -71,6 +73,7 @@ def extract_frames(request: FrameGenerateRequest):
     video_id = extract_video_id(request.url)
     if not video_id:
         raise HTTPException(status_code=400, detail="Invalid YouTube URL")
+    require("youtube")
     try:
         result = extract_frames_from_video(
             video_id,

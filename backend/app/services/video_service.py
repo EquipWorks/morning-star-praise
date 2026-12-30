@@ -31,6 +31,7 @@ from pathlib import Path
 from typing import Callable, Optional
 
 from app.config import settings
+from app.optional import require
 from app.services.chinese_service import is_cjk_char
 
 logger = logging.getLogger(__name__)
@@ -75,6 +76,7 @@ def _get_whisper_model():
         return _whisper_model
     with _whisper_model_lock:
         if _whisper_model is None:
+            require("video")
             from faster_whisper import WhisperModel
 
             logger.info(
