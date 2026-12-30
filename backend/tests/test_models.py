@@ -2,6 +2,7 @@
 # Copyright (C) 2026 Leo Song
 """Which model is used when, without contacting any provider."""
 import base64
+import contextlib
 import io
 import json
 import os
@@ -211,6 +212,45 @@ def test_login_in_the_ollama_address_is_used(monkeypatch):
     assert requests[0].full_url == "http://localhost:1234/api/tags"
     login = requests[0].get_header("Authorization").removeprefix("Basic ")
     assert base64.b64decode(login) == b"church:s3cret@word"
+
+
+def test_login_in_the_ollama_address_stays_with_that_address(monkeypatch):
+    pytest.importorskip("openai")
+    seen = {"first": [], "other": []}
+
+    def serve(name, target=None):
+        class Server(BaseHTTPRequestHandler):
+            def answer(self):
+                seen[name].append(self.headers.get("Authorization", ""))
+                self.rfile.read(int(self.headers.get("Content-Length") or 0))
+                self.send_response(307 if target else 200)
+                if target:
+                    self.send_header("Location", target() + self.path)
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+
+            do_GET = do_POST = answer
+
+            def log_message(self, *args):
+                pass
+
+        server = HTTPServer(("127.0.0.1", 0), Server)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        return server
+
+    other = serve("other")
+    first = serve("first", lambda: f"http://127.0.0.1:{other.server_port}")
+    monkeypatch.setattr(settings, "OLLAMA_BASE_URL", f"http://church:s3cret@127.0.0.1:{first.server_port}/v1")
+    try:
+        with pytest.raises(llm_service.LLMError):
+            llm_service.ask_ollama("/api/tags")
+        with contextlib.suppress(Exception):
+            llm_service._openai_compat_chat("ollama", "m", "p")
+    finally:
+        first.shutdown()
+        other.shutdown()
+    assert len(seen["first"]) == 2 and all(login.startswith("Basic ") for login in seen["first"])
+    assert len(seen["other"]) == 2 and not any("Basic" in login for login in seen["other"])
 
 
 @pytest.mark.parametrize("kind, url, kwargs", [

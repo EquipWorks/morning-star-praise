@@ -220,9 +220,11 @@ def ask_ollama(path: str, payload: dict | None = None, timeout: float = 5) -> di
     base = base.removesuffix("/v1")
     try:
         request = urllib.request.Request(
-            base + path, headers={**headers, "Content-Type": "application/json"},
+            base + path, headers={"Content-Type": "application/json"},
             data=json.dumps(payload).encode() if payload is not None else None,
         )
+        for name, value in headers.items():  # the login is for this address only
+            request.add_unredirected_header(name, value)
         with urllib.request.urlopen(request, timeout=timeout) as response:
             return json.load(response)
     except (OSError, ValueError, HTTPException):
