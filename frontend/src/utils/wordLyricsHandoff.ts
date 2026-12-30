@@ -44,9 +44,9 @@ function dropAuthorAndScore(prefix: string, storage: Storage): void {
   }
 }
 
-function readStoredString(key: string): string {
+function readStoredString(key: string, storage: Storage): string {
   try {
-    const raw = window.sessionStorage.getItem(key);
+    const raw = storage.getItem(key);
     if (raw === null) return '';
     const value = JSON.parse(raw);
     return typeof value === 'string' ? value : '';
@@ -66,28 +66,28 @@ function consume<T>(key: string): T | null {
   }
 }
 
-export function slidesDraftExists(): boolean {
+export function slidesDraftExists(storage: Storage = window.sessionStorage): boolean {
   return Boolean(
-    readStoredString('lyrics.title').trim()
-      || readStoredString('lyrics.lyrics').trim()
-      || readStoredString('lyrics.translatedLyrics').trim()
-      || readStoredString('lyrics.sheetSession'),
+    readStoredString('lyrics.title', storage).trim()
+      || readStoredString('lyrics.lyrics', storage).trim()
+      || readStoredString('lyrics.translatedLyrics', storage).trim()
+      || readStoredString('lyrics.sheetSession', storage),
   );
 }
 
-export function videoDraftExists(): boolean {
+export function videoDraftExists(storage: Storage = window.sessionStorage): boolean {
   return Boolean(
-    readStoredString('worshipVideo.title').trim()
-      || readStoredString('worshipVideo.lyrics').trim()
-      || readStoredString('worshipVideo.sheetSession'),
+    readStoredString('worshipVideo.title', storage).trim()
+      || readStoredString('worshipVideo.lyrics', storage).trim()
+      || readStoredString('worshipVideo.sheetSession', storage),
   );
 }
 
 export function sendToSlides(
   payload: WordLyricsToSlidesPayload, storage: Storage = window.sessionStorage,
 ): void {
-  dropAuthorAndScore('lyrics.', storage);
   storage.setItem(TO_SLIDES_KEY, JSON.stringify(payload));
+  dropAuthorAndScore('lyrics.', storage);
 }
 
 export async function sendToVideo(
@@ -95,9 +95,9 @@ export async function sendToVideo(
   storage: Storage = window.sessionStorage,
   forgetFiles = forgetStoredFiles,
 ): Promise<void> {
-  await forgetFiles([VIDEO_SCORE_FILE]);
-  dropAuthorAndScore('worshipVideo.', storage);
   storage.setItem(TO_VIDEO_KEY, JSON.stringify(payload));
+  dropAuthorAndScore('worshipVideo.', storage);
+  await forgetFiles([VIDEO_SCORE_FILE]);
 }
 
 export function consumeSlidesHandoff(): WordLyricsToSlidesPayload | null {

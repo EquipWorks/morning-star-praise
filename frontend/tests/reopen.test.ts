@@ -7,7 +7,8 @@ import {
   hasUnsavedWork, restorePageSnapshot, takePageSnapshot, videoPageFields,
 } from '../src/utils/pageSnapshot.ts';
 import {
-  currentWordDraftSignature, fieldsFromWordDraft, sendToSlides, sendToVideo, VIDEO_SCORE_FILE,
+  currentWordDraftSignature, fieldsFromWordDraft, sendToSlides, sendToVideo,
+  slidesDraftExists, VIDEO_SCORE_FILE, videoDraftExists,
 } from '../src/utils/wordLyricsHandoff.ts';
 
 const WORD = {
@@ -121,6 +122,19 @@ test('another Word song does not keep the author or score of the song before', a
     assert.deepEqual(takePageSnapshot(page, storage), { title: 'Another song', maxLines: 4 });
   }
   assert.deepEqual(forgotten, [VIDEO_SCORE_FILE]);
+});
+
+test('sending a Word song asks before a score is lost, and loses nothing when it fails', async () => {
+  assert.equal(slidesDraftExists(tab()) || videoDraftExists(tab()), false);
+  assert.equal(slidesDraftExists(tab({ 'lyrics.sheetSession': 's1' })), true);
+  assert.equal(videoDraftExists(tab({ 'worshipVideo.sheetSession': 's1' })), true);
+
+  const full = tab({ 'lyrics.composer': 'Someone', 'worshipVideo.sheetSession': 's1' });
+  full.setItem = () => { throw new DOMException('full', 'QuotaExceededError'); };
+  assert.throws(() => sendToSlides(WORD, full));
+  await assert.rejects(sendToVideo(WORD, full, () => assert.fail('the score file is still needed')),
+    { name: 'QuotaExceededError' });
+  assert.equal(full.length, 2);
 });
 
 test('a song that does not fit leaves the page as it was', () => {
