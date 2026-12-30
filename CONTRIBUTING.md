@@ -28,13 +28,21 @@ Behavior that is **not** welcome: harassment, personal attacks, racism, dismissi
 
 ## Development setup
 
-See the **Setup** section in [README.md](./README.md) — it covers Python 3.11 (homr requires it), Node 20+, Postgres setup, and `.env` configuration. The one-shot launcher is `./praise.sh` from the repo root.
+You need [uv](https://docs.astral.sh/uv/) and Node.js 22 or newer. From the repo root:
+
+```bash
+uv sync --project backend --extra all    # every optional feature; plain `uv sync` is the slides-only install users get
+npm ci --prefix remotion
+npm ci --prefix frontend
+```
+
+Then run `uv run python run.py` in `backend/` and `npm run dev` in `frontend/`, or `./praise.sh` on macOS and Linux. See [README.md](./README.md) for system packages and `.env`.
 
 You should be able to run the project end-to-end on a machine with **no API keys** (pure-local mode using `faster-whisper` + Ollama). If your change breaks pure-local mode, that's a regression — call it out explicitly in the PR.
 
 ## Project layout
 
-See the **Project layout** section in [README.md](./README.md). Three workspaces:
+See **Built with** in [README.md](./README.md). Three workspaces:
 
 - `backend/` — FastAPI, Python 3.11
 - `frontend/` — React 19 + Vite + TypeScript + Tailwind v4
@@ -56,8 +64,9 @@ The architectural notes in [CLAUDE.md](./CLAUDE.md) cover the trickier corners (
 ### Python (`backend/`)
 
 - Follow PEP 8. Aim for type hints on public functions.
-- Run `pytest` from `backend/` before opening a PR. New features should add a test in `backend/tests/`.
+- Run `uv run pytest` from `backend/` before opening a PR. New features should add a test in `backend/tests/`.
 - New routers go in `backend/app/routers/`, new business logic in `backend/app/services/`. Keep routers thin (request parsing + service call); push logic into services.
+- Import optional packages inside the function that uses them, after `require("<extra>")`. The base install must start without them; CI checks both.
 - Don't introduce sync I/O in async request handlers. Use `asyncio.to_thread` or run the heavy work in a background job (`video_job_service` is the existing pattern).
 
 ### Frontend (`frontend/`)
@@ -70,7 +79,7 @@ The architectural notes in [CLAUDE.md](./CLAUDE.md) cover the trickier corners (
 ### Remotion (`remotion/`)
 
 - Any prop you add to `WorshipVideo.tsx` must work in **all three contexts**: the CLI renderer (file paths), the in-browser `@remotion/player` (HTTP URLs to `/static/*`), and Remotion Studio. The `resolveAssetUrl` helper exists for exactly this — use it.
-- Run `npx tsc --noEmit` from `remotion/` before opening a PR.
+- Run `npm run lint` from `remotion/` before opening a PR.
 
 ### SPDX headers
 
@@ -98,10 +107,10 @@ Every new source file (`.py`, `.ts`, `.tsx`, `.js`, `.jsx`) must start with:
 The dispatch logic lives in [`backend/app/services/llm_service.py`](./backend/app/services/llm_service.py). Concretely:
 
 1. If the provider is OpenAI-compatible (most are): add to `_OPENAI_COMPAT_BASE_URLS`, `DEFAULT_TEXT_MODELS`, `DEFAULT_VISION_MODELS`. That's it.
-2. If it's not OpenAI-compatible (like Anthropic / Gemini): add a `_yourprovider_text` and `_yourprovider_vision` function pair next to the existing ones, and dispatch from `text_chat` / `vision_chat`.
+2. If it's not OpenAI-compatible (like Anthropic / Gemini): add a `_yourprovider_text` and `_yourprovider_vision` function pair next to the existing ones, and dispatch from `generate_text` / `generate_from_image`.
 3. Add the API key to `backend/app/config.py` (read via `get_secret`, never hardcoded).
 4. Add a row to `_PROVIDERS_META` in [`backend/app/routers/llm.py`](./backend/app/routers/llm.py) so the Settings page picks it up automatically.
-5. Add the SDK to `backend/requirements.txt` only if it's not already pulled in.
+5. Add the SDK to the `llm` extra in `backend/pyproject.toml` only if it's not already pulled in, then run `uv lock`.
 6. Test in both API mode and Local mode (Ollama) — provider switching must not leak across requests (this is what the `contextvars` plumbing in `llm_service.set_request_overrides` exists for).
 
 ---

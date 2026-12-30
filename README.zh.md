@@ -57,64 +57,74 @@
 
 ## 快速开始
 
-需要：
+支持 Windows、macOS 和 Linux。先安装两样东西：
 
-- macOS 或 Linux（Windows 的 WSL 尚未测试）
-- Python 3.11，Node.js 20 或更新版本
-- `ffmpeg`，以及用于生成视频的 Chrome 或 Chromium
-- `poppler`，用于 PDF 乐谱
-- PostgreSQL 14 或更新版本，只有诗歌库需要
-- Ollama，只有使用本地文字和视觉模型时需要
+- [uv](https://docs.astral.sh/uv/getting-started/installation/)，它会自动准备合适的 Python
+- [Node.js](https://nodejs.org) 22 或更新版本
 
-**1. 安装系统软件。** macOS：
+然后下载代码（[ZIP](https://github.com/EquipWorks/morning-star-praise/archive/refs/heads/main.zip) 或 `git clone`），在它的文件夹里打开终端，运行：
 
 ```bash
-brew install ffmpeg poppler postgresql@18
-brew services start postgresql@18
-createdb ppt_maker
+uv run --project backend msp serve
 ```
 
-Linux 请用系统的软件包管理器安装 `ffmpeg`、`poppler-utils` 和 PostgreSQL。
+浏览器会打开 [localhost:8000](http://localhost:8000)。第一次启动会安装所需组件并生成网页，以后几秒就能启动。按 `Ctrl+C` 停止。处理歌词、Word 文件和 PowerPoint 幻灯片，到这里就够了，不需要账号、API key 或数据库。
 
-**2. 下载代码，启动后端。** 地址是 [127.0.0.1:8000](http://127.0.0.1:8000)。
+### 按需添加功能
+
+每一项都是可选的。先停止程序，在同一个文件夹里运行命令，再重新启动。
+
+| 想使用 | 运行 | 另外安装 |
+|---|---|---|
+| 歌词视频 | `uv sync --project backend --inexact --extra video`<br>`npm ci --prefix remotion` | |
+| 乐谱截图 | `uv sync --project backend --inexact --extra sheet` | `poppler`，用于 PDF 乐谱 |
+| 较难识别的扫描谱 | `uv sync --project backend --inexact --extra sheet-omr` | |
+| YouTube 歌词 | `uv sync --project backend --inexact --extra youtube` | `ffmpeg` |
+| 翻译和识别图片 | `uv sync --project backend --inexact --extra llm` | [Ollama](https://ollama.com)，或 API key |
+| 诗歌库 | `uv sync --project backend --inexact --extra library` | PostgreSQL 14 或更新版本 |
+
+`--extra all` 会一次装好所有 Python 组件。想知道这台电脑上哪些功能可以用、还缺什么，运行：
 
 ```bash
-git clone https://github.com/EquipWorks/morning-star-praise.git
-cd morning-star-praise/backend
-python3.11 -m venv .venv
-source .venv/bin/activate
-pip install -r requirements.txt
-cp .env.example .env
-python run.py
+uv run --project backend msp doctor
 ```
 
-第一次分析音频时会下载 Whisper 模型。默认的 `medium` 加 `int8` 适合 16 GB 内存的笔记本；内存较小时，请在 `.env` 里换成更小的模型。
+### 内存较小的电脑
 
-**3. 在另一个终端安装视频组件，并启动网页。** 打开 [localhost:5173](http://localhost:5173)。
+基础安装约 60 MB，全部安装约 940 MB（都不含内置背景）。语音和 AI 模型会按你的内存选择：
 
-```bash
-cd morning-star-praise/remotion
-npm install
-cd ../frontend
-npm install
-npm run dev
-```
+| 内存 | 本地 AI 模型（Ollama） | 下载大小 | 制作视频的语音模型 |
+|---|---|---|---|
+| 不到 12 GB | `qwen3.5:2b` | 2.7 GB | Whisper `small` |
+| 12 GB 以上 | `qwen3.5:4b` | 3.3 GB | Whisper `medium` |
+| 24 GB 以上 | `qwen3.5:9b` | 6.6 GB | Whisper `medium` |
+| 56 GB 以上 | `qwen4:35b-a3b` | 37 GB | Whisper `medium` |
 
-**以后只需一条命令**，在仓库根目录运行：
+**为什么不是都用 Qwen4？** 到 2026 年 12 月，Ollama 上的 Qwen4 只有 37 GB 这一种大小。较小的电脑改用 Qwen3.5，它是同时提供小模型、又能看图的最新一代。`msp doctor` 和设置页会显示适合你的 `ollama pull` 命令。如果你已经在用别的模型，它会继续工作；你自己指定的模型始终优先。
 
-```bash
-./praise.sh
-```
+以下是在一台台式机上的实测，只用 4 个处理器线程，不用显卡。较旧的笔记本会更慢：
 
-它使用 `backend/.venv`，尝试启动本机的 PostgreSQL，打开 8000 和 5173 端口，日志写入 `.dev-logs/`。按 `Ctrl+C` 停止。
+| 任务 | 模型 | 用时 | 内存峰值 |
+|---|---|---|---|
+| 识别一页简单的双语测试谱 | Qwen3.5 2B / 4B | 43 秒 / 66 秒 | 2.4 GB / 4.2 GB |
+| 翻译两小节歌词 | Qwen3.5 2B / 4B | 7 秒 / 15 秒 | 2.4 GB / 4.2 GB |
+| 为 2 分半钟的诗歌找出时间 | Whisper `small` / `medium` | 19 秒 / 74 秒 | 0.7 GB / 2.5 GB |
 
-**想在 Mac 上一直运行，** 可以安装为用户服务。不需要 `sudo`，登录后会自动启动。
+两种大小的 Qwen 都正确识别了测试页。测试页是我们自己画的，真实的扫描谱会更难。2B 的翻译较差，漏掉了一节。内存较小时，建议人工翻译或使用云端模型，并且一定要核对结果。9B 的速度和内存没有实测。
 
-```bash
-./scripts/morning-star-service.sh install
-```
+### 其他运行方式
 
-同一个脚本还支持 `status`、`restart`、`logs`、`stop`、`start` 和 `uninstall`。
+- **命令行：** 不需要网页和 Node.js，运行 `uv run --project backend msp slides song.txt -o song.pptx`。加 `--help` 查看全部选项。
+- **在局域网使用：** 程序没有登录功能，所以默认只有本机能访问。要让其他设备使用，请在 `backend/.env` 里设置 `BACKEND_HOST=0.0.0.0`，并且只在你信任的网络里这样做。
+- **分开运行开发服务器（macOS 或 Linux）：** 按 [`CONTRIBUTING.md`](CONTRIBUTING.md) 准备好后，运行 `./praise.sh`。
+- **在 Mac 上作为服务运行：** 做好同样的准备后，运行 `./scripts/morning-star-service.sh install`，登录后会自动启动。这个脚本还支持 `status`、`restart`、`logs`、`stop`、`start` 和 `uninstall`。
+- **更新以前用 pip 安装的版本：** 在 `backend/` 里启用原来的环境，再运行一次 `pip install -r requirements.txt`，仍然会安装全部功能。
+
+## 让你自己的 AI agent 来操作
+
+Claude Code、Codex 等 agent 可以替你制作幻灯片，也可以按你们教会的需要修改这个项目。用 agent 打开这个文件夹，直接说，例如：“用 song.docx 做一份浅色底的幻灯片。”[`AGENTS.md`](AGENTS.md) 会告诉它有哪些命令、要守哪些规则、该改哪里。
+
+不能使用终端的 agent，可以用可选的 MCP 服务，它只提供制作幻灯片的工具。它不打开网络端口，不读取文件，也看不到你的 API key。设置方法见 [`AGENTS.md`](AGENTS.md#as-an-mcp-server)。
 
 ## 详细说明
 
@@ -139,7 +149,7 @@ npm run dev
 | 截图 | 在本机找出五线谱，直接截取原图 | 需要保留原稿和印在上面的歌词 |
 | 截图（AI） | 由视觉模型找出乐谱区域 | 本机截图不够准确的复杂版面 |
 
-没有 `homr` 或 Verovio 时，扒谱会自动改用截图。可选的 `homr` 需要 Python 3.11。`oemer` 随 `backend/requirements.txt` 安装，是本机查找五线谱的备用方法。
+没有 `homr` 或 Verovio 时，扒谱会自动改用截图。可选的 `homr` 需要 Python 3.11。`oemer` 属于可选的 `sheet-omr` 组件，是本机查找五线谱的备用方法。
 
 ### 视频时间
 
@@ -164,11 +174,12 @@ npm run dev
 
 ### 配置
 
-把 `backend/.env.example` 复制为 `backend/.env`，只填写你要用的服务。
+不做任何配置也能运行。需要修改时，把 `backend/.env.example` 复制为 `backend/.env`，只填写你要用的部分。
 
 | 变量 | 用途 |
 |---|---|
 | `DATABASE_URL` | 诗歌库使用的 PostgreSQL 连接 |
+| `BACKEND_HOST` / `BACKEND_PORT` | 程序监听的地址和端口，默认 `127.0.0.1` 和 `8000` |
 | `FRONTEND_URL` | 允许访问的前端地址，默认为 `http://localhost:5173` |
 | `LLM_TEXT_PROVIDER` | `openai`、`anthropic`、`gemini`、`minimax`、`qwen`、`glm`、`ollama`，或留空 |
 | `LLM_VISION_PROVIDER` | 用于 OCR 和图片分析的服务商 |
@@ -180,18 +191,12 @@ npm run dev
 | `DASHSCOPE_API_KEY` | 通义千问（阿里云 DashScope）API key |
 | `ZHIPU_API_KEY` | 智谱 GLM API key |
 | `OLLAMA_BASE_URL` | Ollama 的 OpenAI 兼容地址，一般是 `http://localhost:11434/v1` |
-| `OLLAMA_TEXT_MODEL` / `OLLAMA_VISION_MODEL` | 默认的本地文字与视觉模型 |
-| `WHISPER_MODEL` | 本地语音模型，默认 `medium` |
+| `OLLAMA_TEXT_MODEL` / `OLLAMA_VISION_MODEL` | 本地文字与视觉模型；留空则自动选择适合这台电脑的 |
+| `OLLAMA_REASONING_EFFORT` | 本地模型回答前思考多少，默认 `none`，速度更快 |
+| `WHISPER_MODEL` | 本地语音模型；`auto` 按内存选择 `small` 或 `medium` |
 | `WHISPER_COMPUTE_TYPE` | Whisper 计算类型，默认 `int8` |
 | `WHISPER_CPU_THREADS` / `WHISPER_NUM_WORKERS` | 本地转写的并行设置 |
 | `REMOTION_BROWSER_EXECUTABLE` | 可选，Chrome 或 Chromium 的完整路径；macOS 上会自动找到 Chrome |
-
-使用 Ollama 的例子：
-
-```bash
-ollama pull qwen3.5:4b
-ollama pull qwen3-vl:4b
-```
 
 不要把 `.env` 提交到版本控制。API key 不应出现在提交记录、浏览器存储、截图或 issue 里。
 
@@ -220,6 +225,7 @@ ollama pull qwen3-vl:4b
 ├── remotion/              共用的敬拜视频组件
 ├── scripts/               本机服务与背景维护脚本
 ├── praise.sh              一键启动
+├── AGENTS.md              给 AI agent 的说明
 ├── CONTRIBUTING.md        贡献流程与规范
 ├── REVIEW.md              审查与实际试用规则
 └── CLAUDE.md              架构说明
@@ -240,17 +246,19 @@ ollama pull qwen3-vl:4b
 
 ```bash
 cd backend
-./.venv/bin/python -m pytest -q
-
-cd ../frontend
-npm run lint
-npm run build
+uv run --extra all pytest -q
 
 cd ../remotion
+npm ci
 npm run lint
+
+cd ../frontend
+npm ci
+npm run lint
+npm run build
 ```
 
-后端有一项测试会读取真实的 YouTube 字幕，需要联网，YouTube 不可用时可能失败，请单独说明。通过检查不能代替实际试用。请用真实的内容试一遍你改动的页面或接口，并在 pull request 里写明输入、结果，以及你顺带检查的一项相邻功能。
+后端有一项测试会读取真实的 YouTube 字幕，需要联网，YouTube 不可用时可能失败，请单独说明，或像 GitHub 上的自动检查那样用 `-m "not network"` 跳过。通过检查不能代替实际试用。请用真实的内容试一遍你改动的页面或接口，并在 pull request 里写明输入、结果，以及你顺带检查的一项相邻功能。
 
 ## 安全
 

@@ -57,64 +57,74 @@ You can also paste lyrics, or extract them from YouTube, PowerPoint, images, and
 
 ## Quick start
 
-You need:
+Works on Windows, macOS, and Linux. Install two things first:
 
-- macOS or Linux (Windows through WSL is untested)
-- Python 3.11 and Node.js 20 or newer
-- `ffmpeg`, and Chrome or Chromium for video rendering
-- `poppler`, for PDF sheet music
-- PostgreSQL 14 or newer, only for the Songs Library
-- Ollama, only for local text and vision models
+- [uv](https://docs.astral.sh/uv/getting-started/installation/), which brings the right Python with it
+- [Node.js](https://nodejs.org) 22 or newer
 
-**1. Install the system packages.** On macOS:
+Then download the code ([ZIP](https://github.com/EquipWorks/morning-star-praise/archive/refs/heads/main.zip) or `git clone`), open a terminal in its folder, and run:
 
 ```bash
-brew install ffmpeg poppler postgresql@18
-brew services start postgresql@18
-createdb ppt_maker
+uv run --project backend msp serve
 ```
 
-On Linux, install `ffmpeg`, `poppler-utils`, and PostgreSQL with your package manager.
+Your browser opens [localhost:8000](http://localhost:8000). The first start installs what it needs and builds the pages; later starts take a few seconds. Press `Ctrl+C` to stop. This is enough for lyrics, Word files, and PowerPoint slides. It needs no account, API key, or database.
 
-**2. Get the code and start the backend.** It runs at [127.0.0.1:8000](http://127.0.0.1:8000).
+### Add what you need
+
+Each part is optional. Stop the app, run the command in the same folder, and start it again.
+
+| To use | Run | Also install |
+|---|---|---|
+| Lyric videos | `uv sync --project backend --inexact --extra video`<br>`npm ci --prefix remotion` | |
+| Sheet music cropping | `uv sync --project backend --inexact --extra sheet` | `poppler`, for PDF scores |
+| Harder scans | `uv sync --project backend --inexact --extra sheet-omr` | |
+| YouTube lyrics | `uv sync --project backend --inexact --extra youtube` | `ffmpeg` |
+| Translation and reading images | `uv sync --project backend --inexact --extra llm` | [Ollama](https://ollama.com), or an API key |
+| Songs Library | `uv sync --project backend --inexact --extra library` | PostgreSQL 14 or newer |
+
+`--extra all` installs every Python part at once. To see what works on your computer and what is still missing, run:
 
 ```bash
-git clone https://github.com/EquipWorks/morning-star-praise.git
-cd morning-star-praise/backend
-python3.11 -m venv .venv
-source .venv/bin/activate
-pip install -r requirements.txt
-cp .env.example .env
-python run.py
+uv run --project backend msp doctor
 ```
 
-The first audio analysis downloads the Whisper model. The default, `medium` with `int8`, is meant for a 16 GB laptop. Choose a smaller model in `.env` if memory is limited.
+### On a computer with little memory
 
-**3. In a second terminal, install the video renderer and start the site.** Open [localhost:5173](http://localhost:5173).
+The base install takes about 60 MB instead of about 940 MB for everything, not counting the bundled backgrounds. Speech and AI models are chosen to fit your memory:
 
-```bash
-cd morning-star-praise/remotion
-npm install
-cd ../frontend
-npm install
-npm run dev
-```
+| Memory | Local AI model (Ollama) | Download | Speech model for videos |
+|---|---|---|---|
+| Less than 12 GB | `qwen3.5:2b` | 2.7 GB | Whisper `small` |
+| 12 GB or more | `qwen3.5:4b` | 3.3 GB | Whisper `medium` |
+| 24 GB or more | `qwen3.5:9b` | 6.6 GB | Whisper `medium` |
+| 56 GB or more | `qwen4:35b-a3b` | 37 GB | Whisper `medium` |
 
-**After that, one command starts everything** from the repository root:
+**Why not Qwen4 for everyone?** In December 2026 Ollama offers Qwen4 in one size only, 37 GB. Smaller computers get Qwen3.5, the newest generation with small models that also read images. `msp doctor` and Settings show the right `ollama pull` command. If you already use another model, it keeps working, and a model you choose yourself always wins.
 
-```bash
-./praise.sh
-```
+What we measured on one desktop computer, using only 4 processor threads and no graphics card. An older laptop will be slower:
 
-It uses `backend/.venv`, tries to start a local PostgreSQL, opens ports 8000 and 5173, and writes logs to `.dev-logs/`. Press `Ctrl+C` to stop.
+| Task | Model | Time | Peak memory |
+|---|---|---|---|
+| Read the lyrics from a simple two-language test page | Qwen3.5 2B / 4B | 43 s / 66 s | 2.4 GB / 4.2 GB |
+| Translate two short verses | Qwen3.5 2B / 4B | 7 s / 15 s | 2.4 GB / 4.2 GB |
+| Find the timing of a 2.5-minute hymn | Whisper `small` / `medium` | 19 s / 74 s | 0.7 GB / 2.5 GB |
 
-**To keep it running on a Mac,** install it as a user service. It needs no `sudo` and starts again after login.
+Both Qwen sizes read the test page, which we drew ourselves, correctly. Real scans are harder. The 2B model translates poorly: it left out a verse. With little memory, translate by hand or use a cloud model, and always check the result. The 9B model has not been measured.
 
-```bash
-./scripts/morning-star-service.sh install
-```
+### Other ways to run it
 
-The same script takes `status`, `restart`, `logs`, `stop`, `start`, and `uninstall`.
+- **From the command line,** without the web pages or Node.js: `uv run --project backend msp slides song.txt -o song.pptx`. Add `--help` for all options.
+- **On your network:** the app has no login, so it listens only on your own computer. To let other devices use it, set `BACKEND_HOST=0.0.0.0` in `backend/.env`, and do this only on a network you trust.
+- **With separate development servers** on macOS or Linux: see [`CONTRIBUTING.md`](CONTRIBUTING.md), then run `./praise.sh`.
+- **As a service on a Mac:** `./scripts/morning-star-service.sh install`, after the same setup. It starts again after login. The script also takes `status`, `restart`, `logs`, `stop`, `start`, and `uninstall`.
+- **Updating an older pip install:** activate your environment in `backend/` and run `pip install -r requirements.txt` again. It still installs everything.
+
+## Use it with your own AI agent
+
+Claude Code, Codex, and other agents can make slides for you or adapt the project to your church. Open this folder in your agent and ask, for example: "Make slides from song.docx with a light panel." [`AGENTS.md`](AGENTS.md) gives it the commands, the rules, and the places to change.
+
+Agents without a terminal can use the optional MCP server, which offers the slide tools only. It opens no network port, does not read files, and never sees your API keys. Setup is in [`AGENTS.md`](AGENTS.md#as-an-mcp-server).
 
 ## In detail
 
@@ -139,7 +149,7 @@ Presentations are 16:9 with editable text boxes. Chinese and English titles, col
 | Crop | Finds the staff lines on your computer and cuts out the original pixels | Keeping the exact scan, with its printed lyrics |
 | AI Crop | A vision model finds the score regions | Complex pages where Crop is not enough |
 
-Rebuild falls back to Crop when `homr` or Verovio is unavailable. The optional `homr` needs Python 3.11. `oemer`, installed with `backend/requirements.txt`, is the local fallback for finding staff lines.
+Rebuild falls back to Crop when `homr` or Verovio is unavailable. The optional `homr` needs Python 3.11. `oemer`, in the optional `sheet-omr` part, is the local fallback for finding staff lines.
 
 ### Video timing
 
@@ -164,11 +174,12 @@ The browser sends only the names of the provider and model. API keys stay on the
 
 ### Configuration
 
-Copy `backend/.env.example` to `backend/.env` and fill in only the services you use.
+The app runs without any configuration. To change something, copy `backend/.env.example` to `backend/.env` and fill in only what you use.
 
 | Variable | Purpose |
 |---|---|
 | `DATABASE_URL` | PostgreSQL connection for Songs Library records |
+| `BACKEND_HOST` / `BACKEND_PORT` | Where the app listens; defaults to `127.0.0.1` and `8000` |
 | `FRONTEND_URL` | Allowed frontend origin; defaults to `http://localhost:5173` |
 | `LLM_TEXT_PROVIDER` | `openai`, `anthropic`, `gemini`, `minimax`, `qwen`, `glm`, `ollama`, or empty |
 | `LLM_VISION_PROVIDER` | Provider used for OCR and image analysis |
@@ -180,18 +191,12 @@ Copy `backend/.env.example` to `backend/.env` and fill in only the services you 
 | `DASHSCOPE_API_KEY` | Qwen / Alibaba DashScope API key |
 | `ZHIPU_API_KEY` | GLM / Zhipu API key |
 | `OLLAMA_BASE_URL` | Ollama OpenAI-compatible endpoint, normally `http://localhost:11434/v1` |
-| `OLLAMA_TEXT_MODEL` / `OLLAMA_VISION_MODEL` | Default local text and vision models |
-| `WHISPER_MODEL` | Local speech model; defaults to `medium` |
+| `OLLAMA_TEXT_MODEL` / `OLLAMA_VISION_MODEL` | Local text and vision models; blank picks one that fits your computer |
+| `OLLAMA_REASONING_EFFORT` | How much local models think first; defaults to `none`, which is faster |
+| `WHISPER_MODEL` | Local speech model; `auto` picks `small` or `medium` by memory |
 | `WHISPER_COMPUTE_TYPE` | Whisper compute type; defaults to `int8` |
 | `WHISPER_CPU_THREADS` / `WHISPER_NUM_WORKERS` | Local transcription concurrency controls |
 | `REMOTION_BROWSER_EXECUTABLE` | Optional absolute path to Chrome/Chromium; macOS Chrome is auto-detected |
-
-An example with Ollama:
-
-```bash
-ollama pull qwen3.5:4b
-ollama pull qwen3-vl:4b
-```
 
 Keep `.env` out of version control. API keys never belong in commits, browser storage, screenshots, or issue reports.
 
@@ -220,6 +225,7 @@ Keep `.env` out of version control. API keys never belong in commits, browser st
 ├── remotion/              shared worship-video composition
 ├── scripts/               local service and background maintenance scripts
 ├── praise.sh              development launcher
+├── AGENTS.md              guide for AI agents
 ├── CONTRIBUTING.md        contribution workflow and standards
 ├── REVIEW.md              mandatory review and smoke-test rules
 └── CLAUDE.md              architecture notes
@@ -240,17 +246,19 @@ Run these checks before you open a pull request:
 
 ```bash
 cd backend
-./.venv/bin/python -m pytest -q
-
-cd ../frontend
-npm run lint
-npm run build
+uv run --extra all pytest -q
 
 cd ../remotion
+npm ci
 npm run lint
+
+cd ../frontend
+npm ci
+npm run lint
+npm run build
 ```
 
-One backend test reads live YouTube captions. It needs the internet and can fail when YouTube is unavailable, so report it separately. Passing checks do not replace the smoke test. Try the page or endpoint you changed with realistic input, and write in the pull request what you put in, what came out, and one nearby feature you checked.
+One backend test reads live YouTube captions. It needs the internet and can fail when YouTube is unavailable, so report it separately, or leave it out with `-m "not network"`, as the automatic checks on GitHub do. Passing checks do not replace the smoke test. Try the page or endpoint you changed with realistic input, and write in the pull request what you put in, what came out, and one nearby feature you checked.
 
 ## Security
 
