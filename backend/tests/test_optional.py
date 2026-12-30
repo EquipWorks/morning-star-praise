@@ -114,6 +114,10 @@ def test_an_installed_model_can_be_chosen_for_video_pictures(monkeypatch):
     assert _features()["llm"]["to_fix"] == [optional.CHOOSE_MODEL]
     monkeypatch.setattr(settings, "GOOGLE_API_KEY", "test-key")
     assert _features()["llm"]["to_fix"] == []
+    monkeypatch.setattr(settings, "GOOGLE_API_KEY", "")
+    monkeypatch.setattr(settings, "LLM_VISION_PROVIDER", "gemini")  # here the key is what is missing
+    assert _features()["youtube-frames"]["to_fix"] == [optional.CHOOSE_AI]
+    monkeypatch.setattr(settings, "LLM_VISION_PROVIDER", "ollama")
     r = client.post("/api/youtube/extract-frames", json={"url": "https://youtu.be/Jbe7OruLk8I"})
     assert r.status_code == 503 and "qwen3.5:9b (recommended from" in r.json()["detail"]
     chosen = {"X-LLM-Vision-Provider": "ollama", "X-LLM-Vision-Model": "qwen3.5:9b"}
@@ -418,3 +422,21 @@ def test_old_node_is_explained_before_the_build(monkeypatch, tmp_path):
     monkeypatch.setattr(optional, "node_version", lambda: (22, 5))
     with pytest.raises(RuntimeError, match="22.12"):
         cli._build_pages(tmp_path / "frontend")
+
+
+@pytest.mark.parametrize("url, extra", [
+    ("postgresql://localhost/db", {"connect_timeout": 5}),
+    ("postgresql://localhost/db?connect_timeout=30", {}),  # the user's own limit stays
+])
+def test_a_database_that_is_switched_off_does_not_hold_up_the_pages(monkeypatch, url, extra):
+    from app import database
+
+    asked = []
+    rows = SimpleNamespace(dict_row=None)
+    monkeypatch.setitem(sys.modules, "psycopg", SimpleNamespace(
+        connect=lambda url, row_factory, **options: asked.append(options), rows=rows))
+    monkeypatch.setitem(sys.modules, "psycopg.rows", rows)
+    monkeypatch.setattr(database, "require", lambda extra: None)
+    monkeypatch.setattr(database, "DATABASE_URL", url)
+    database.get_connection()
+    assert asked == [extra]

@@ -18,4 +18,5 @@ dotenv.load_dotenv = lambda *args, **kwargs: False  # before app.secrets reads b
 def _ask_ollama_anew(monkeypatch):
     from app.services import llm_service
 
+    monkeypatch.setattr(llm_service, "_installed_cache", None)
     monkeypatch.setattr(llm_service, "_no_answer", None, raising=False)

@@ -266,9 +266,11 @@ def is_any_provider_usable() -> bool:
 
 
 def has_other_local_models(kind: ModelKind) -> bool:
-    """Ollama would do the work and has models, but not the one that would be used."""
+    """Ollama has models, but not the one that would be used. For text also when a
+    cloud provider has no key: a new setup, before anything is chosen in Settings."""
     provider = active_text_provider() if kind == "text" else active_vision_provider()
-    if not provider or (provider != "ollama" and _provider_api_key(provider)):
+    unset = kind == "text" and provider and not _provider_api_key(provider)
+    if provider != "ollama" and not unset:
         return False
     try:
         installed = _installed_ollama_models(timeout=1)
