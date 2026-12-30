@@ -485,7 +485,7 @@ export const UI_TEXT: Record<UILanguage, TextDict> = {
       ],
       framesCons: [
         '耗时数分钟（视频下载 + AI 分析）',
-        '会消耗 AI credits（Gemini Vision 逐帧分析)',
+        '由设置中选择的视觉模型逐帧分析，云端模型可能收费',
         '动态 / 动画背景会影响准确度',
       ],
       framesTip:
@@ -772,7 +772,7 @@ export const UI_TEXT: Record<UILanguage, TextDict> = {
       ],
       framesCons: [
         'Takes several minutes (video download + AI analysis)',
-        'Costs AI credits (Gemini Vision per frame)',
+        'Reads each frame with the vision model chosen in Settings; cloud models may charge',
         'Animated/dynamic backgrounds reduce accuracy',
       ],
       framesTip:

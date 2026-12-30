@@ -234,7 +234,7 @@ Slides, and videos from supplied lyrics, need no API key. YouTube features conne
 
 | Mode | Models | Where the data goes |
 |---|---|---|
-| Local | Ollama models chosen in Settings | It goes only to your Ollama, normally on this computer. Ollama also offers cloud models, with `cloud` in the name; those run on its servers |
+| Local | Ollama models chosen in Settings | It goes only to your Ollama, normally on this computer. Ollama also offers [cloud models](https://docs.ollama.com/cloud), which need an account and run on its servers |
 | API | OpenAI, Anthropic, Gemini, MiniMax, Qwen, or GLM | The text or image for that request goes to the provider you chose, which may charge for it |
 
 When Gemini is your vision provider, it also widens uploaded backgrounds that are not 16:9. Otherwise this happens on your computer. To choose a model, the browser sends only the names of the provider and model, never a key. API keys stay on the server, and Settings offers only providers that have a key.

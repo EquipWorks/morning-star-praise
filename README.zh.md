@@ -234,7 +234,7 @@ Claude Code、Codex 等 agent 可以替你制作幻灯片，也可以按你们�
 
 | 模式 | 模型 | 数据去向 |
 |---|---|---|
-| 本地 | 在设置中选择的 Ollama 模型 | 只发给你的 Ollama，通常就在这台电脑上。Ollama 也提供云端模型，名称里带有 `cloud`，它们在 Ollama 的服务器上运行 |
+| 本地 | 在设置中选择的 Ollama 模型 | 只发给你的 Ollama，通常就在这台电脑上。Ollama 也提供[云端模型](https://docs.ollama.com/cloud)，需要账号，并在它的服务器上运行 |
 | API | OpenAI、Anthropic、Gemini、MiniMax、通义千问或 GLM | 该次请求的文字或图片会发给你选择的服务商，对方可能收费 |
 
 视觉服务商选择 Gemini 时，上传的背景如果不是 16:9，也会由 Gemini 扩展画面；其他情况下都在你的电脑上处理。选择模型时，浏览器只发送服务商和模型的名称，不发送 key。API key 始终留在后端，设置页只显示已配置 key 的服务商。
