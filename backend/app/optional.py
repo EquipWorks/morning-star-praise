@@ -104,7 +104,8 @@ SET_DATABASE = "Set DATABASE_URL in backend/.env"
 START_DATABASE = "Start the database that DATABASE_URL in backend/.env points to"
 RESUME_CLEANUP = (
     "Old results are kept until the Songs Library can be read. "
-    "If you do not use it, remove DATABASE_URL from backend/.env"
+    "If you do not use it, first copy the files you want to keep from backend/output "
+    "to another folder, then remove DATABASE_URL from backend/.env"
 )
 
 

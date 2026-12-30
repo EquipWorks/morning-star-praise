@@ -664,7 +664,7 @@ export const UI_TEXT: Record<UILanguage, TextDict> = {
         'Choose one of your local models in Settings, or download the one recommended there': '在设置里选择一个已安装的本地模型，或下载那里推荐的模型',
         'Set DATABASE_URL in backend/.env': '在 backend/.env 里设置 DATABASE_URL',
         'Start the database that DATABASE_URL in backend/.env points to': '启动 backend/.env 里 DATABASE_URL 指向的数据库',
-        'Old results are kept until the Songs Library can be read. If you do not use it, remove DATABASE_URL from backend/.env': '在能读取诗歌库之前，旧结果会一直保留，不会自动清理。如果你不用诗歌库，请从 backend/.env 里删掉 DATABASE_URL',
+        'Old results are kept until the Songs Library can be read. If you do not use it, first copy the files you want to keep from backend/output to another folder, then remove DATABASE_URL from backend/.env': '在能读取诗歌库之前，旧结果会一直保留，不会自动清理。如果你不用诗歌库，请先把 backend/output 里想留的文件复制到别的文件夹，再从 backend/.env 里删掉 DATABASE_URL',
       },
     },
     slideDeck: {
@@ -966,7 +966,7 @@ export const UI_TEXT: Record<UILanguage, TextDict> = {
         'Choose one of your local models in Settings, or download the one recommended there': 'Choose one of your local models in Settings, or download the one recommended there',
         'Set DATABASE_URL in backend/.env': 'Set DATABASE_URL in backend/.env',
         'Start the database that DATABASE_URL in backend/.env points to': 'Start the database that DATABASE_URL in backend/.env points to',
-        'Old results are kept until the Songs Library can be read. If you do not use it, remove DATABASE_URL from backend/.env': 'Old results are kept until the Songs Library can be read. If you do not use it, remove DATABASE_URL from backend/.env',
+        'Old results are kept until the Songs Library can be read. If you do not use it, first copy the files you want to keep from backend/output to another folder, then remove DATABASE_URL from backend/.env': 'Old results are kept until the Songs Library can be read. If you do not use it, first copy the files you want to keep from backend/output to another folder, then remove DATABASE_URL from backend/.env',
       },
     },
     slideDeck: {
