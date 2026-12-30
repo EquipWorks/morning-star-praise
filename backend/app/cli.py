@@ -29,8 +29,11 @@ def _emit(args: argparse.Namespace, data: dict, text: str) -> None:
 
 
 # Question marks where English has none: two that do not follow a word, three
-# anywhere, one at the start of a word, or one right after a verse number.
-_LOST_CHINESE = re.compile(r"""(?<![A-Za-z?!.'")])\?[ ]?\?|\?{3}|(?<!\S)\?(?=\w)|^\s*\d+[.)]\s*\?""", re.MULTILINE)
+# before one, four anywhere, one at the start of a word, one right after a verse
+# number, or a line with nothing else.
+_LOST_CHINESE = re.compile(
+    r"""(?<![A-Za-z?!.'")])\?[ \t]?\?|\?{3}(?=\w)|\?{4}|(?<!\S)\?(?=\w)|^\s*\d+[.)]\s*\?|^[ \t]*\?[ \t]*$""",
+    re.MULTILINE)
 
 
 def _read_text(source: str) -> str:
@@ -137,6 +140,7 @@ def cmd_backgrounds(args: argparse.Namespace) -> int:
 def cmd_doctor(args: argparse.Namespace) -> int:
     from app import hardware, optional
     from app.config import settings
+    from app.secrets import get_secret
 
     features = optional.report(settings_known=False)
     memory = round(hardware.memory_gb())
@@ -149,7 +153,17 @@ def cmd_doctor(args: argparse.Namespace) -> int:
     for item in features:
         lines.append(f"{'ready  ' if item['ready'] else 'not yet'}  {item['feature']}")
         lines += [f"           - {step}" for step in item["to_fix"]]
-    _emit(args, {"ok": True, "memory_gb": memory, "models": models, "features": features}, "\n".join(lines))
+    # The name belongs to one provider, which may be another than the one in use.
+    warnings = [
+        f"{kind}_MODEL is set in backend/.env without {kind}_PROVIDER. The model is not used when "
+        f"Settings names a cloud provider: add {kind}_PROVIDER, or choose the model in Settings."
+        for kind in ("LLM_TEXT", "LLM_VISION")
+        if getattr(settings, f"{kind}_MODEL") and not get_secret(f"{kind}_PROVIDER")
+    ]
+    if warnings:
+        lines += ["", *warnings]
+    _emit(args, {"ok": True, "memory_gb": memory, "models": models, "features": features,
+                 "warnings": warnings}, "\n".join(lines))
     return 0
 
 

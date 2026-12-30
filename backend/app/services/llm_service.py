@@ -70,6 +70,10 @@ class ServerProblemError(LLMError):
     """The server at OLLAMA_BASE_URL answers, but refuses the login or fails."""
 
 
+class ModelListRefusedError(ServerProblemError):
+    """The server does not give its list of models. It may still answer with a named one."""
+
+
 class LLMUnsupportedError(LLMError):
     """Raised when the configured provider doesn't support the requested modality
     (e.g. vision call on a text-only Ollama model)."""
@@ -269,9 +273,9 @@ def ask_ollama(path: str, payload: dict | None = None, timeout: float = 5) -> di
     if status in (404, 405, 501):
         raise NoModelListError(_NO_MODEL_LIST.format(base))
     if status in (401, 403):
-        raise ServerProblemError(_login_refused(base))
+        raise (ServerProblemError if status == 401 else ModelListRefusedError)(_login_refused(base))
     if status is not None:
-        raise ServerProblemError(
+        raise (ModelListRefusedError if status == 400 else ServerProblemError)(
             f"The server at {base} does not work properly"
             f"{f' (error {status})' if status else ''}. Check or restart it, then try again.")
     raise LLMError(
@@ -325,7 +329,7 @@ def model_problem(kind: ModelKind) -> tuple[str, str]:
     try:
         installed = _installed_ollama_models(timeout=1)
         model = active_text_model(provider) if kind == "text" else active_vision_model(provider)
-    except NoModelListError as exc:
+    except (NoModelListError, ModelListRefusedError) as exc:
         # Another local server, which only the request itself can check.
         named = (_text_model_cv if kind == "text" else _vision_model_cv).get() or _configured_ollama_model(kind)
         return ("", "") if named else (CHECK_SERVER, str(exc))

@@ -173,7 +173,8 @@ def test_different_verse_counts_are_pointed_out(tmp_path, capsys, english, warne
 @pytest.mark.parametrize("text, lost", [
     ("????,????\n??????\n", True), ("Amazing grace\n????\n", True),
     ("1. ????\n", True), ("1.??\n", True), ("1. ?\n", True), ("Amazing Grace ????\n", True), ("Jesus ?? me\n", True), ("?Lord?\n", True),
-    ("Amazing????\n", True), ("(????)\n", True), ("1.????\n", True),
+    ("Amazing????\n", True), ("(????)\n", True), ("1.????\n", True), ("Jesus???Lord\n", True),
+    ("Amen\n?\n?\n", True), ("?\t?\n", True), ("What???\nWho??? Me?\n", False),
     ("Who is He? Why? \"Who?\" he said?!\nWhat child is this?\n", False),
     ("Were you there?\nWho is this?? The King\n", False), ("你在那里吗？\n??\n", False),
 ])
@@ -182,6 +183,24 @@ def test_chinese_lost_in_a_pipe_is_not_made_into_slides(monkeypatch, capsys, tex
     code, result = run(capsys, "slides", "-", "--dry-run")
     assert code == (cli.EXIT_BAD_INPUT if lost else 0)
     assert ("question marks" in result.get("error", "")) is lost
+
+
+@pytest.mark.parametrize("model, provider, warned", [
+    ("secret-name", None, True), ("secret-name", "", True), ("secret-name", "gemini", False), ("", None, False)])
+def test_doctor_points_out_a_model_without_its_provider(monkeypatch, capsys, model, provider, warned):
+    from app import optional
+
+    monkeypatch.setattr(optional, "report", lambda **_: [])
+    monkeypatch.setattr(settings, "LLM_TEXT_MODEL", "")
+    monkeypatch.setattr(settings, "LLM_VISION_MODEL", model)
+    monkeypatch.delenv("LLM_VISION_PROVIDER", raising=False)
+    if provider is not None:
+        monkeypatch.setenv("LLM_VISION_PROVIDER", provider)
+    _, result = run(capsys, "doctor")
+    assert ["LLM_VISION_PROVIDER" in line for line in result["warnings"]] == [True] * warned
+    assert cli.main(["doctor"]) == 0
+    text = capsys.readouterr().out
+    assert ("without LLM_VISION_PROVIDER" in text) is warned and "secret-name" not in text
 
 
 @pytest.mark.parametrize("host", ["127.0.0.1", "::1"])

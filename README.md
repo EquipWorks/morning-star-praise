@@ -157,6 +157,7 @@ So a computer sold with 24 GB gets the 9B model, and one with 32 GB gets Qwen3.8
    - **Translation:** in API mode without a chosen text provider, the app uses the one after `LLM_TEXT_PROVIDER` in `backend/.env`. The old example file named `gemini` there. If that line is missing, the app now uses a local model instead of Gemini; if it is empty, translation is now off.
    - **Pictures:** Gemini widens backgrounds and helps to remove text from YouTube pictures only when it is your vision provider. Before, a Google key was enough to send them.
    - **To use Gemini,** choose API mode in Settings, select Gemini as the text provider, the vision provider, or both, and save. **To use only local models,** choose Local mode and save.
+   - **Model names:** a model name now works only together with its provider. If you typed one in Settings and left the provider at —, choose the provider too. If `LLM_TEXT_MODEL` or `LLM_VISION_MODEL` is in `backend/.env`, name its provider there as well, or choose the model in Settings.
 7. **Skip this step if no model is named after `OLLAMA_TEXT_MODEL` or `OLLAMA_VISION_MODEL` in your `backend/.env`.** The old example file named `gemma4:e4b` and `qwen3-vl:8b`, and the app keeps using them unless you choose a model in Settings. To let the app choose, set the models in Settings to **Automatic**, delete the names after `=`, download the [model that fits your computer](#which-models-fit-your-computer), and restart the app.
 8. **Only if your own programs or an AI agent call the app's API:** a request that names no provider uses the one in `backend/.env`: `LLM_TEXT_PROVIDER` for translation, `LLM_VISION_PROVIDER` for pictures. If the line is missing, that is a local model (for translation, it used to be Gemini); if it is empty, the feature is now off.
 
@@ -268,7 +269,7 @@ On disk, the Python packages take about 60 MB for slides only and about 940 MB f
 
 - the bundled backgrounds (about 190 MB) and the packages for the web pages (about 230 MB)
 - for videos: the renderer's packages (about 680 MB), a browser that Remotion downloads for the first video (about 300 MB; on a Mac the app uses Chrome if you have it), and the speech model
-- for harder scans: about 220 MB of model files on first use
+- for harder scans: about 110 MB of model files on first use
 - AI models.
 
 ### Configuration
@@ -336,7 +337,7 @@ Keep `.env` out of version control. API keys never belong in commits, browser st
 
 - You are responsible for permission to project or share copyrighted lyrics, sheet music, recordings, and the media you make from them.
 - Uploaded files, results, and drafts stay on your computer. The app sends text and images out only when a cloud model you chose works on them. [An AI agent you use](#local-or-cloud-models) may send what it reads to its own provider.
-- **Download finished files right away.** Each time the app starts, it deletes results older than one hour, and uploaded scores and pictures older than one week, except those in the Songs Library or in a video draft. Backgrounds taken from a PowerPoint file and score crops stay while there is any video draft whose audio you have analyzed. Backgrounds you uploaded to the background collection always stay. Files made with `msp slides` or by an agent are kept.
+- **Download finished files right away.** Each time the app starts, it deletes results older than one hour, and uploaded scores and pictures older than one week, except those in the Songs Library or in a video draft. Videos and other working files left by an interrupted task are deleted after one hour too. Backgrounds taken from a PowerPoint file and score crops stay while there is any video draft whose audio you have analyzed. Backgrounds you uploaded to the background collection always stay. Files made with `msp slides` or by an agent are kept.
 - **Clear current content** empties the page. On the Video page it also deletes the analysis files and videos that the Songs Library does not use; if the library cannot be read, they stay. A score you added is deleted too, unless a saved song uses it. On the other pages, finished PowerPoint files stay until the cleanup at startup.
 - [Remotion](https://www.remotion.dev/docs/license), which makes the videos, has its own license. It is free for individuals, non-profits, and for-profit organizations with up to three employees; larger ones need a paid license.
 

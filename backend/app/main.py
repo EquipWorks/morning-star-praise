@@ -104,7 +104,30 @@ def _remove_old_results() -> None:
     if draft_analyses:
         # Only the browser knows which pictures and score crops a draft uses.
         kept_uploads |= {settings.EXTRACTED_BG_DIR.name, sheet.SHEET_ROOT.name}
+    _remove_working_files(kept_uploads)
     _cleanup_old_files(settings.UPLOADS_DIR, settings.UPLOAD_CLEANUP_HOURS, kept_uploads)
+
+
+def _remove_working_files(kept: set[str]) -> None:
+    """What a closed program left behind in uploads. No page can use these files,
+    and a video is large, so they go as early as results do."""
+    uploads = settings.UPLOADS_DIR
+    working = [*uploads.glob("ocr_*"), *uploads.glob("extract_*")]
+    for folder in uploads.glob("yt_*"):
+        # A deck and a saved song use the pictures with these names.
+        working += [path for path in folder.glob("*") if folder.name not in kept
+                    and not path.name.startswith(("slide_", "bg_"))]
+    cutoff = time.time() - settings.OUTPUT_CLEANUP_HOURS * 3600
+    for path in working:
+        try:
+            if path.stat().st_mtime >= cutoff:
+                continue
+            if path.is_dir():
+                shutil.rmtree(path, ignore_errors=True)
+            else:
+                path.unlink(missing_ok=True)
+        except OSError as exc:
+            logger.warning("Could not delete %s: %s", path.name, exc)
 
 
 @asynccontextmanager

@@ -254,13 +254,11 @@ def _apply_oemer_numpy_shim() -> None:
             setattr(np, name, builtin)
 
 
-# Bytes of each file that the pinned oemer version downloads. A shorter one is
-# left over from a download that was interrupted.
+# Bytes of each file that the pinned oemer version reads; its .h5 files are only
+# for TensorFlow. A shorter one is left over from an interrupted download.
 _OEMER_WEIGHT_SIZES = {
     "1st_model.onnx": 70_767_752,
-    "1st_weights.h5": 70_977_288,
     "2nd_model.onnx": 38_448_467,
-    "2nd_weights.h5": 38_570_576,
 }
 
 
@@ -270,18 +268,17 @@ def _ensure_oemer_weights() -> None:
     import os
     from oemer.ete import MODULE_PATH, CHECKPOINTS_URL, download_file
 
-    for title, url in CHECKPOINTS_URL.items():
+    for title, size in _OEMER_WEIGHT_SIZES.items():
         folder = "unet_big" if title.startswith("1st") else "seg_net"
         path = Path(MODULE_PATH) / "checkpoints" / folder / title.split("_", 1)[1]
-        size = _OEMER_WEIGHT_SIZES[title]
         if path.is_file() and path.stat().st_size == size:
             continue
-        logger.warning("oemer weights missing — downloading %s (~220 MB in all, one-time)", title)
+        logger.warning("oemer weights missing — downloading %s (~110 MB in all, one-time)", title)
         path.parent.mkdir(parents=True, exist_ok=True)
         # Two pages may need it at once, so each download has a name of its own.
         part = path.with_name(f"{path.name}.{uuid.uuid4().hex[:8]}.part")
         try:
-            download_file(title, url, str(part))
+            download_file(title, CHECKPOINTS_URL[title], str(part))
             # oemer does not notice when the connection ends early.
             if part.stat().st_size != size:
                 raise RuntimeError(
@@ -293,7 +290,7 @@ def _ensure_oemer_weights() -> None:
 
 class OemerBackend:
     """oemer-based OMR. Exposes staff bounding boxes in the original image
-    coordinate system. Model weights (~220 MB) download on first use."""
+    coordinate system. Model weights (~110 MB) download on first use."""
 
     def detect_staffs(self, image_paths: list[Path]) -> list[StaffBox]:
         import tempfile

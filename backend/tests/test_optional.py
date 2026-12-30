@@ -22,7 +22,7 @@ from app import cli, database, main, optional
 from app.config import settings
 from app.main import app
 from app.routers import library, sheet, videos, youtube
-from app.services import library_service, llm_service, ocr_service, ppt_service, sheet_music_service, video_service, youtube_service
+from app.services import library_service, llm_service, local_ocr, ocr_service, ppt_service, sheet_music_service, video_service, youtube_service
 
 client = TestClient(main.app)
 
@@ -55,7 +55,8 @@ def test_score_that_cannot_be_drawn_is_cropped_instead(monkeypatch, tmp_path):
 def _oemer(monkeypatch, folder, download):
     oemer = ModuleType("oemer.ete")
     oemer.MODULE_PATH = str(folder)
-    oemer.CHECKPOINTS_URL = {name: f"https://example.test/{name}" for name in ("1st_model.onnx", "2nd_model.onnx")}
+    oemer.CHECKPOINTS_URL = {name: f"https://example.test/{name}" 
+                             for name in ("1st_model.onnx", "1st_weights.h5", "2nd_model.onnx", "2nd_weights.h5")}
     oemer.download_file = download
     monkeypatch.setitem(sys.modules, "oemer", ModuleType("oemer"))
     monkeypatch.setitem(sys.modules, "oemer.ete", oemer)
@@ -84,6 +85,7 @@ def test_interrupted_download_of_the_staff_model_is_done_again(monkeypatch, tmp_
     _oemer(monkeypatch, tmp_path, complete)
     sheet_music_service._ensure_oemer_weights()
     assert (first.stat().st_size, second.stat().st_size) == (4, 6)
+    assert len([f for f in tmp_path.rglob("*") if f.is_file()]) == 2  # no .h5 file, which is never read
     _oemer(monkeypatch, tmp_path, lambda *a: pytest.fail("already complete"))
     sheet_music_service._ensure_oemer_weights()
 
@@ -111,6 +113,20 @@ def test_a_video_without_a_result_does_not_stay_on_disk(monkeypatch, app_folders
     with pytest.raises(ValueError, match="no words" if fails == "reading" else "Failed to download"):
         youtube_service.extract_frames_from_video("Jbe7OruLk8I")
     assert list((app_folders / "uploads").iterdir()) == []
+
+
+def test_pictures_are_closed_so_that_windows_can_delete_them(monkeypatch, tmp_path):
+    pytest.importorskip("numpy")
+    frames = [tmp_path / f"{i}.jpg" for i in range(2)]
+    for frame in frames:
+        Image.new("RGB", (32, 18)).save(frame)
+    opened, real_open = [], Image.open
+    monkeypatch.setattr(Image, "open", lambda *a, **k: opened.append(real_open(*a, **k)) or opened[-1])
+    box = [[0, 0], [9, 0], [9, 5], [0, 5]]
+    monkeypatch.setattr(local_ocr, "_get_ocr", lambda: SimpleNamespace(
+        predict=lambda _: [{"rec_texts": ["恩典"], "rec_scores": [0.99], "rec_polys": [box]}]))
+    youtube_service._ocr_frames_with_size(frames)
+    assert len(opened) == 2 and all(picture.fp is None or picture.fp.closed for picture in opened)
 
 
 def test_capabilities_never_include_configured_values(monkeypatch):
@@ -207,7 +223,8 @@ def test_a_model_for_text_only_is_not_ready_for_pictures(monkeypatch):
 @pytest.mark.parametrize("answer, downloads", [
     (HTTPError("http://x", 404, "no such page", None, None), 1),  # another local server
     (HTTPError("http://x", 405, "", None, None), 1), (HTTPError("http://x", 501, "", None, None), 1),
-    (HTTPError("http://x", 401, "", None, None), 0), (HTTPError("http://x", 403, "", None, None), 0),
+    (HTTPError("http://x", 400, "", None, None), 1), (HTTPError("http://x", 403, "", None, None), 1),
+    (HTTPError("http://x", 401, "", None, None), 0),
     (HTTPError("http://x", 500, "", None, None), 0), (HTTPError("http://x", 503, "", None, None), 0),
     (RemoteDisconnected(), 0),
     (b'{"models": [{"model": "my-model:7b"}]}', 1),  # not a list in Ollama's form
@@ -526,6 +543,21 @@ def test_restart_keeps_the_pictures_an_open_page_may_use(app_folders):
         with TestClient(app):
             assert [files[name].exists() for name in pictures] == [kept] * 3
             assert not files["output/deck.pptx"].exists()
+
+
+def test_restart_removes_what_an_interrupted_task_left(app_folders):
+    working = ("uploads/yt_1/video.mp4", "uploads/yt_1/video.f137.mp4.part", "uploads/yt_1/frames/frame_0001.jpg",
+               "uploads/ocr_1.pdf", "uploads/extract_1.pptx", "uploads/extract_ocr_1.png",
+               "uploads/extract_convert_1/a.pptx")
+    pictures = ("uploads/yt_1/slide_001.jpg", "uploads/yt_1/bg_001.jpg", "uploads/sheet/s2/crop_00.png",
+                "uploads/sheet/s2/upload.pdf", "uploads/extracted_bgs/s1/slide_001.jpg")
+    files = _old_files(app_folders, *working, *pictures)
+    for hours, kept in ((0.5, True), (2, False)):
+        for path in app_folders.rglob("*"):
+            os.utime(path, (time.time() - hours * 3600,) * 2)
+        with TestClient(app):
+            assert [files[name].exists() for name in working] == [kept] * len(working)
+            assert all(files[name].exists() for name in pictures)
 
 
 def test_restart_keeps_what_a_saved_song_needs(app_folders, monkeypatch):

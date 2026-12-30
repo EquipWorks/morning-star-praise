@@ -216,10 +216,12 @@ def _extract_frames(video_id: str, work_dir: Path, interval_seconds: float, sess
     import numpy as np
 
     key_frames = [frame_files[0]]
-    prev_img = np.array(Image.open(frame_files[0]).resize((160, 90)))
+    with Image.open(frame_files[0]) as img:
+        prev_img = np.array(img.resize((160, 90)))
 
     for frame_path in frame_files[1:]:
-        curr_img = np.array(Image.open(frame_path).resize((160, 90)))
+        with Image.open(frame_path) as img:
+            curr_img = np.array(img.resize((160, 90)))
         diff = np.mean(np.abs(curr_img.astype(float) - prev_img.astype(float))) / 255.0
 
         # Keep frame if >3% different (generous — catches most text changes even with animated BG)
@@ -308,7 +310,8 @@ def _local_text_filter(frames: list[Path]) -> list[Path]:
 
     scored = []
     for frame_path in frames:
-        img_pil = Image.open(frame_path).convert("L").resize((320, 180))
+        with Image.open(frame_path) as picture:
+            img_pil = picture.convert("L").resize((320, 180))
         img = np.array(img_pil)
         text_region = img[50:, :]  # lower ~72%
 
@@ -587,8 +590,9 @@ def _ocr_frames_with_size(frames: list[Path], session_id: str = "") -> tuple[dic
                     # Estimate font size from average box height
                     box_heights = [b[1] for b in text_boxes if b[1] > 0]
                     if box_heights:
-                        img = Image.open(frame_path)
-                        img_h = img.height
+                        # Windows cannot delete a picture that is still open.
+                        with Image.open(frame_path) as img:
+                            img_h = img.height
                         avg_h = sum(box_heights) / len(box_heights)
                         ratio = avg_h / img_h
                         estimated_size = int(ratio * 7.5 * 72)

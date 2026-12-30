@@ -57,7 +57,7 @@ _PHRASE_TERMINATORS = set(".,!?;:…。，、！？；：")
 
 _LABEL_RE = re.compile(
     r"^\s*(?:verse|chorus|bridge|refrain|pre[\s-]?chorus|intro|outro|interlude|"
-    r"副歌|主歌|間奏|前奏|尾奏|第[一二三四五六七八九十\d]+[段節节])"
+    r"副歌|主歌|間奏|间奏|前奏|尾奏|第[一二三四五六七八九十\d]+[段節节])"
     r"(?:\s*\d+)?\s*[:：]?\s*$",
     re.IGNORECASE,
 )
@@ -158,7 +158,13 @@ _DESCRIPTIONS = frozenset("""
     composer author lyricist arranger translator lyricsby musicby tune hymnal publisher credit credits copyright license ccli
     key keysignature time timesignature meter tempo tempomarking style genre chord chords
     source reference scripture scripturereference page pagenumber pagetype id
-    instrument instruments dynamics year
+    instrument instruments dynamics year confidence lang
+""".split())
+# Of these, only a single text describes the page. Several may be lyrics.
+_CAPTIONS = frozenset("subtitle source".split())
+# A title or a person in several parts: {"title": {"zh": "...", "en": "..."}}.
+_NAME_PARTS = frozenset("""
+    zh en zhhans zhhant zhcn zhtw chinese english main original name first last born died birth death dates role
 """.split())
 # These say what a verse is, but a model may also put its lines there.
 _VERSE_NAMES = frozenset("number label name type kind section versetype verselabel stanza voice voices".split())
@@ -166,48 +172,80 @@ _VERSE_NAMES = frozenset("number label name type kind section versetype verselab
 _REMARKS = frozenset("note notes comment comments description message reason".split())
 
 
-_KINDS = frozenset("""
-    cover title song hymn lyrics lyric line text music soprano alto tenor bass instrumental stanza coda tag ending vamp
-    封面 歌曲 詩歌 诗歌 歌詞 歌词 主歌 橋段 桥段 結尾 结尾
-""".split())
+# The words a label is made of, such as "Pre-Chorus 2 (Solo)" or "主歌一".
+_LABEL_WORD_RE = re.compile(
+    r"(?:(?:pre)?chorus|pre|verse|bridge|refrain|intro|outro|interlude|coda|tag|ending|vamp|stanza|"
+    r"cover|title|song|hymn|lyrics?|line|text|music|instrumental|solo|soprano|alto|tenor|bass|piano|organ|guitar|"
+    r"封面|歌曲|[詩诗]歌|歌[詞词]|副歌|主歌|[間间前尾]奏|[橋桥]段|[結结]尾|[節节段])?"
+    r"第?(?:\d+|[一二三四五六七八九十]+)?[段節节]?[a-d]?")
 
 
 def _names_a_verse(value) -> bool:
-    """True for "Chorus", "Verse 2" or a number. Anything else may be sung, even
+    """True for "Chorus", "Verse 2 (Solo)" or a number. Anything else may be sung, even
     one word: a wrong guess only costs a look at the score."""
-    text = str(value).strip().lower()
-    return not text or text.isdecimal() or text in _KINDS or bool(_LABEL_RE.match(text))
+    return all(_LABEL_WORD_RE.fullmatch(word) for word in re.split(r"[\W_]+", str(value).lower()))
+
+
+def _plain(name) -> str:
+    return re.sub(r"[\W_]", "", str(name)).lower()
+
+
+def _texts(value) -> list[str]:
+    """Every text in ``value``, whatever its fields are called."""
+    if isinstance(value, (dict, list)):
+        return [text for inner in (value.values() if isinstance(value, dict) else value) for text in _texts(inner)]
+    return [value.strip()] if isinstance(value, str) and value.strip() else []
 
 
 def _words(value, *, remarks: bool = False) -> list[str]:
     """Every text in an answer that may be lyrics, in order. A verse can also be
-    inside a description, as in {"section": {"lines": [...]}}."""
+    inside a description, as in {"section": {"lines": [...]}}. ``remarks`` adds
+    what makes no slides, but what a person should look at."""
     if isinstance(value, dict):
         words = []
         for name, inner in value.items():
-            plain_name = re.sub(r"[\W_]", "", str(name)).lower()
-            if plain_name in _DESCRIPTIONS or (plain_name in _REMARKS and not remarks):
-                inner = [v for v in (inner if isinstance(inner, list) else [inner]) if isinstance(v, dict)]
+            plain_name = _plain(name)
+            parts = inner if isinstance(inner, list) else [inner]
+            if plain_name == "lines":
+                words += _texts(inner)
+                continue
+            if remarks and plain_name in _CAPTIONS and isinstance(inner, (dict, list)):
+                pass
+            elif plain_name in _DESCRIPTIONS or (plain_name in _REMARKS and not remarks):
+                inner = [{k: v for k, v in part.items() if not (isinstance(v, str) and _plain(k) in _NAME_PARTS)}
+                         for part in parts if isinstance(part, dict)]
             elif plain_name in _VERSE_NAMES:
-                inner = [v for v in (inner if isinstance(inner, list) else [inner])
-                         if isinstance(v, (dict, list)) or not _names_a_verse(v)]
+                inner = [v for v in parts if isinstance(v, (dict, list)) or not _names_a_verse(v)]
             words += _words(inner, remarks=remarks)
         return words
     if isinstance(value, list):
         return [word for inner in value for word in _words(inner, remarks=remarks)]
-    return [value.strip()] if isinstance(value, str) and value.strip() else []
+    return _texts(value)
 
 
 def _verse_lines(verse) -> tuple[list[str], bool]:
     """The lines of one verse, and whether a person must check them because the
     model did not put all of its text into "lines"."""
     lines = verse.get("lines") if isinstance(verse, dict) else None
+    kept = verse
     if isinstance(lines, list) and not any(isinstance(ln, (dict, list)) for ln in lines):
         clean = [str(ln).strip() for ln in lines if ln is not None and str(ln).strip()]
         if clean:
             return clean, bool(_words({k: v for k, v in verse.items() if k != "lines"}, remarks=True))
-    clean = [ln.strip() for word in _words(verse) for ln in word.splitlines() if ln.strip()]
+        # Music without words: its name makes no slide.
+        kept = {k: v for k, v in verse.items() if isinstance(v, (dict, list)) or _plain(k) not in _VERSE_NAMES}
+    clean = [ln.strip() for word in _words(kept) for ln in word.splitlines() if ln.strip()]
     return clean, bool(_words(verse, remarks=True))
+
+
+# What a model says before its answer. A lyric line can begin with "Here is" too.
+_LEAD_IN_RE = re.compile(
+    r"(?:(?:sure|certainly|of course|okay|ok)\s*[,.!:]\s*)?here(?:'s|’s| is| are) (?:the|your) "
+    r"(?:(?:extracted|requested|strict|song|sheet|music|structured|complete) )*"
+    r"(?:json|lyrics|output|result)(?: (?:json|object|output|in json(?: format)?))?\s*[:.]?"
+    r"|(?:json|output|result)\s*:?|\[?page \d+\]?:?"
+    r"|(?:以下是|[這这]是)(?:提取的|[識识][別别]的|[擷撷]取的)?(?:json|歌[詞词]|[結结]果)\s*[:：]?"
+    r"|(?:提取的|[識识][別别]的)?(?:json|歌[詞词]|[結结]果)如下[:：]?")
 
 
 def _parse_structured_lyrics(raw: str) -> dict | None:
@@ -225,21 +263,27 @@ def _parse_structured_lyrics(raw: str) -> dict | None:
     fence = re.match(r"^```(?:json)?\s*(.*?)\s*```$", stripped, re.DOTALL)
     if fence:
         stripped = fence.group(1).strip()
-    # First well-formed { ... } span, in case the model added prose prefix.
     around = False
-    brace = None if stripped.startswith("[") else re.search(r"\{.*\}", stripped, re.DOTALL)
-    if brace:
-        # Text around the JSON could be more lyrics, but not "Here is the JSON:".
-        before = stripped[:brace.start()].strip("` \r\n").removesuffix("json").strip("` \r\n")
-        around = bool(stripped[brace.end():].strip("` \r\n")) or (
-            bool(before) and ("\n" in before or not re.search(r"json|here|以下|如下", before.lower())))
-        stripped = brace.group(0)
     try:
         data = json.loads(stripped)
     except Exception:
-        return None
-    if isinstance(data, list):  # the verses without the object around them
-        data = {"verses": data}
+        # First well-formed { ... } span, in case the model added prose prefix.
+        brace = re.search(r"\{.*\}", stripped, re.DOTALL)
+        if not brace:
+            return None
+        # Text around the JSON could be more lyrics, but not "Here is the JSON:".
+        before = stripped[:brace.start()].strip("` \r\n").removesuffix("json").strip("` \r\n")
+        around = bool(stripped[brace.end():].strip("` \r\n")) or (
+            bool(before) and not _LEAD_IN_RE.fullmatch(before.lower()))
+        try:
+            data = json.loads(brace.group(0))
+        except Exception:
+            return None
+    if isinstance(data, list):
+        if len(data) == 1 and isinstance(data[0], dict) and "verses" in data[0]:
+            data = data[0]
+        else:  # the verses without the object around them
+            data = {"verses": data}
     if not isinstance(data, dict):
         return None
     rest = {k: v for k, v in data.items() if k != "verses"}

@@ -61,4 +61,4 @@ def test_chinese_text_names_the_mac_font_and_its_character_set(language, title_f
         fonts = [font for run in slide._element.iter(qn("a:r")) if "恩典" in run.text or "聖" in run.text
                  for font in run.iter(qn("a:latin"), qn("a:ea"))]
         assert len(fonts) == 4
-        assert {(f.get("typeface"), f.get("charset")) for f in fonts} == {(expected, "-122")}
+        assert {(f.get("typeface"), f.get("pitchFamily"), f.get("charset")) for f in fonts} == {(expected, "34", "-122")}

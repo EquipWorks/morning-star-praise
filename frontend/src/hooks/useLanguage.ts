@@ -252,6 +252,7 @@ type TextDict = {
     textModel: string;
     visionModel: string;
     modelPlaceholderDefault: string;
+    modelNeedsProvider: string;
     modelAutomatic: (model: string) => string;
     modelNotInstalled: string;
     noAutomaticModel: (memoryGb: number, recommended: string) => string;
@@ -642,6 +643,7 @@ export const UI_TEXT: Record<UILanguage, TextDict> = {
       textModel: '文本模型',
       visionModel: '视觉模型',
       modelPlaceholderDefault: '自动选择',
+      modelNeedsProvider: '请先选择 provider，这里的模型名称才会生效。',
       modelAutomatic: (model) => `自动选择：${model || '没有合适的模型'}`,
       modelNotInstalled: '未安装',
       noAutomaticModel: (gb, recommended) =>
@@ -952,6 +954,7 @@ export const UI_TEXT: Record<UILanguage, TextDict> = {
       textModel: 'Text model',
       visionModel: 'Vision model',
       modelPlaceholderDefault: 'Automatic',
+      modelNeedsProvider: 'Choose a provider first. A model name works only together with its provider.',
       modelAutomatic: (model) => `Automatic: ${model || 'none suitable'}`,
       modelNotInstalled: 'not installed',
       noAutomaticModel: (gb, recommended) =>

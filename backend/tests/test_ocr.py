@@ -211,6 +211,89 @@ def test_a_bare_list_of_verses_is_read(monkeypatch, tmp_path):
     assert [v["lines"] for v in result["structured"]["verses"]] == [EN, ZH]
 
 
+@pytest.mark.parametrize("lines, expected", [
+    ([{"source": "甲"}, {"source": "乙"}], ["甲", "乙"]),
+    ([{"note": "甲"}, {"title": "乙"}], ["甲", "乙"]),
+    ([{"label": "Chorus"}, {"key": {"id": ["乙"]}}], ["Chorus", "乙"]),
+    ({"source": ["甲", "乙"]}, ["甲", "乙"]),
+    ([{"source": zh, "translation": en} for zh, en in zip(ZH, EN)], PAIRS),
+])
+def test_everything_in_lines_is_sung(monkeypatch, tmp_path, lines, expected):
+    for verse in ({"lines": lines}, {"section": {"lines": lines}}):
+        answer = json.dumps({"verses": [{"lines": ["第一节"]}, verse]})
+        result = _read_picture(monkeypatch, tmp_path, answer)
+        assert [v["lines"] for v in result["structured"]["verses"]] == [["第一节"], expected]
+        assert result["plain_pages"] == [1]
+
+
+def test_nothing_in_lines_is_not_a_word(monkeypatch, tmp_path):
+    result = _read_picture(monkeypatch, tmp_path, _verses((1, [None, EN[0], None]), (2, [None])))
+    assert result["structured"]["verses"] == [{"number": 1, "lines": [EN[0]]}]
+
+
+@pytest.mark.parametrize("name, check", [
+    ({"label": "间奏"}, False), ({"label": "Interlude (piano)"}, False), ({"label": "Chorus A"}, False),
+    ({"number": "2."}, False), ({"number": "二"}, False),
+    ({"label": "Hallelujah"}, True), ({"name": "Chorus of angels"}, True), ({"label": "Verse 1 (Hosanna)"}, True),
+])
+def test_the_name_of_music_without_words_makes_no_slide(monkeypatch, tmp_path, name, check):
+    music = {**name, "lines": []}
+    result = _read_picture(monkeypatch, tmp_path, json.dumps({"verses": [{"number": 1, "lines": EN}, music]}))
+    assert [v["lines"] for v in result["structured"]["verses"]] == [EN]
+    assert result.get("plain_pages") == ([1] if check else None)
+    alone = _read_pages(monkeypatch, tmp_path, _verses((1, EN)), json.dumps({"verses": [music]}))
+    assert alone["empty_pages"] == [2]  # which is named to check as well
+
+
+def test_words_in_the_list_under_a_name_are_kept(monkeypatch, tmp_path):
+    answer = json.dumps({"verses": [{"number": 1, "lines": EN}, {"label": ["Third line"], "lines": []}]})
+    result = _read_picture(monkeypatch, tmp_path, answer)
+    assert result["structured"]["verses"][1]["lines"] == ["Third line"] and result["plain_pages"] == [1]
+
+
+@pytest.mark.parametrize("form, check", [("[{}]", False), ("[Page 2]\n{}", False), ("[Third line]\n{}", True)])
+def test_brackets_around_or_before_the_answer(monkeypatch, tmp_path, form, check):
+    result = _read_picture(monkeypatch, tmp_path, form.format(_verses((1, EN), (2, ZH))))
+    assert [v["lines"] for v in result["structured"]["verses"]] == [EN, ZH]
+    assert ("plain_pages" in result) is check
+
+
+@pytest.mark.parametrize("about", [
+    {"title": {"zh": "奇異恩典", "en": "Amazing Grace"}}, {"composer": {"name": "Someone", "born": "1800"}},
+    {"author": [{"name": "Someone"}, {"name": "Another"}]}, {"confidence": "high", "lang": "zh-hant"},
+])
+def test_a_description_in_parts_is_not_sung(monkeypatch, tmp_path, about):
+    cover = _read_pages(monkeypatch, tmp_path, _verses((1, EN)), json.dumps({**about, "verses": []}))
+    assert [v["lines"] for v in cover["structured"]["verses"]] == [EN] and cover["empty_pages"] == [2]
+    good = json.dumps({**about, "verses": [{"number": 1, "lines": EN, **about}]})
+    assert "plain_pages" not in _read_picture(monkeypatch, tmp_path, good)
+    # A verse can be in there too.
+    verse = json.dumps({"title": {"zh": "奇異恩典", "text": ["Third line"]}, "verses": [{"number": 1, "lines": EN}]})
+    assert _read_picture(monkeypatch, tmp_path, verse)["plain_pages"] == [1]
+
+
+@pytest.mark.parametrize("name", ["subtitle", "source"])
+def test_a_list_of_captions_is_named_to_check(monkeypatch, tmp_path, name):
+    answer = json.dumps({"verses": [{"number": 1, "lines": EN}, {"lines": [], name: ["甲", "乙"]}]})
+    assert _read_picture(monkeypatch, tmp_path, answer)["plain_pages"] == [1]
+
+
+@pytest.mark.parametrize("label", ["Verse 1 (Solo)", "主歌一", "pre_chorus", "Pre-Chorus 2", "1a", "第二節", "副歌："])
+def test_a_usual_label_needs_no_check(monkeypatch, tmp_path, label):
+    answer = json.dumps({"verses": [{"number": 1, "label": label, "lines": EN}]})
+    assert "plain_pages" not in _read_picture(monkeypatch, tmp_path, answer)
+
+
+@pytest.mark.parametrize("before, check", [
+    ("Here is love, vast as the ocean", True), ("Were you there", True), ("Here are the words of life:", True),
+    ("Here is the extracted JSON:", False), ("Sure! Here are the lyrics in JSON format:", False),
+    ("以下是提取的歌词：", False), ("结果如下：", False),
+])
+def test_only_a_usual_opening_is_not_lyrics(monkeypatch, tmp_path, before, check):
+    result = _read_picture(monkeypatch, tmp_path, f"{before}\n{_verses((1, EN))}")
+    assert ("plain_pages" in result) is check
+
+
 def test_descriptions_beside_good_verses_need_no_check(monkeypatch, tmp_path):
     answer = json.dumps({"title": "Song", "subtitle": "Hymn", "key": "G", "verses": [
         {"number": 1, "type": "verse", "name": "Verse 1", "lines": EN},
