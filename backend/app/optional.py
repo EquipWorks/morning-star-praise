@@ -139,14 +139,14 @@ def _may_be_done_in_settings(step: str, settings_known: bool) -> bool:
 
 
 def _model_hints(kind: str, check_services: bool, settings_known: bool) -> list[str]:
-    """For the command line, where a key counts as ready: it is used only by
-    someone who chose its provider in Settings."""
+    """For the command line, where a key counts as ready: what is left to do for
+    someone who has not chosen its provider in Settings."""
     from app.services import llm_service
 
     if not check_services:
         return []
     step = llm_service.model_problem(kind)[0]
-    return [CHOOSE_PROVIDER] if step and _may_be_done_in_settings(step, settings_known) else []
+    return [step] if step and _may_be_done_in_settings(step, settings_known) else []
 
 
 def frame_reading_steps(check_services: bool = True, settings_known: bool = True) -> list[str]:

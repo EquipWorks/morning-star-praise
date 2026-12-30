@@ -89,7 +89,7 @@ def _verses(*verses):
 
 
 def test_only_the_page_without_verses_falls_back_to_text(monkeypatch, tmp_path):
-    text = f"Verse 1:\n{EN[1]}\n\n{ZH[0]}"
+    text = f"Verse 1:\n{EN[1]}\nVerse 2:\n{ZH[0]}"
     result = _read_pages(monkeypatch, tmp_path, _verses((1, EN)), text, _verses((1, ZH)))
     assert result["structured"]["verses"] == [
         {"number": 1, "lines": EN}, {"number": 2, "lines": [EN[1]]},
@@ -111,6 +111,7 @@ def test_pages_that_are_all_text_are_split_as_text(monkeypatch, tmp_path):
     '{"verses": [{"number": 1, "label": "Verse 1", "lines": []}]}',
     '{"title": "Cover"}', '{"title": "Cover", "composer": "Someone", "verses": []}', '{"language": "en", "verses": null}', '{"language": "en"}',
     '{"subtitle": "Hymn", "key": "G", "tempo": "Slow", "type": "cover", "note": "No lyrics", "verses": []}',
+    '{"title_en": "Cover", "hymn_number": "123", "composer": ["A", "B"], "verses": [{"chords": ["Am", "G"], "lines": []}]}',
     '{"timeSignature": "3/4", "Key Signature": "G", "verses": [{"number": 1, "name": "Intro", "type": "verse", "lines": []}]}',
 ])
 def test_a_page_of_music_without_words_changes_nothing(monkeypatch, tmp_path, empty):
@@ -144,6 +145,10 @@ def test_words_under_another_name_are_kept_and_named_to_check(monkeypatch, tmp_p
     {"verses": [{"number": 1, "lines": EN}], "chorus": ["Third line"]},
     {"verses": [{"number": 1, "lines": EN}], "refrain": {"lines": ["Third line"]}},
     {"verses": [{"number": 1, "lines": EN, "translation": ["Third line"]}]},
+    {"verses": [{"number": 1, "lines": EN}], "section": {"name": "Chorus", "lines": ["Third line"]}},
+    {"verses": [{"number": 1, "lines": EN}], "section": [{"type": "chorus", "lines": ["Third line"]}]},
+    {"verses": [{"number": 1, "lines": EN}], "notes": ["Third line"]},
+    {"verses": [{"number": 1, "lines": EN}, {"number": 2, "lines": [], "note": "Third line"}]},
 ])
 def test_words_beside_good_verses_are_named_to_check(monkeypatch, tmp_path, answer):
     result = _read_pages(monkeypatch, tmp_path, _verses((1, ZH)), json.dumps(answer))

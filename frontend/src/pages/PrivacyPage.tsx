@@ -112,7 +112,7 @@ const PRIVACY_EN: PrivacyContent = {
           </li>
           <li>
             <strong className="text-white">Uploaded images (sheet music, backgrounds)</strong> —
-            Temporary uploads are deleted after 1 hour. Custom backgrounds you add to your library
+            Temporary uploads older than one week are deleted when the app starts. Custom backgrounds you add to your library
             are retained until you delete them.
           </li>
           <li>
@@ -264,7 +264,7 @@ const PRIVACY_ZH: PrivacyContent = {
           </li>
           <li>
             <strong className="text-white">上传的图片（乐谱、背景图）</strong> —
-            临时上传会在 1 小时后删除。您添加到个人库的自定义背景会保留至您主动删除为止。
+            超过一周的临时上传会在程序启动时删除。您添加到个人库的自定义背景会保留至您主动删除为止。
           </li>
           <li>
             <strong className="text-white">保存的歌曲与模板</strong> —

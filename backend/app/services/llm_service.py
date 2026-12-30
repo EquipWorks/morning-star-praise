@@ -127,7 +127,7 @@ def _model_in_env(kind: ModelKind, provider: str) -> str:
     chosen, model = (
         (settings.LLM_TEXT_PROVIDER, settings.LLM_TEXT_MODEL) if kind == "text"
         else (settings.LLM_VISION_PROVIDER, settings.LLM_VISION_MODEL))
-    return model if chosen in ("", provider) else ""
+    return model if chosen == provider else ""
 
 
 def active_text_model(provider: str) -> str:
@@ -221,12 +221,12 @@ def _ollama_address() -> tuple[str, dict[str, str]]:
     except ValueError:
         clear = False
     if not clear:
-        raise LLMError(
+        raise ServerProblemError(
             "The address in OLLAMA_BASE_URL cannot be read. In a login, write special "
             "characters the way web addresses do, for example %23 for # and %2F for /."
         )
     if url.scheme not in ("http", "https"):
-        raise LLMError("The address in OLLAMA_BASE_URL is not complete. "
+        raise ServerProblemError("The address in OLLAMA_BASE_URL is not complete. "
                        "It should look like http://127.0.0.1:11434/v1")
     login, _, host = url.netloc.rpartition("@")
     headers = {}
@@ -236,7 +236,8 @@ def _ollama_address() -> tuple[str, dict[str, str]]:
 
 
 _NO_MODEL_LIST = ("The server at {} answers, but does not list its models. "
-                  "Check OLLAMA_BASE_URL, or name the model in Settings.")
+                  "In backend/.env, check OLLAMA_BASE_URL, or name the model "
+                  "after OLLAMA_TEXT_MODEL and OLLAMA_VISION_MODEL.")
 
 
 def _login_refused(base: str) -> str:
@@ -327,7 +328,7 @@ def model_problem(kind: ModelKind) -> tuple[str, str]:
     except NoModelListError as exc:
         # Another local server, which only the request itself can check.
         named = (_text_model_cv if kind == "text" else _vision_model_cv).get() or _configured_ollama_model(kind)
-        return ("", "") if named else (CHOOSE_MODEL, str(exc))
+        return ("", "") if named else (CHECK_SERVER, str(exc))
     except ServerProblemError as exc:
         return CHECK_SERVER, str(exc)
     except LLMError as exc:
@@ -662,7 +663,10 @@ def _openai_compat_chat(provider: str, model: str, content) -> str:
         if provider != "ollama":
             raise LLMError(f"{provider} refused the API key or does not allow this model. "
                            "Check the key in backend/.env and the model in Settings.") from exc
-        raise ServerProblemError(_login_refused(_ollama_address()[0])) from exc
+        base, login = _ollama_address()
+        if not login:  # for example an online model without an Ollama account
+            raise ServerProblemError(f"Ollama does not allow the model {model}: {exc.message}") from exc
+        raise ServerProblemError(_login_refused(base)) from exc
     except NotFoundError as exc:
         if provider != "ollama":
             raise

@@ -39,7 +39,8 @@ def _read_text(source: str) -> str:
         if text.isascii() and _LOST_CHINESE.search(text):
             raise ValueError(
                 "The text arrived as question marks. Windows PowerShell does this to Chinese in a "
-                "pipe. Save the lyrics as a UTF-8 file and give its name instead of -."
+                "pipe. Save the lyrics as a UTF-8 file and give its name instead of -. "
+                "Do the same if the question marks belong to the lyrics."
             )
         return text
     try:

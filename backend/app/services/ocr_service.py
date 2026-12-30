@@ -154,22 +154,28 @@ def _pair_translations(lines: list[str]) -> list[str]:
 # Names under which a model describes the page or a verse. Text under any other
 # name may be lyrics, so it is never dropped without telling the user.
 _DESCRIPTIONS = frozenset("""
-    language number title subtitle label name type kind section
-    composer author lyricist arranger translator credits copyright license ccli
-    key keysignature time timesignature meter tempo style genre
-    source reference scripture page pagenumber id
-    note notes comment comments description message reason
+    language number versenumber hymnnumber title titleen titlezh subtitle label name type kind section
+    composer author lyricist arranger translator credit credits copyright license ccli
+    key keysignature time timesignature meter tempo tempomarking style genre chord chords
+    source reference scripture scripturereference page pagenumber id
 """.split())
+# Remarks make no slides, but beside lyrics a person should look at them.
+_REMARKS = frozenset("note notes comment comments description message reason".split())
 
 
-def _words(value) -> list[str]:
-    """Every text in an answer that may be lyrics, in order."""
+def _words(value, *, remarks: bool = False) -> list[str]:
+    """Every text in an answer that may be lyrics, in order. A verse can also be
+    inside a description, as in {"section": {"lines": [...]}}."""
     if isinstance(value, dict):
-        return [word for name, inner in value.items()
-                if re.sub(r"[\W_]", "", str(name)).lower() not in _DESCRIPTIONS
-                for word in _words(inner)]
+        words = []
+        for name, inner in value.items():
+            plain_name = re.sub(r"[\W_]", "", str(name)).lower()
+            if plain_name in _DESCRIPTIONS or (plain_name in _REMARKS and not remarks):
+                inner = [v for v in (inner if isinstance(inner, list) else [inner]) if isinstance(v, dict)]
+            words += _words(inner, remarks=remarks)
+        return words
     if isinstance(value, list):
-        return [word for inner in value for word in _words(inner)]
+        return [word for inner in value for word in _words(inner, remarks=remarks)]
     return [value.strip()] if isinstance(value, str) and value.strip() else []
 
 
@@ -180,9 +186,9 @@ def _verse_lines(verse) -> tuple[list[str], bool]:
     if isinstance(lines, list) and not any(isinstance(ln, (dict, list)) for ln in lines):
         clean = [str(ln).strip() for ln in lines if ln is not None and str(ln).strip()]
         if clean:
-            return clean, bool(_words({k: v for k, v in verse.items() if k != "lines"}))
+            return clean, bool(_words({k: v for k, v in verse.items() if k != "lines"}, remarks=True))
     clean = [ln.strip() for word in _words(verse) for ln in word.splitlines() if ln.strip()]
-    return clean, bool(clean)
+    return clean, bool(_words(verse, remarks=True))
 
 
 def _parse_structured_lyrics(raw: str) -> dict | None:
@@ -210,15 +216,16 @@ def _parse_structured_lyrics(raw: str) -> dict | None:
         return None
     if not isinstance(data, dict):
         return None
-    beside = _words({k: v for k, v in data.items() if k != "verses"})
-    check = bool(beside)
+    rest = {k: v for k, v in data.items() if k != "verses"}
+    beside = _words(rest)
+    check = bool(_words(rest, remarks=True))
     verses = data.get("verses")
     clean: list[dict] = []
     for i, v in enumerate(verses if isinstance(verses, list) else [verses]):
         lines, unsure = _verse_lines(v)
+        check = check or unsure
         if not lines:
             continue
-        check = check or unsure
         try:
             number = int((v.get("number") if isinstance(v, dict) else None) or i + 1)
         except (TypeError, ValueError, OverflowError):  # "Chorus"
@@ -230,10 +237,14 @@ def _parse_structured_lyrics(raw: str) -> dict | None:
 
 
 def _text_to_verses(text: str) -> list[dict]:
-    """Verses for a page that was read as plain text: one for each block, without
-    labels, which would become part of a slide."""
-    blocks = [[ln.strip() for ln in block.splitlines() if ln.strip() and not _LABEL_RE.match(ln)]
-              for block in re.split(r"\n\s*\n", text)]
+    """Verses for a page that was read as plain text: split at blank
+    lines and at labels, which would become part of a slide."""
+    blocks: list[list[str]] = [[]]
+    for line in text.splitlines():
+        if not line.strip() or _LABEL_RE.match(line):
+            blocks.append([])
+        else:
+            blocks[-1].append(line.strip())
     return [{"lines": _pair_translations(lines)} for lines in blocks if lines]
 
 

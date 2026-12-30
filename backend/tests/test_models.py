@@ -545,6 +545,8 @@ def test_a_model_named_for_one_provider_is_not_sent_to_another(ollama, monkeypat
     monkeypatch.setattr(settings, f"LLM_{kind.upper()}_MODEL", "my-model:7b")
     assert active("ollama") == "my-model:7b"
     assert active("gemini").startswith("gemini")
+    monkeypatch.setattr(settings, f"LLM_{kind.upper()}_PROVIDER", "")
+    assert active("ollama") == "qwen4:35b-a3b"
 
 
 @pytest.mark.parametrize("provider, message", [
@@ -561,10 +563,15 @@ def test_a_refused_login_is_not_called_a_missing_ability(monkeypatch, provider, 
         raise error("no", response=response, body=None)
 
     _fake_openai(monkeypatch, refuse)
+    monkeypatch.setattr(settings, "OLLAMA_BASE_URL", "http://church:s3cret@127.0.0.1:9/v1")
     for ask in (lambda: llm_service._openai_compat_vision(provider, b"x", "image/png", "p", "m"),
                 lambda: llm_service._openai_compat_text(provider, "p", "m")):
         with pytest.raises(llm_service.LLMError, match=message):
             ask()
+    if provider == "ollama":  # nothing is wrong with an address without a login
+        monkeypatch.setattr(settings, "OLLAMA_BASE_URL", "http://127.0.0.1:9/v1")
+        with pytest.raises(llm_service.LLMError, match="does not allow the model m: no"):
+            llm_service._openai_compat_text(provider, "p", "m")
 
 
 def test_an_address_without_http_is_explained(monkeypatch):

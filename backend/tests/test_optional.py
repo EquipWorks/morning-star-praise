@@ -244,7 +244,7 @@ def test_a_named_image_model_is_tried_unless_it_is_known_to_be_missing(monkeypat
     (HTTPError("http://x", 401, "", None, None), optional.CHECK_SERVER, "refused the login"),
     (HTTPError("http://x", 403, "", None, None), optional.CHECK_SERVER, "refused the login"),
     (HTTPError("http://x", 500, "", None, None), optional.CHECK_SERVER, "error 500"),
-    (HTTPError("http://x", 404, "", None, None), optional.CHOOSE_MODEL, "does not list its models"),
+    (HTTPError("http://x", 404, "", None, None), optional.CHECK_SERVER, "does not list its models"),
     (ConnectionRefusedError(), optional.CHOOSE_AI, "is not answering"),
 ])
 def test_what_is_wrong_with_the_model_server_is_said(monkeypatch, answer, step, message):
@@ -282,6 +282,10 @@ def test_a_key_without_a_chosen_provider_points_to_settings(monkeypatch):
     for name in ("llm", "llm-images", "youtube-frames"):
         assert optional.CHOOSE_PROVIDER in doctor[name]["to_fix"]
     assert doctor["llm"]["ready"] is True
+    # A server that fails is not hidden by the key.
+    monkeypatch.setattr(llm_service, "model_problem", lambda kind: (optional.CHECK_SERVER, ""))
+    doctor = {f["feature"]: f for f in optional.report(settings_known=False)}
+    assert doctor["llm"]["to_fix"] == [optional.CHECK_SERVER]
 
 
 def test_unreadable_library_is_explained_and_can_be_switched_off(monkeypatch):

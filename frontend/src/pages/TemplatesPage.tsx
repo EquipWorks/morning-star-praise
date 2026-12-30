@@ -486,7 +486,7 @@ function LocalProviderPicker({
         <span className="text-xs text-slate-400">
           {ollama?.available
             ? `${textOptions.length} models detected`
-            : labels.modelsUnavailable}
+            : ollama?.error || labels.modelsUnavailable}
         </span>
         <button
           type="button"
