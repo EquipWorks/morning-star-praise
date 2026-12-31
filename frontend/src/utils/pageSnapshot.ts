@@ -170,16 +170,19 @@ export function onLibraryEntryChange(listener: () => void): () => void {
 }
 
 /** Someone can type the next song over the last one, but only when the lyrics
- *  are clearly the same song: the same title with at least one line in common,
- *  or another title and exactly the same lines. Repeated lines count once;
- *  when in doubt it is a new song. */
+ *  are clearly the same song: the same title with at least two thirds of the
+ *  distinct lines in common, counted against the longer of the two songs, or
+ *  another title and exactly the same lines. Repeated lines count once;
+ *  when in doubt it is a new song — an extra entry is better than a lost one. */
 export function isSameSong(saved: SongText, now: SongText): boolean {
   const lines = (lyrics: string) =>
     [...new Set(lyrics.split('\n').map((line) => line.trim()).filter(Boolean))];
   const before = lines(saved.lyrics);
   const after = lines(now.lyrics);
   if (saved.title.trim() && saved.title.trim() === now.title.trim()) {
-    return after.some((line) => before.includes(line));
+    const longer = Math.max(before.length, after.length);
+    const shared = after.filter((line) => before.includes(line)).length;
+    return longer > 0 && shared * 3 >= longer * 2;
   }
   return after.length > 0 && before.length === after.length && after.every((line) => before.includes(line));
 }
@@ -192,7 +195,8 @@ export function entryToUpdate(
   return entry && !entry.asNew && isSameSong(entry, song) ? entry.id : undefined;
 }
 
-/** Traditional and Simplified lyrics have few lines in common, but are one song. */
+/** The script conversion keeps one entry: the guard compares the page's own
+ *  text with the saved one, so the two scripts never face each other. */
 export function rememberConverted(
   page: SourcePage, song: SongText, converted: string, storage: Storage = window.sessionStorage,
 ): void {

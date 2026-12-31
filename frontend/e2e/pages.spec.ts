@@ -156,6 +156,15 @@ test('the same song stays one entry; a different song under the same name is its
   await generateAndKeep(page);
   await page.goto('/songs');
   await expect(page.getByRole('heading', { name: title, exact: true })).toHaveCount(2);
+
+  // The same name with one shared line is another song too: the line the two
+  // songs have in common (an ending such as 阿们) must not overwrite either.
+  await page.goto('/ocr');
+  await words.fill('Completely different words\nOne shared ending');
+  await page.getByRole('button', { name: /^Re-parse/ }).click();
+  await generateAndKeep(page);
+  await page.goto('/songs');
+  await expect(page.getByRole('heading', { name: title, exact: true })).toHaveCount(3);
 });
 
 test('a score that is added after the slides is part of the saved song', async ({ page }) => {
@@ -269,7 +278,9 @@ test('a reopened song is updated, or saved as a second one on request', async ({
   // The pages ask before work is replaced. The work here is the song the test
   // is working on, so the test answers yes — whenever the question comes.
   page.on('dialog', (dialog) => dialog.accept());
-  await makeSlides(page, 'Library song', 'Words with a mistake\nSecond line');
+  // The same title updates only when at least two thirds of the lines are
+  // shared, so the song here has three lines: fixing one keeps it the same.
+  await makeSlides(page, 'Library song', 'Words with a mistake\nSecond line\nThird line');
   const songs = page.getByRole('heading', { name: 'Library song' });
   const reopen = async () => {
     await page.goto('/songs');
@@ -288,13 +299,13 @@ test('a reopened song is updated, or saved as a second one on request', async ({
   };
 
   await reopen();
-  await expect(page.getByPlaceholder(t.lyrics.lyricsPlaceholder)).toHaveValue('Words with a mistake\nSecond line');
-  await correct('Words without a mistake\nSecond line');
+  await expect(page.getByPlaceholder(t.lyrics.lyricsPlaceholder)).toHaveValue('Words with a mistake\nSecond line\nThird line');
+  await correct('Words without a mistake\nSecond line\nThird line');
   await page.goto('/songs');
   await expect(songs).toHaveCount(1);
 
   await reopen();
-  await expect(page.getByPlaceholder(t.lyrics.lyricsPlaceholder)).toHaveValue('Words without a mistake\nSecond line');
+  await expect(page.getByPlaceholder(t.lyrics.lyricsPlaceholder)).toHaveValue('Words without a mistake\nSecond line\nThird line');
   await page.getByLabel(t.songs.saveAsNew('Library song')).check();
   await correct('Another version\nSecond line');
   await page.goto('/songs');

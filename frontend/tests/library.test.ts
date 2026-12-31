@@ -23,11 +23,14 @@ function tab(entries: Record<string, unknown> = {}): Storage {
   };
 }
 const GRACE = { title: 'Amazing Grace', lyrics: 'Amazing grace\nhow sweet the sound' };
+// A normal-length song: one line fixed in it is still two thirds shared.
+const NORMAL = { title: 'A normal song', lyrics: 'first line\nsecond line\nthird line\nfourth line\nfifth line\nsixth line' };
 
 test('a reopened song updates its entry, unless the person wants a new one', () => {
   const storage = tab();
-  restorePageSnapshot('lyrics', GRACE, storage, 7);
-  assert.equal(entryToUpdate('lyrics', { ...GRACE, lyrics: 'Amazing grace\ncorrected' }, storage), 7);
+  restorePageSnapshot('lyrics', NORMAL, storage, 7);
+  // One line fixed in a normal song is the same song: the entry updates.
+  assert.equal(entryToUpdate('lyrics', { ...NORMAL, lyrics: NORMAL.lyrics.replace('third line', 'third line corrected') }, storage), 7);
   writeLibraryEntry('lyrics', { ...readLibraryEntry('lyrics', storage)!, asNew: true }, storage);
   assert.equal(entryToUpdate('lyrics', GRACE, storage), undefined);
   // The second version is now the one that the page shows.
@@ -42,6 +45,16 @@ test('the next song typed over the last one does not replace it in the library',
   assert.equal(isSameSong({ title: '', lyrics: '' }, { title: '', lyrics: 'a' }), false);
   // The same title with different lyrics is a new song, not an update.
   assert.equal(isSameSong(GRACE, { title: 'Amazing Grace', lyrics: 'a different song entirely' }), false);
+  // The same title with one shared line is a new song: one line in common
+  // (a chorus word such as 哈利路亚 or 阿们) must not overwrite the song above.
+  assert.equal(isSameSong({ title: 'Hymn', lyrics: 'one\ntwo\nthree' }, { title: 'Hymn', lyrics: 'one\nfour\nfive' }), false);
+  // The same title with a shared chorus of half the lines is a new song too.
+  assert.equal(isSameSong({ title: 'Hymn', lyrics: 'c1\nc2\nv1\nv2' }, { title: 'Hymn', lyrics: 'c1\nc2\nw1\nw2' }), false);
+  // A line repeated four times in each song counts once: one shared line
+  // between two longer songs is still a new song.
+  assert.equal(isSameSong({ title: 'Hymn', lyrics: 'same\nsame\nsame\nsame\np\nq' }, { title: 'Hymn', lyrics: 'same\nsame\nsame\nsame\nr\ns' }), false);
+  // One line fixed in a normal song is the same song: the entry updates.
+  assert.equal(isSameSong(NORMAL, { ...NORMAL, lyrics: NORMAL.lyrics.replace('third line', 'third line corrected') }), true);
   // Half matching lyrics under another title is a new song as well.
   assert.equal(isSameSong(GRACE, { title: 'Grace', lyrics: 'Amazing grace\nnew line' }), false);
   // A line repeated many times counts once: one real line is the same song.
