@@ -23,6 +23,7 @@ from pathlib import Path
 
 from app.cli import _build_pages
 from app.config import settings
+from remotion_check import refuse_remotion_code
 
 ROOT = Path(__file__).resolve().parent.parent
 # Not needed to run the app. custom_* are pictures someone uploaded in the app.
@@ -39,51 +40,11 @@ Morning Star Praise is under GPL-3.0-or-later, see LICENSE. The built pages in
 `frontend/dist` also contain code of the packages below, each under its own license.
 
 - The pages in this ZIP carry no Remotion code, so its license does not apply to
-  them. The Video page explains what to install to add the video part; once
-  Node.js is installed the pages are rebuilt with the real player by themselves.
+  them. The Video page explains what to install to add the video part; the next
+  start then builds the pages again, with the real player.
 - For the bundled background pictures see `backend/data/backgrounds/defaults/CREDITS.md`.
 
 """
-
-# Strings that only occur when code of the Remotion packages is bundled. The
-# release ZIP must not carry any of them in its built pages; a test in
-# backend/tests/test_release.py fails if one gets back in.
-REMOTION_SIGNATURES = (
-    b"@remotion/",
-    b"@remotion/player",
-    b"@remotion/media",
-    b"@remotion/google-fonts",
-    b"@remotion/bundler",
-    b"@remotion/zod-types",
-    b"@remotion/renderer",
-    b"remotion.dev",
-    b"registerRoot",
-    b"calculateMetadata",
-    b"AbsoluteFill",
-    b"delayRender",
-    b"continueRender",
-    b"compositionManager",
-    b"mediabunny",
-)
-
-
-def refuse_remotion_code(dist: Path) -> None:
-    """Stop if any built file carries code of the Remotion packages.
-
-    The ZIP is for people who only make slides and may not have a Remotion
-    license. Its pages are built with MSP_NO_VIDEO=1, which replaces the
-    player and the composition with the stubs in frontend/src/video-stubs/.
-    """
-    for file in sorted(dist.rglob("*")):
-        if not file.is_file():
-            continue
-        data = file.read_bytes()
-        for signature in REMOTION_SIGNATURES:
-            if signature in data:
-                raise SystemExit(
-                    f"{file.relative_to(dist)} contains Remotion code ({signature.decode()}). "
-                    "The release ZIP must carry none of it: build the pages with "
-                    "MSP_NO_VIDEO=1 (scripts/build_release.py does).")
 
 
 def git(*args: str) -> str:
@@ -156,7 +117,10 @@ def main() -> None:
         programs = unpack_commit(folder)
         frontend = folder / "frontend"
         _build_pages(frontend, video=False)
-        refuse_remotion_code(frontend / "dist")
+        dist = frontend / "dist"
+        refuse_remotion_code(
+            ((f.relative_to(dist).as_posix(), f.read_bytes()) for f in sorted(dist.rglob("*")) if f.is_file()),
+            (dist / "third-party-licenses.md").read_text(encoding="utf-8"))
         (folder / "THIRD-PARTY-LICENSES.md").write_text(collect_notices(frontend), encoding="utf-8", newline="\n")
         shutil.rmtree(frontend / "node_modules")
         files = sorted(f for f in folder.rglob("*") if f.is_file())

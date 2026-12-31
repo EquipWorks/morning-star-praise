@@ -25,6 +25,7 @@ from typing import NoReturn
 EXIT_BAD_INPUT = 2
 EXIT_NEEDS_REVIEW = 3
 BUILT_FROM = "built-from.json"  # in frontend/dist
+NEW_PAGES = "node_modules/.tmp/pages"  # in frontend: where Vite builds, never served
 
 
 def _emit(args: argparse.Namespace, data: dict, text: str) -> None:
@@ -198,46 +199,82 @@ def _pages_current(frontend: Path) -> bool:
         return built.stat().st_mtime >= max(
             (f.stat().st_mtime for f in _page_sources(frontend)), default=0.0)
     # Names that begin with "_" describe the build itself, not a source file.
-    sources = {name: digest for name, digest in made_from.items() if not name.startswith("_")}
-    if not all(_digest(frontend.parent / name) == digest for name, digest in sources.items()):
+    return all(_digest(frontend.parent / name) == digest
+               for name, digest in made_from.items() if not name.startswith("_"))
+
+
+def _can_add_video(frontend: Path) -> bool:
+    """The pages are the ones of the release ZIP, without the video part, and
+    everything that part needs has been installed here in the meantime."""
+    from app.optional import video_installed
+
+    try:
+        made_from = json.loads((frontend / "dist" / BUILT_FROM).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
         return False
-    # Pages built without the video part (MSP_NO_VIDEO=1) stay without it until
-    # Node.js arrives; then they are rebuilt whole, with nothing downloaded again.
-    if made_from.get("_video") is False:
-        from app.optional import MIN_NODE, node_version
-
-        if node_version() >= MIN_NODE:
-            return False
-    return True
+    return made_from.get("_video") is False and video_installed(frontend.parent / "remotion")
 
 
-def _build_pages(frontend: Path, video: bool | None = None) -> None:
+def _build_pages(frontend: Path, video: bool = True) -> None:
     """Build the web pages when they are missing or their source has changed.
 
     ``video=False`` builds without the video part, for the release ZIP: the
     pages then carry no Remotion code, and the Video page says what to install.
-    Such pages are rebuilt whole once Node.js is installed (see
-    ``_pages_current``). ``None`` builds whatever the source needs, as now.
+    They are built again with the video part once that is installed. They work
+    without it too, so if this build fails the app starts with the pages it has.
     """
+    if not _pages_current(frontend):
+        print("Building the web pages (first start and after updates only)...", flush=True)
+        _bundle(frontend, video)
+    elif video and _can_add_video(frontend):
+        print("Adding the video preview to the web pages (once)...", flush=True)
+        try:
+            # Someone may be waiting to make slides without the internet, so do not try for long.
+            _bundle(frontend, video, "--fetch-retries=1", "--fetch-retry-mintimeout=1000")
+        except (OSError, RuntimeError, subprocess.SubprocessError) as exc:
+            print(f"Warning: the video preview could not be added ({exc}). Everything else works. "
+                  "The next start tries again; it needs the internet.", file=sys.stderr, flush=True)
+
+
+def _bundle(frontend: Path, video: bool, *npm_options: str) -> None:
     from app.optional import MIN_NODE, node_version, npm_packages_current
 
-    if _pages_current(frontend):
-        return
     npm = shutil.which("npm")
     if not npm or node_version() < MIN_NODE:
         raise RuntimeError("Building the web pages needs Node.js 22.12 or newer: https://nodejs.org")
-    print("Building the web pages (first start and after updates only)...", flush=True)
     if not npm_packages_current(frontend):
-        subprocess.run([npm, "ci", "--no-audit", "--no-fund"], cwd=frontend, check=True)
+        subprocess.run([npm, "ci", "--no-audit", "--no-fund", *npm_options], cwd=frontend, check=True)
     # Before the build, so that a change made during it is built next time.
     made_from = {f.relative_to(frontend.parent).as_posix(): _digest(f) for f in _page_sources(frontend)}
-    if video is False:
+    if not video:
         made_from["_video"] = False
-        subprocess.run([npm, "run", "bundle"], cwd=frontend, check=True,
-                       env={**os.environ, "MSP_NO_VIDEO": "1"})
-    else:
-        subprocess.run([npm, "run", "bundle"], cwd=frontend, check=True)
+    subprocess.run([npm, "run", "bundle", "--", "--outDir", NEW_PAGES, "--emptyOutDir"], cwd=frontend,
+                   check=True, env={**os.environ, "MSP_NO_VIDEO": "" if video else "1"})
+    _publish(frontend / NEW_PAGES, frontend / "dist")
     (frontend / "dist" / BUILT_FROM).write_text(json.dumps(made_from, indent=1), encoding="utf-8")
+
+
+def _publish(new: Path, dist: Path) -> None:
+    """Move finished pages to where the app serves them. index.html names the
+    other files and is replaced in one step after them, so whenever this stops,
+    the app has either the old pages or the new ones, never a part of them."""
+    files = {f.relative_to(new) for f in new.rglob("*") if f.is_file()}
+    index = Path("index.html")
+    if index not in files:
+        raise RuntimeError("the build made no index.html")
+    for name in files - {index}:
+        # The name of a file in assets/ has a hash of its content: the old pages keep theirs.
+        if _digest(dist / name) != _digest(new / name):
+            (dist / name).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(new / name, dist / name)
+    os.replace(new / index, dist / index)
+    for file in [f for f in dist.rglob("*") if f.is_file()]:
+        if file.relative_to(dist) not in files:
+            try:
+                file.unlink()
+            except OSError:  # in use; it does no harm and goes next time
+                pass
+    shutil.rmtree(new, ignore_errors=True)
 
 
 def cmd_serve(args: argparse.Namespace) -> int:

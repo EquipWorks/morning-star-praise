@@ -21,18 +21,18 @@ Each photo was scaled and cropped to 1920×1080. The `motion_landscape_*.mp4` fi
 
 ## The eight worship backgrounds
 
-Chosen for their open license: CC0 or Public domain on Wikimedia Commons. Each was scaled and cropped to 1920×1080.
+Chosen for their open license on Wikimedia Commons: CC0, public domain or CC BY. Each was scaled and cropped to 1920×1080.
 
 | File | Photo | Author | License |
 |---|---|---|---|
 | `worship_dusk_07.jpg` | [Blue dusk in the mountains (Unsplash).jpg](https://commons.wikimedia.org/wiki/File:Blue_dusk_in_the_mountains_(Unsplash).jpg) | Dave Edgar dedgar | [CC0](https://creativecommons.org/publicdomain/zero/1.0/) |
 | `worship_forest_08.jpg` | [Forest path in Scotland (Unsplash).jpg](https://commons.wikimedia.org/wiki/File:Forest_path_in_Scotland_(Unsplash).jpg) | Alex Holyoake stairhopper | [CC0](https://creativecommons.org/publicdomain/zero/1.0/) |
-| `worship_mountain_03.jpg` | [Silver Peak Range (32521141352).jpg](https://commons.wikimedia.org/wiki/File:Silver_Peak_Range_(32521141352).jpg) | BLM Nevada | [Public domain](https://commons.wikimedia.org/wiki/Commons:Public_domain) |
+| `worship_mountain_03.jpg` | [Silver Peak Range (32521141352).jpg](https://commons.wikimedia.org/wiki/File:Silver_Peak_Range_(32521141352).jpg) | Chip Carroon / BLM Nevada | [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/) |
 | `worship_ocean_05.jpg` | [Ice blue waves (Unsplash).jpg](https://commons.wikimedia.org/wiki/File:Ice_blue_waves_(Unsplash).jpg) | Ahmed Radwan ahmedrad | [CC0](https://creativecommons.org/publicdomain/zero/1.0/) |
 | `worship_sky_04.jpg` | [Strong wind in the Alaska Range carves dramatic clouds (2d85b21c-1dd8-b71c-07ef-1eed9ab80987).jpg](https://commons.wikimedia.org/wiki/File:Strong_wind_in_the_Alaska_Range_carves_dramatic_clouds_(2d85b21c-1dd8-b71c-07ef-1eed9ab80987).jpg) | Jacob W. Frank | [Public domain](https://commons.wikimedia.org/wiki/Commons:Public_domain) |
 | `worship_stars_06.jpg` | [Stars and Milky Way over Åbyfjorden 2.jpg](https://commons.wikimedia.org/wiki/File:Stars_and_Milky_Way_over_%C3%85byfjorden_2.jpg) | W.carter | [CC0](https://creativecommons.org/publicdomain/zero/1.0/) |
 | `worship_sunrise_02.jpg` | [A Cloudy Sunrise (Unsplash).jpg](https://commons.wikimedia.org/wiki/File:A_Cloudy_Sunrise_(Unsplash).jpg) | Rajiv Bajaj rajiv63 | [CC0](https://creativecommons.org/publicdomain/zero/1.0/) |
-| `worship_sunset_01.jpg` | [Sunset sky water.jpg](https://commons.wikimedia.org/wiki/File:Sunset_sky_water.jpg) | unknown | [CC0](https://creativecommons.org/publicdomain/zero/1.0/) |
+| `worship_sunset_01.jpg` | [Sunset over Lake Ondozero from Laidashari Island.jpg](https://commons.wikimedia.org/wiki/File:Sunset_over_Lake_Ondozero_from_Laidashari_Island.jpg) | Vsatinet | [CC0](https://creativecommons.org/publicdomain/zero/1.0/) |
 
 ## Videos from Pexels
 

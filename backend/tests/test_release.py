@@ -1,12 +1,15 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Leo Song
 """The release package: built pages, version numbers and the Mac service."""
+import importlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
 import tomllib
+import zipfile
 from pathlib import Path
 
 import pytest
@@ -29,15 +32,19 @@ def project(tmp_path, monkeypatch):
     (tmp_path / "remotion" / "src" / "WorshipVideo.tsx").write_text("video")
     builds = []
 
-    def bundle(command, cwd, check, env=None):
-        shutil.rmtree(cwd / "dist", ignore_errors=True)  # as Vite does
-        (cwd / "dist").mkdir()
-        (cwd / "dist" / "index.html").write_text("built")
-        builds.append(command)
+    def bundle(command, cwd, check, env):
+        pages = cwd / command[command.index("--outDir") + 1]
+        assert pages != cwd / "dist"  # Vite empties its folder first
+        shutil.rmtree(pages, ignore_errors=True)
+        (pages / "assets").mkdir(parents=True)
+        builds.append("without video" if env["MSP_NO_VIDEO"] else "whole")
+        (pages / "assets" / f"{len(builds)}.js").write_text(builds[-1])
+        (pages / "index.html").write_text(f"build {len(builds)}")
 
     monkeypatch.setattr(cli.shutil, "which", lambda name: name)
     monkeypatch.setattr(optional, "node_version", lambda: (22, 12))
     monkeypatch.setattr(optional, "npm_packages_current", lambda folder: True)
+    monkeypatch.setattr(optional, "is_installed", lambda extra: True)
     monkeypatch.setattr(cli.subprocess, "run", bundle)
     cli._build_pages(frontend)
     assert len(builds) == 1
@@ -87,48 +94,189 @@ def test_pages_built_with_npm_are_judged_by_time(project):
     assert len(builds) == 2
 
 
-def test_pages_built_without_the_video_part_wait_for_node(project, monkeypatch):
-    """The ZIP's pages carry no Remotion code; Node.js changes that by itself."""
+@pytest.fixture
+def unzipped(project):
+    """The pages as the release ZIP has them, without the video part."""
     frontend, builds = project
-    (frontend / "src" / "App.tsx").write_text("changed")  # make the pages stale
-    cli._build_pages(frontend, video=False)  # the fixture has Node.js (22, 12)
-    assert len(builds) == 2
-    made_from = json.loads((frontend / "dist" / cli.BUILT_FROM).read_text(encoding="utf-8"))
-    assert made_from["_video"] is False
-    # Without Node.js the pages stay as they are: nothing is rebuilt, nothing fails.
-    monkeypatch.setattr(optional, "node_version", lambda: (0, 0))
+    (frontend / "dist" / "index.html").unlink()
+    cli._build_pages(frontend, video=False)
+    assert builds.pop() == "without video"
+    builds.clear()
+    return frontend, builds
+
+
+def _served(frontend):
+    """What the app serves: every file but the list of sources."""
+    dist = frontend / "dist"
+    return {f.relative_to(dist).as_posix(): f.read_text() for f in dist.rglob("*")
+            if f.is_file() and f.name != cli.BUILT_FROM}
+
+
+@pytest.mark.parametrize("missing", ["Node.js", "the Python part", "Remotion"])
+def test_someone_who_only_makes_slides_gets_no_video_part(unzipped, monkeypatch, missing):
+    """Node.js may be here for something else. A build would need the internet
+    and install Remotion packages that nobody asked for."""
+    frontend, builds = unzipped
+    before = _served(frontend)
+    if missing == "Node.js":
+        monkeypatch.setattr(optional, "node_version", lambda: (0, 0))
+    elif missing == "the Python part":
+        monkeypatch.setattr(optional, "is_installed", lambda extra: extra != "video")
+    else:
+        monkeypatch.setattr(optional, "npm_packages_current", lambda folder: folder.name != "remotion")
+    monkeypatch.setattr(cli.subprocess, "run", lambda *a, **k: pytest.fail("nothing may be installed or built"))
     cli._build_pages(frontend)
-    assert len(builds) == 2
-    # With Node.js the pages are rebuilt whole, with the video part, and stay whole.
-    monkeypatch.setattr(optional, "node_version", lambda: (22, 12))
-    cli._build_pages(frontend)
-    assert len(builds) == 3
-    made_from = json.loads((frontend / "dist" / cli.BUILT_FROM).read_text(encoding="utf-8"))
-    assert "_video" not in made_from
-    cli._build_pages(frontend)
-    assert len(builds) == 3
+    assert (_served(frontend), builds) == (before, [])
 
 
-def _load_build_release():
-    """The release script, which is not a package of the app."""
-    import importlib.util
+def test_the_video_part_is_added_once_it_is_installed(unzipped):
+    frontend, builds = unzipped
+    for _ in range(2):
+        cli._build_pages(frontend)
+        assert builds == ["whole"]
+    assert _served(frontend) == {"index.html": "build 1", "assets/1.js": "whole"}  # and nothing old
+    assert "_video" not in json.loads((frontend / "dist" / cli.BUILT_FROM).read_text(encoding="utf-8"))
 
-    spec = importlib.util.spec_from_file_location("build_release", ROOT / "scripts" / "build_release.py")
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
+
+@pytest.mark.parametrize("fails", ["no npm", "npm ci", "halfway through the build", "no index.html", "copying"])
+def test_the_app_starts_with_the_pages_it_has_if_the_video_part_cannot_be_added(
+        unzipped, monkeypatch, capsys, fails):
+    frontend, builds = unzipped
+    before = _served(frontend)
+    bundle = cli.subprocess.run
+
+    def broken(command, cwd, check, env=None):
+        if fails == "npm ci":
+            assert command[1] == "ci"
+            raise subprocess.CalledProcessError(1, command)
+        bundle(command, cwd, check, env)
+        if fails == "copying":
+            return
+        (cwd / cli.NEW_PAGES / "index.html").unlink()
+        if fails == "halfway through the build":
+            raise subprocess.CalledProcessError(1, command)
+
+    def full_disk(source, target):
+        target.write_text("half")
+        raise OSError("disk full")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(cli.subprocess, "run", broken)
+        if fails == "no npm":
+            patch.setattr(cli.shutil, "which", lambda name: None)
+        if fails == "npm ci":
+            patch.setattr(optional, "npm_packages_current", lambda folder: folder.name == "remotion")
+        if fails == "copying":
+            patch.setattr(cli.shutil, "copyfile", full_disk)
+        cli._build_pages(frontend)
+    assert "Warning: the video preview could not be added" in capsys.readouterr().err
+    # Everything the old index.html names is there, unchanged.
+    assert before.items() <= _served(frontend).items()
+
+    builds.clear()
+    cli._build_pages(frontend)  # the next start
+    assert builds == ["whole"]
+    assert _served(frontend) == {"index.html": "build 1", "assets/1.js": "whole"}
 
 
-def test_release_refuses_remotion_code_in_the_pages(project):
-    """The ZIP is for people who only make slides: it may not carry Remotion code."""
-    build_release = _load_build_release()
-    dist = project[0] / "dist"
-    build_release.refuse_remotion_code(dist)  # the fixture's pages carry none of it
-    for signature in build_release.REMOTION_SIGNATURES:
-        (dist / "chunk.js").write_bytes(signature)
-        with pytest.raises(SystemExit, match="Remotion code"):
-            build_release.refuse_remotion_code(dist)
-        (dist / "chunk.js").unlink()
+def test_changed_source_that_cannot_be_built_still_stops(project, monkeypatch):
+    """Someone who changes the pages must not keep seeing the old ones."""
+    frontend, _ = project
+    (frontend / "src" / "App.tsx").write_text("changed")
+    monkeypatch.setattr(cli.shutil, "which", lambda name: None)
+    with pytest.raises(RuntimeError, match="needs Node.js"):
+        cli._build_pages(frontend)
+
+
+@pytest.fixture
+def scripts(monkeypatch):
+    """Loads a file of scripts/, which are not a package of the app."""
+    monkeypatch.syspath_prepend(str(ROOT / "scripts"))
+    return importlib.import_module
+
+
+REMOTION = "a.AbsoluteFill()"
+
+
+@pytest.fixture
+def release(tmp_path, monkeypatch, scripts):
+    """build_release.main() with a small project. The build is replaced by one
+    that leaves Remotion code unless it is asked for pages without video."""
+    script = scripts("build_release")
+    pages = {"assets/index.js": "slides()", "index.html": "app", "third-party-licenses.md": "## react - 19 (MIT)\n"}
+
+    def build(frontend, video=True):
+        for name, text in pages.items():
+            (frontend / "dist" / name).parent.mkdir(parents=True, exist_ok=True)
+            (frontend / "dist" / name).write_text(text)
+        if video:
+            (frontend / "dist/assets/video.js").write_text(REMOTION)
+
+    def unpack(folder):
+        for name in ("tailwindcss/LICENSE", "vite/LICENSE.md"):
+            file = folder / "frontend/node_modules" / name
+            file.parent.mkdir(parents=True)
+            file.write_text("MIT")
+        return set()
+
+    monkeypatch.setattr(script, "_build_pages", build)
+    monkeypatch.setattr(script, "unpack_commit", unpack)
+    monkeypatch.setattr(script, "git", lambda command, *args: {"status": "", "log": "1800000000", "rev-parse": "abc"}[command])
+    monkeypatch.setattr(sys, "argv", ["build_release.py", "-o", str(tmp_path / "release")])
+    return script, pages, tmp_path / "release"
+
+
+def test_release_is_built_without_the_video_part(release):
+    script, _, folder = release
+    script.main()
+    package, = folder.glob("*.zip")
+    with zipfile.ZipFile(package) as z:
+        assert sorted(name.partition("/")[2] for name in z.namelist()) == [
+            "THIRD-PARTY-LICENSES.md", "frontend/dist/assets/index.js", "frontend/dist/index.html"]
+
+
+@pytest.mark.parametrize("file, text, message", [
+    ("assets/index.js", REMOTION, "contains Remotion code"),
+    # A small import may leave none of the strings, but Vite still lists its package.
+    ("third-party-licenses.md", "## remotion - 4.0.552 (SEE LICENSE IN LICENSE.md)\n", "license list"),
+])
+def test_release_with_remotion_code_is_not_made(release, file, text, message):
+    script, pages, folder = release
+    pages[file] = text
+    with pytest.raises(SystemExit, match=message):
+        script.main()
+    assert not folder.exists()
+
+
+def test_remotion_code_is_recognized(scripts):
+    check = scripts("remotion_check")
+    react = "## react - 19.2.5 (MIT)\n"
+    check.refuse_remotion_code([("index.js", b"slides()")], react)
+    for signature in check.REMOTION_SIGNATURES:
+        with pytest.raises(SystemExit, match="contains Remotion code"):
+            check.refuse_remotion_code([("index.js", b"slides()"), ("chunk.js", b"x" + signature)], react)
+    for package in ("remotion", "@remotion/player", "mediabunny"):
+        with pytest.raises(SystemExit, match="license list"):
+            check.refuse_remotion_code([("index.js", b"slides()")], f"{react}## {package} - 4.0.552 (MIT)\n")
+
+
+@pytest.mark.parametrize("pages", [[], [("index.html", b"app")]])
+def test_pages_without_javascript_are_not_taken_for_clean(scripts, pages):
+    with pytest.raises(SystemExit, match="no JavaScript"):
+        scripts("remotion_check").refuse_remotion_code(pages, "")
+
+
+@pytest.mark.parametrize("script, licenses, message", [
+    (REMOTION, "", "contains Remotion code"), ("slides()", "## remotion - 4.0.552 (MIT)\n", "license list")])
+def test_the_finished_zip_is_searched_before_it_is_tried(tmp_path, monkeypatch, scripts, script, licenses, message):
+    try_release = scripts("try_release")
+    with zipfile.ZipFile(tmp_path / "msp.zip", "w") as z:
+        z.writestr("msp/frontend/dist/assets/index.js", script)
+        z.writestr("msp/THIRD-PARTY-LICENSES.md", licenses)
+    monkeypatch.setattr(sys, "argv", ["try_release.py", str(tmp_path)])
+    monkeypatch.setattr(try_release, "without_node", lambda: pytest.fail("the ZIP was not searched"))
+    with pytest.raises(SystemExit, match=message):
+        try_release.main()
 
 
 def test_every_bundled_background_says_where_it_came_from():
@@ -146,6 +294,55 @@ def test_every_bundled_background_says_where_it_came_from():
         assert entry.get("source") or file.name in credits, (
             f"{file.name} has no source: metadata.json does not say where it came from "
             "and CREDITS.md does not name it")
+
+
+ALLOWED_LICENSE = re.compile(r"CC0|Public domain|CC BY(-SA)? \d\.\d")
+
+
+def _check_credit(name: str, entry: dict, credits: str) -> None:
+    """The picture names its author, an open license and its page, and
+    CREDITS.md says the same in one row."""
+    author, license, page = (entry.get(f"source_{key}", "") for key in ("author", "license", "page"))
+    assert author and "unknown" not in author.lower(), f"{name} has no author"
+    assert ALLOWED_LICENSE.fullmatch(license), f"{name} has no allowed license: {license!r}"
+    assert re.match(r"https://[^/]+/.", page), f"{name} has no source page"
+    row = next((line for line in credits.splitlines() if line.startswith(f"| `{name}` |")), "")
+    assert all(part in row for part in (f"]({page}) |", f"| {author} |", f"| [{license}](")), (
+        f"{name} has no matching row in CREDITS.md")
+
+
+def _worship_credits() -> tuple[dict, str]:
+    from app.services.background_service import load_metadata
+
+    meta = load_metadata()
+    names = sorted(file.name for file in settings.BACKGROUNDS_DIR.glob("worship_*"))
+    assert len(names) >= 8
+    return ({name: meta.get(name) or {} for name in names},
+            (settings.BACKGROUNDS_DIR / "CREDITS.md").read_text(encoding="utf-8"))
+
+
+def test_every_worship_picture_has_an_author_and_an_open_license():
+    entries, credits = _worship_credits()
+    for name, entry in entries.items():
+        _check_credit(name, entry, credits)
+
+
+@pytest.mark.parametrize("change, message", [
+    ({"source_author": ""}, "no author"),
+    ({"source_author": "Unknown author"}, "no author"),
+    ({"source_author": "Someone else"}, "no matching row"),
+    ({"source_license": ""}, "no allowed license"),
+    ({"source_license": "CC BY-NC 4.0"}, "no allowed license"),
+    ({"source_license": "CC BY-SA 4.0"}, "no matching row"),
+    ({"source_page": ""}, "no source page"),
+    ({"source_page": "https://example.org/other"}, "no matching row"),
+    (None, "no matching row"),  # CREDITS.md does not name the picture
+])
+def test_a_missing_or_different_credit_is_noticed(change, message):
+    entries, credits = _worship_credits()
+    for name, entry in entries.items():
+        with pytest.raises(AssertionError, match=message):
+            _check_credit(name, {**entry, **(change or {})}, credits if change else credits.replace(name, ""))
 
 
 def test_every_version_number_is_the_same():
