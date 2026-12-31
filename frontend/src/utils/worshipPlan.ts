@@ -1,13 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Leo Song
-import type { AnalyzedSlide, AnalyzedStanzaOccurrence, WorshipPlanResponse } from '../api/client';
+import type {
+  AnalysisDoubts, AnalyzedSlide, AnalyzedStanzaOccurrence, WorshipPlanResponse,
+} from '../api/client';
 
 /** What "Analyze" showed, from the plan it left on the server. Matches the
  *  answer of `_analyze_sync` in backend/app/routers/videos.py. */
 export function analyzedFromPlan(
   plan: WorshipPlanResponse['plan'],
-): { slides: AnalyzedSlide[]; occurrences: AnalyzedStanzaOccurrence[] } {
+): { slides: AnalyzedSlide[]; occurrences: AnalyzedStanzaOccurrence[]; doubts: AnalysisDoubts } {
   return {
+    doubts: { missing_lyrics: plan.missing_lyrics, weak_slides: plan.weak_slides },
     occurrences: plan.occurrences,
     slides: plan.timed.map((slide, i) => ({
       text: slide.text,

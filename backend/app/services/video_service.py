@@ -27,12 +27,13 @@ import uuid
 from collections import Counter
 from dataclasses import dataclass, field
 from difflib import SequenceMatcher
+from itertools import groupby
 from pathlib import Path
 from typing import Callable, Optional
 
 from app.config import settings
 from app.optional import npm_ci_command, require
-from app.services.chinese_service import is_cjk_char
+from app.services.chinese_service import convert_chinese, is_cjk_char
 
 logger = logging.getLogger(__name__)
 
@@ -562,6 +563,12 @@ def background_groups_for_chunks(
     return result
 
 
+# Below this score the letters of any two English verses can match by chance
+# (up to 0.45 between verses of different hymns), so a small lead says nothing.
+_UNCLEAR_SCORE = 0.5
+_NEAR_TIE = 0.05
+
+
 def identify_stanza_sequence(
     stanzas: list[str],
     whisper_words: list[WhisperWord],
@@ -572,7 +579,8 @@ def identify_stanza_sequence(
     Greedy: walks through whisper's char stream and, at each position, tries
     every stanza and picks the one whose first-k chars best match starting
     here. Advances past the matched region, repeats. A stanza may be chosen
-    multiple times (e.g. chorus → chorus → chorus).
+    multiple times (e.g. chorus → chorus → chorus). When the match is unclear
+    and the next stanza as written is about as good, that one is taken.
 
     Returns the occurrences in time order. If no stanza matches anywhere,
     returns a single dummy occurrence covering the whole audio with the
@@ -595,6 +603,8 @@ def identify_stanza_sequence(
 
     while pos < n_whisper:
         best: tuple[int, int, int, float] | None = None  # (sidx, start, end, score)
+        next_sidx = max((r.stanza_idx for r in results), default=-1) + 1
+        as_written: tuple[int, int, int, float] | None = None
         for sidx in non_empty_stanza_idxs:
             s = stanza_strs[sidx]
             slen = len(s)
@@ -637,12 +647,17 @@ def identify_stanza_sequence(
                 if first_a > max(slen * 0.35, 6):
                     continue
             effective_score = score - start_offset_penalty
+            found = (sidx, pos + first_a, pos + last_a, effective_score)
             if best is None or effective_score > best[3]:
-                best = (sidx, pos + first_a, pos + last_a, effective_score)
+                best = found
+            if sidx == next_sidx:
+                as_written = found
 
         if best is None:
             pos += 1
             continue
+        if as_written and best[3] < _UNCLEAR_SCORE and best[3] - as_written[3] <= _NEAR_TIE:
+            best = as_written
 
         sidx, w_start_idx, w_end_idx, score = best
         w_end_idx = min(max(w_end_idx, w_start_idx + 1), n_whisper)
@@ -1127,6 +1142,181 @@ class AudioPlan:
     # GET /plan and the render step can read without rebuilding the O(n²)
     # alignment. Cleared by /rerender when timing overrides change.
     karaoke_units: list[list[dict]] = field(default_factory=list)
+    # Slides that fit the recording only weakly, see find_weak_slides. Kept
+    # from the analysis: moving a slide does not change what was heard.
+    weak_slides: list[int] = field(default_factory=list)
+
+
+# Chosen from seven recordings. Lyrics against a stretch of another song share
+# up to 0.24 of the words. Verses shown in the right place: from 0.31 (Mandarin
+# congregations, one at 0.27) and from 0.72 (clear English). Two choirs with
+# echo: 0.05 to 0.52, where the ones below 0.3 are wrong, misplaced or hardly
+# recognised.
+_WEAK_WORDS = 0.3
+# Spelling ("Hallelujah", "Alleluia") may hide a word that was heard. Letters of
+# the wrong slides matched up to 0.54.
+_WEAK_LETTERS = 0.6
+# A slide can hold the end of a verse that is sung and one that is not. In the
+# verses that are sung, any 15 words in a row matched from 0.2 on; in the ones
+# that are not, down to 0.
+_STRETCH = 15
+_STRETCH_UNHEARD = 0.1
+# Words, or Chinese characters, that are enough to judge slides by.
+_ENOUGH_WORDS = 20
+
+
+def _sung_units(text: str) -> tuple[list[str], list[str]]:
+    """The Chinese characters and the words in Latin letters, ready to compare."""
+    characters: list[str] = []
+    words: list[str] = []
+    word = ""
+    for ch in convert_chinese(text, "simplified") + " ":
+        if ch in "'’":
+            continue
+        normalized = _normalize_for_alignment(ch)
+        if normalized and not is_cjk_char(ch):
+            word += normalized
+            continue
+        if word:
+            words.append(word)
+            word = ""
+        if normalized:
+            characters.append(normalized)
+    return characters, words
+
+
+def _found(wanted: list[str] | str, heard: list[str] | str) -> list[bool]:
+    found = [False] * len(wanted)
+    for _, at, n in SequenceMatcher(a=heard, b=wanted, autojunk=False).get_matching_blocks():
+        found[at:at + n] = [True] * n
+    return found
+
+
+def _compare_with_heard(texts: list[str], heard: str) -> tuple[bool, list[tuple[int, bool]]]:
+    """Whether the texts fit what was heard, and for each of their words the
+    index of its text and whether it was heard.
+
+    Bilingual lyrics are sung in one language, so the better one counts.
+    """
+    by_text = [_sung_units(text) for text in texts]
+    characters, words = ([u for units in by_text for u in units[k]] for k in (0, 1))
+    heard_characters, heard_words = _sung_units(heard)
+    best: tuple[bool, list[tuple[int, bool]]] = (True, [])
+    best_share = -1.0
+    for k, units, heard_units, other in (
+        (0, characters, heard_characters, words), (1, words, heard_words, characters),
+    ):
+        # A number or an "Amen" says little about the verse around it.
+        if not units or len(units) * 4 < len(other):
+            continue
+        found = _found(units, heard_units)
+        share = sum(found) / len(units)
+        fits = share >= _WEAK_WORDS
+        if not fits and k == 1:
+            letters = _found("".join(words), "".join(heard_words))
+            if sum(letters) / len(letters) >= _WEAK_LETTERS:
+                fits, found, share = True, [True] * len(words), 1.0
+        if share > best_share:
+            text_of = [i for i, units in enumerate(by_text) for _ in units[k]]
+            best, best_share = (fits, list(zip(text_of, found))), share
+    return best
+
+
+def _slides_of_occurrences(plan: AudioPlan) -> list[list[int]]:
+    """The slides of each time a stanza is sung. One stanza always gives the
+    same number of slides, also when it is sung twice in a row."""
+    if not plan.occurrences:
+        # Nothing was matched: the lyrics are shown as written. Plans that
+        # merely lack the occurrences have stanza numbers.
+        unmatched = plan.chunk_stanza_idx and all(i == -1 for i in plan.chunk_stanza_idx)
+        return [list(range(len(plan.timed)))] if unmatched else []
+    groups: list[list[int]] = []
+    slide = 0
+    for stanza_idx, run in groupby(o.stanza_idx for o in plan.occurrences):
+        times = len(list(run))
+        slides = []
+        while slide < len(plan.chunk_stanza_idx) and plan.chunk_stanza_idx[slide] == stanza_idx:
+            slides.append(slide)
+            slide += 1
+        size = max(1, len(slides) // times)
+        groups += [slides[i:i + size] for i in range(0, len(slides), size)]
+    return groups
+
+
+def _pieces_to_judge(plan: AudioPlan, slides: list[int]) -> list[list[int]]:
+    """A slide of a few words may well be misheard completely between slides
+    that are right, so short ones are judged with the slides after them. Longer
+    ones are judged alone: one stanza can hold a whole song."""
+    pieces: list[list[int]] = [[]]
+    size = 0
+    for i in slides:
+        if size >= _ENOUGH_WORDS:
+            pieces.append([])
+            size = 0
+        pieces[-1].append(i)
+        size += max(len(units) for units in _sung_units(plan.timed[i].text))
+    if size < _ENOUGH_WORDS and len(pieces) > 1:
+        rest = pieces.pop()
+        pieces[-1] += rest
+    return pieces
+
+
+def find_weak_slides(plan: AudioPlan) -> list[int]:
+    """Slides whose lyrics hardly occur in what was heard while they are shown."""
+    if len(plan.chunk_stanza_idx) != len(plan.timed):
+        return []
+    weak: set[int] = set()
+    for occurrence in _slides_of_occurrences(plan):
+        # Every word of the stanza: its slide, and whether it was heard.
+        stanza: list[tuple[int, bool]] = []
+        for slides in _pieces_to_judge(plan, occurrence):
+            first, last = plan.timed[slides[0]], plan.timed[slides[-1]]
+            start = first.sung_start if first.sung_start is not None else first.start
+            end = last.sung_end if last.sung_end is not None else last.end
+            heard = " ".join(
+                w.text for w in plan.whisper_words
+                if start - 1.0 <= (w.start + w.end) / 2 <= end + 1.0
+            )
+            fits, found = _compare_with_heard([plan.timed[i].text for i in slides], heard)
+            if not fits:
+                weak.update(slides)
+            stanza += [(slides[i], was_heard) for i, was_heard in found]
+        for at in range(len(stanza) - _STRETCH + 1):
+            stretch = stanza[at:at + _STRETCH]
+            if sum(found for _, found in stretch) < _STRETCH * _STRETCH_UNHEARD:
+                counts = Counter(slide for slide, _ in stretch)
+                weak.update(slide for slide, n in counts.items() if n * 3 >= _STRETCH)
+    return sorted(weak)
+
+
+_TIMES_MARK_RE = re.compile(r"\s*[(（\[]?\s*(?:[x×]\s*\d+|\d+\s*[x×])\s*[)）\]]?\s*$", re.IGNORECASE)
+
+
+def missing_lyrics(plan: AudioPlan) -> list[tuple[int, str]]:
+    """Given stanzas with lines that are on no slide: the index and the first
+    such line. That is the first line of a verse, but the changed one of a
+    chorus that is written again with other words. Labels are not sung."""
+    if not plan.chunk_stanza_idx or -1 in plan.chunk_stanza_idx:
+        return []
+    from app.services.ocr_service import _names_a_verse
+
+    shown = {i for i in plan.chunk_stanza_idx if i < len(plan.stanzas)}
+
+    def plain(text: str) -> str:
+        return "".join(_meaningful_chars(convert_chinese(text, "simplified")))
+
+    shown_texts = [plain(plan.stanzas[i]) for i in shown]
+    missing: list[tuple[int, str]] = []
+    for i, stanza in enumerate(plan.stanzas):
+        if i in shown:
+            continue
+        for line in stanza.split("\n"):
+            words = _TIMES_MARK_RE.sub("", line)
+            if _names_a_verse(words) or any(plain(words) in text for text in shown_texts):
+                continue
+            missing.append((i, line))
+            break
+    return missing
 
 
 def plan_to_dict(plan: AudioPlan) -> dict:
@@ -1163,6 +1353,7 @@ def plan_to_dict(plan: AudioPlan) -> dict:
             for tc in plan.timed
         ],
         "karaoke_units": plan.karaoke_units,
+        "weak_slides": plan.weak_slides,
     }
 
 
@@ -1213,6 +1404,7 @@ def plan_from_dict(d: dict) -> AudioPlan:
     )
     if migrated_groups:
         plan.chunk_background_group = migrated_groups
+    plan.weak_slides = d["weak_slides"] if "weak_slides" in d else find_weak_slides(plan)
     return plan
 
 
@@ -1438,9 +1630,12 @@ def finalize_plan_timings(
             curve_cache=curve_cache,
         )
         _snap_slides_to_gaps(timed, plan.whisper_words)
+    analyzed = not plan.timed
     apply_display_timing_rules(timed, plan.audio_duration, lead_sec=lead_sec)
     plan.intro_end = timed[0].start if timed else 0.0
     plan.timed = timed
+    if analyzed:
+        plan.weak_slides = find_weak_slides(plan)
     return timed
 
 

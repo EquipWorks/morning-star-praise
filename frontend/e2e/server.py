@@ -107,6 +107,10 @@ def _draw_score(*args, **kwargs) -> list:
     return pages
 
 
+# What is sung to lyrics that differ from it, fed by /e2e/plant-video.
+_HEARD: dict[str, str] = {}
+
+
 def _fake_transcribe(audio_path, language=None, on_progress=None, initial_prompt=None):
     """Stands in for faster-whisper, which the browser tests do not install:
     the lyrics the user gave are the transcript — one word per second."""
@@ -114,7 +118,8 @@ def _fake_transcribe(audio_path, language=None, on_progress=None, initial_prompt
 
     words = []
     at = 0.0
-    for token in (initial_prompt or "").split():
+    lyrics = initial_prompt or ""
+    for token in _HEARD.get(lyrics, lyrics).split():
         words.append(WhisperWord(text=token, start=at, end=at + 1.0))
         at += 1.0
     return words, max(at, 1.0)
@@ -263,6 +268,7 @@ def main() -> None:
         @app.post("/e2e/plant-video")
         async def plant_video(
             title: str = Form(...), lyrics: str = Form(...), snapshot: str = Form("{}"),
+            heard: str = Form(""),
         ):
             """Test-only: a finished video analysis with its Songs Library row,
             planted through the real analyze and record code, so the browser
@@ -273,6 +279,8 @@ def main() -> None:
             from app.routers import videos as videos_router
             from app.services import library_service
 
+            if heard:
+                _HEARD[lyrics] = heard
             analysis_id = uuid.uuid4().hex
             analysis_dir = videos_router.ANALYSIS_ROOT / analysis_id
             analysis_dir.mkdir(parents=True, exist_ok=True)
