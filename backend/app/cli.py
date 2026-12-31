@@ -14,10 +14,12 @@ import json
 import os
 import re
 import shutil
+import signal
 import socket
 import subprocess
 import sys
 import threading
+import time
 import webbrowser
 from pathlib import Path
 from typing import NoReturn
@@ -25,6 +27,7 @@ from typing import NoReturn
 EXIT_BAD_INPUT = 2
 EXIT_NEEDS_REVIEW = 3
 BUILT_FROM = "built-from.json"  # in frontend/dist
+ADD_VIDEO_LIMIT = 120  # seconds
 NEW_PAGES = "node_modules/.tmp/pages"  # in frontend: where Vite builds, never served
 
 
@@ -227,30 +230,58 @@ def _build_pages(frontend: Path, video: bool = True) -> None:
         print("Building the web pages (first start and after updates only)...", flush=True)
         _bundle(frontend, video)
     elif video and _can_add_video(frontend):
-        print("Adding the video preview to the web pages (once)...", flush=True)
+        print(f"Adding the video preview to the web pages (once, at most {ADD_VIDEO_LIMIT // 60} minutes)...",
+              flush=True)
         try:
-            # Someone may be waiting to make slides without the internet, so do not try for long.
-            _bundle(frontend, video, "--fetch-retries=1", "--fetch-retry-mintimeout=1000")
+            # Someone may be waiting to make slides without the internet, or with one that
+            # never answers. npm keeps what it has downloaded for the next try.
+            _bundle(frontend, video, ADD_VIDEO_LIMIT)
         except (OSError, RuntimeError, subprocess.SubprocessError) as exc:
-            reason = "npm failed, see above" if isinstance(exc, subprocess.CalledProcessError) else exc
+            reason = ("npm failed, see above" if isinstance(exc, subprocess.CalledProcessError)
+                      else "it took too long" if isinstance(exc, subprocess.TimeoutExpired) else exc)
             print(f"Warning: the video preview could not be added ({reason}). Everything else works. "
-                  "The next start tries again; it needs the internet.", file=sys.stderr, flush=True)
+                  "The next start tries again; it may need the internet.", file=sys.stderr, flush=True)
 
 
-def _bundle(frontend: Path, video: bool, *npm_options: str) -> None:
+def _run(command: list[str], cwd: Path, env: dict[str, str] | None = None, limit: float | None = None) -> None:
+    """Run a program that must succeed, for at most ``limit`` seconds. npm starts
+    other programs, which subprocess.run would leave running after that time."""
+    if limit is None:
+        subprocess.run(command, cwd=cwd, env=env, check=True)
+        return
+    process = subprocess.Popen(command, cwd=cwd, env=env, stdin=subprocess.DEVNULL,
+                               start_new_session=sys.platform != "win32")
+    try:
+        code = process.wait(max(limit, 0))
+    except BaseException:  # Ctrl+C as well
+        if sys.platform == "win32":
+            subprocess.run(["taskkill", "/F", "/T", "/PID", str(process.pid)], capture_output=True, check=False)
+        else:
+            os.killpg(process.pid, signal.SIGKILL)
+        process.wait()
+        raise
+    if code:
+        raise subprocess.CalledProcessError(code, command)
+
+
+def _bundle(frontend: Path, video: bool, limit: float | None = None) -> None:
+    """Build the pages and serve them from now on, or stop after ``limit`` seconds."""
     from app.optional import MIN_NODE, node_version, npm_packages_current
 
     npm = shutil.which("npm")
     if not npm or node_version() < MIN_NODE:
         raise RuntimeError("Building the web pages needs Node.js 22.12 or newer: https://nodejs.org")
+    started = time.monotonic()
     if not npm_packages_current(frontend):
-        subprocess.run([npm, "ci", "--no-audit", "--no-fund", *npm_options], cwd=frontend, check=True)
+        quick = [] if limit is None else ["--fetch-retries=1", "--fetch-retry-mintimeout=1000"]
+        _run([npm, "ci", "--no-audit", "--no-fund", *quick], frontend, limit=limit)
     # Before the build, so that a change made during it is built next time.
     made_from = {f.relative_to(frontend.parent).as_posix(): _digest(f) for f in _page_sources(frontend)}
     if not video:
         made_from["_video"] = False
-    subprocess.run([npm, "run", "bundle", "--", "--outDir", NEW_PAGES, "--emptyOutDir"], cwd=frontend,
-                   check=True, env={**os.environ, "MSP_NO_VIDEO": "" if video else "1"})
+    _run([npm, "run", "bundle", "--", "--outDir", NEW_PAGES, "--emptyOutDir"], frontend,
+         {**os.environ, "MSP_NO_VIDEO": "" if video else "1"},
+         None if limit is None else limit - (time.monotonic() - started))
     _publish(frontend / NEW_PAGES, frontend / "dist")
     (frontend / "dist" / BUILT_FROM).write_text(json.dumps(made_from, indent=1), encoding="utf-8")
 

@@ -8,6 +8,7 @@ import re
 import shutil
 import subprocess
 import sys
+import time
 import tomllib
 import zipfile
 from pathlib import Path
@@ -32,7 +33,7 @@ def project(tmp_path, monkeypatch):
     (tmp_path / "remotion" / "src" / "WorshipVideo.tsx").write_text("video")
     builds = []
 
-    def bundle(command, cwd, check, env):
+    def bundle(command, cwd, env=None, limit=None):
         pages = cwd / command[command.index("--outDir") + 1]
         assert pages != cwd / "dist"  # Vite empties its folder first
         shutil.rmtree(pages, ignore_errors=True)
@@ -45,7 +46,7 @@ def project(tmp_path, monkeypatch):
     monkeypatch.setattr(optional, "node_version", lambda: (22, 12))
     monkeypatch.setattr(optional, "npm_packages_current", lambda folder: True)
     monkeypatch.setattr(optional, "is_installed", lambda extra: True)
-    monkeypatch.setattr(cli.subprocess, "run", bundle)
+    monkeypatch.setattr(cli, "_run", bundle)
     cli._build_pages(frontend)
     assert len(builds) == 1
     return frontend, builds
@@ -113,7 +114,7 @@ def _served(frontend):
 
 
 @pytest.mark.parametrize("missing", ["Node.js", "the Python part", "Remotion"])
-def test_someone_who_only_makes_slides_gets_no_video_part(unzipped, monkeypatch, missing):
+def test_someone_who_only_makes_slides_gets_no_video_part(unzipped, monkeypatch, capsys, missing):
     """Node.js may be here for something else. A build would need the internet
     and install Remotion packages that nobody asked for."""
     frontend, builds = unzipped
@@ -124,9 +125,11 @@ def test_someone_who_only_makes_slides_gets_no_video_part(unzipped, monkeypatch,
         monkeypatch.setattr(optional, "is_installed", lambda extra: extra != "video")
     else:
         monkeypatch.setattr(optional, "npm_packages_current", lambda folder: folder.name != "remotion")
-    monkeypatch.setattr(cli.subprocess, "run", lambda *a, **k: pytest.fail("nothing may be installed or built"))
+    monkeypatch.setattr(cli, "_run", lambda *a, **k: pytest.fail("nothing may be installed or built"))
+    capsys.readouterr()
     cli._build_pages(frontend)
     assert (_served(frontend), builds) == (before, [])
+    assert capsys.readouterr() == ("", "")  # not even tried
 
 
 def test_the_video_part_is_added_once_it_is_installed(unzipped):
@@ -138,18 +141,21 @@ def test_the_video_part_is_added_once_it_is_installed(unzipped):
     assert "_video" not in json.loads((frontend / "dist" / cli.BUILT_FROM).read_text(encoding="utf-8"))
 
 
-@pytest.mark.parametrize("fails", ["no npm", "npm ci", "halfway through the build", "no index.html", "copying"])
+@pytest.mark.parametrize("fails", ["no npm", "npm ci", "no answer", "halfway through the build", "no index.html", "copying"])
 def test_the_app_starts_with_the_pages_it_has_if_the_video_part_cannot_be_added(
         unzipped, monkeypatch, capsys, fails):
     frontend, builds = unzipped
     before = _served(frontend)
-    bundle = cli.subprocess.run
+    bundle = cli._run
 
-    def broken(command, cwd, check, env=None):
+    def broken(command, cwd, env=None, limit=None):
+        assert 0 < limit <= cli.ADD_VIDEO_LIMIT
+        if fails == "no answer":
+            raise subprocess.TimeoutExpired(command, limit)
         if fails == "npm ci":
             assert command[1] == "ci"
             raise subprocess.CalledProcessError(1, command)
-        bundle(command, cwd, check, env)
+        bundle(command, cwd, env)
         if fails == "copying":
             return
         (cwd / cli.NEW_PAGES / "index.html").unlink()
@@ -161,7 +167,7 @@ def test_the_app_starts_with_the_pages_it_has_if_the_video_part_cannot_be_added(
         raise OSError("disk full")
 
     with monkeypatch.context() as patch:
-        patch.setattr(cli.subprocess, "run", broken)
+        patch.setattr(cli, "_run", broken)
         if fails == "no npm":
             patch.setattr(cli.shutil, "which", lambda name: None)
         if fails == "npm ci":
@@ -177,6 +183,20 @@ def test_the_app_starts_with_the_pages_it_has_if_the_video_part_cannot_be_added(
     cli._build_pages(frontend)  # the next start
     assert builds == ["whole"]
     assert _served(frontend) == {"index.html": "build 1", "assets/1.js": "whole"}
+
+
+def test_a_program_that_takes_too_long_is_stopped_with_all_it_started(tmp_path):
+    """npm waits minutes for a server that never answers, in a program of its own."""
+    alive = tmp_path / "alive"
+    inner = f"import time\nwhile True:\n open({str(alive)!r}, 'a').write('x'); time.sleep(.05)"
+    outer = f"import subprocess, sys; subprocess.run([sys.executable, '-c', {inner!r}])"
+    with pytest.raises(subprocess.TimeoutExpired):
+        cli._run([sys.executable, "-c", outer], tmp_path, limit=4)
+    size = alive.stat().st_size
+    time.sleep(.5)
+    assert alive.stat().st_size == size > 0
+    with pytest.raises(subprocess.CalledProcessError):
+        cli._run([sys.executable, "-c", "raise SystemExit(3)"], tmp_path, limit=60)
 
 
 def test_changed_source_that_cannot_be_built_still_stops(project, monkeypatch):
@@ -252,7 +272,8 @@ def test_remotion_code_is_recognized(scripts):
     check = scripts("remotion_check")
     react = "## react - 19.2.5 (MIT)\n"
     check.refuse_remotion_code([("index.js", b"slides()")], react)
-    for signature in check.REMOTION_SIGNATURES:
+    for signature in (b"@remotion/player", b"remotion.dev", b"registerRoot", b"calculateMetadata", b"AbsoluteFill",
+                      b"delayRender", b"continueRender", b"compositionManager", b"mediabunny"):
         with pytest.raises(SystemExit, match="contains Remotion code"):
             check.refuse_remotion_code([("index.js", b"slides()"), ("chunk.js", b"x" + signature)], react)
     for package in ("remotion", "@remotion/player", "mediabunny"):
