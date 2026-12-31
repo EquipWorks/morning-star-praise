@@ -9,6 +9,7 @@ import {
   wouldLoseWork, writeLibraryEntry,
 } from '../src/utils/pageSnapshot.ts';
 import { analyzedFromPlan } from '../src/utils/worshipPlan.ts';
+import { mergeVideoJobStatus, type VideoJobStatus } from '../src/api/client.ts';
 
 function tab(entries: Record<string, unknown> = {}): Storage {
   const map = new Map(Object.entries(entries).map(([k, v]) => [k, JSON.stringify(v)]));
@@ -101,4 +102,39 @@ test('"Edit video" gets its slides back from the plan on the server', () => {
     { text: 'b', start_sec: 3, end_sec: 5, sung_start_sec: 3, sung_end_sec: 5, lead_sec: 0,
       stanza_idx: -1, background_group_idx: 0 },
   ]);
+});
+
+test('a corrupt entry value or a full storage does not blank the page', () => {
+  const storage = tab();
+  storage.setItem('library.entry.lyrics', '{not json'); // not what writeLibraryEntry writes
+  assert.equal(readLibraryEntry('lyrics', storage), null);
+  assert.equal(entryToUpdate('lyrics', GRACE, storage), undefined);
+  // Storage full: choosing a file must not throw out of the page.
+  const full: Storage = {
+    get length() { return 1; },
+    key: (i: number) => (i === 0 ? 'library.rendering' : null),
+    getItem: (k: string) => (k === 'library.rendering' ? '{"work":"w","title":"t","lyrics":"l"}' : null),
+    setItem: () => { throw new Error('QuotaExceededError'); },
+    removeItem: () => {},
+    clear: () => {},
+  };
+  markUnsaved('worship-video', full); // would throw without the guard
+});
+
+test('a job poll that only gained the SRT, the library id or the video re-renders', () => {
+  const base: VideoJobStatus = {
+    status: 'processing', progress: 50, stage: 'Rendering',
+    video_filename: null, srt_filename: null, error: null, library_id: null,
+  };
+  // Every displayed field is the same: the poll result is the old object.
+  assert.equal(mergeVideoJobStatus(base, { ...base }), base);
+  // Each of these arriving on its own must reach the page.
+  for (const only of [
+    { srt_filename: 'v.srt' },
+    { library_id: 7 },
+    { video_filename: 'v.mp4', status: 'done' },
+  ] as Partial<VideoJobStatus>[]) {
+    const later = { ...base, ...only } as VideoJobStatus;
+    assert.equal(mergeVideoJobStatus(base, later), later);
+  }
 });

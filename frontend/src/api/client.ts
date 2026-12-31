@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Leo Song
 import axios from 'axios';
-import type { BackgroundInfo, LyricsParseResponse, PPTGenerateResponse, SlideData } from '../types';
-import { currentLLMSettings, resolveLLMHeaders } from '../hooks/useLLMSettings';
+import type { BackgroundInfo, LyricsParseResponse, PPTGenerateResponse, SlideData } from '../types/index.ts';
+import { currentLLMSettings, resolveLLMHeaders } from '../hooks/useLLMSettings.ts';
 import {
   entryToUpdate, readLibraryEntry, rememberSaved, songLyrics, takePageSnapshot, type PptSourcePage,
-} from '../utils/pageSnapshot';
-import type { ScoreVerse } from '../utils/scoreSlides';
+} from '../utils/pageSnapshot.ts';
+import type { ScoreVerse } from '../utils/scoreSlides.ts';
 
 const api = axios.create({
   baseURL: '/api',
@@ -492,6 +492,8 @@ export function mergeVideoJobStatus(
     prev.progress === latest.progress &&
     prev.stage === latest.stage &&
     prev.video_filename === latest.video_filename &&
+    prev.srt_filename === latest.srt_filename &&
+    prev.library_id === latest.library_id &&
     prev.error === latest.error
   ) {
     return prev;

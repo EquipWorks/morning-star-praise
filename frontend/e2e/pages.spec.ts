@@ -196,3 +196,45 @@ test('the pages to check are named beside the lyrics until these are replaced', 
   await lyrics.fill('Another song');
   await expect(notice).toHaveCount(0);
 });
+
+test('a saved video reopens for editing', async ({ page }) => {
+  // server.py plants a finished analysis and its library row with the real code.
+  const title = 'E2E planted video';
+  const lyrics = 'First verse line\nSecond verse line\n\nOther verse line';
+  const planted = await page.request.post('/e2e/plant-video', { form: { title, lyrics } });
+  expect(planted.ok()).toBeTruthy();
+
+  await page.goto('/songs');
+  // Other tests add their songs to the same list.
+  await page.getByRole('heading', { name: title }).locator('xpath=ancestor::div[.//button][1]')
+    .getByRole('button', { name: t.songs.resume }).click();
+
+  // The saved song comes back, and "Edit video" works after reopening,
+  // not only right after a render.
+  await expect(page.locator('textarea').first()).toHaveValue(lyrics);
+  const editVideo = button(page, t.worshipVideo.editVideo);
+  await expect(editVideo).toBeEnabled();
+  await editVideo.click();
+  await expect(page.getByText('渲染前歌词校准')).toBeVisible();
+});
+
+test('using a model saves the other unsaved choices too', async ({ page }) => {
+  // Nothing chosen automatically, so Settings offers what is installed.
+  await page.route('**/api/llm/ollama-models', (route) => route.fulfill({
+    json: {
+      available: true, text: ['small-text:latest'], vision: ['small-vision:latest'],
+      installed: [
+        { name: 'small-text:latest', min_gb: 4 },
+        { name: 'small-vision:latest', min_gb: 4 },
+      ],
+      recommended: 'small-text:latest', memory_gb: 16,
+      automatic: { text: '', vision: '' },
+    },
+  }));
+  await page.goto('/templates');
+  await field(page, t.templates.visionModel).selectOption('small-vision:latest'); // unsaved for now
+  await button(page, t.templates.useThisModel).first().click(); // the text model
+  await page.reload();
+  await expect(field(page, t.templates.textModel)).toHaveValue('small-text:latest');
+  await expect(field(page, t.templates.visionModel)).toHaveValue('small-vision:latest');
+});

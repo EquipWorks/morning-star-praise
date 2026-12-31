@@ -99,7 +99,13 @@ export async function wouldLoseWork(
 export function markUnsaved(page: SourcePage, storage: Storage = window.sessionStorage): void {
   storage.removeItem(openedKey(page));
   const started = page === 'worship-video' && storage.getItem(RENDERING_KEY);
-  if (started) storage.setItem(RENDERING_KEY, JSON.stringify({ ...JSON.parse(started), work: '' }));
+  if (started) {
+    try {
+      storage.setItem(RENDERING_KEY, JSON.stringify({ ...JSON.parse(started), work: '' }));
+    } catch {
+      storage.removeItem(RENDERING_KEY);
+    }
+  }
 }
 
 /** The entry of the Songs Library that the song on a page was saved as. */
@@ -115,7 +121,12 @@ const ENTRY_EVENT = 'library.entry.changed';
 export function readLibraryEntry(
   page: SourcePage, storage: Storage = window.sessionStorage,
 ): LibraryEntry | null {
-  return JSON.parse(storage.getItem(entryKey(page)) ?? 'null') as LibraryEntry | null;
+  try {
+    return JSON.parse(storage.getItem(entryKey(page)) ?? 'null') as LibraryEntry | null;
+  } catch {
+    // A corrupt value means no entry, not a blank page.
+    return null;
+  }
 }
 
 export function writeLibraryEntry(

@@ -4,7 +4,8 @@
 a download or this computer's own setup.
 
 Stand-ins: the AI (a small server that answers like Ollama and OpenAI), the
-database of the Songs Library (SQLite in memory) and poppler (a drawn score).
+database of the Songs Library (SQLite in memory), poppler (a drawn score) and
+the whisper transcription of a video (the lyrics themselves are the words).
 backend/.env is not read, and files go to a temporary folder.
 """
 import base64
@@ -16,11 +17,13 @@ import sqlite3
 import sys
 import tempfile
 import threading
+import wave
 from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import dotenv
+from fastapi import Form
 
 dotenv.load_dotenv = lambda *args, **kwargs: False
 for name in list(os.environ):
@@ -93,6 +96,30 @@ def _draw_score(*args, **kwargs) -> list:
     return pages
 
 
+def _fake_transcribe(audio_path, language=None, on_progress=None, initial_prompt=None):
+    """Stands in for faster-whisper, which the browser tests do not install:
+    the lyrics the user gave are the transcript — one word per second."""
+    from app.services.video_service import WhisperWord
+
+    words = []
+    at = 0.0
+    for token in (initial_prompt or "").split():
+        words.append(WhisperWord(text=token, start=at, end=at + 1.0))
+        at += 1.0
+    return words, max(at, 1.0)
+
+
+def _silent_wav(seconds: float = 2.0, rate: int = 8000) -> bytes:
+    """A real, tiny WAV file so the browser's audio player has something to decode."""
+    buf = io.BytesIO()
+    with wave.open(buf, "wb") as wav:
+        wav.setnchannels(1)
+        wav.setsampwidth(2)
+        wav.setframerate(rate)
+        wav.writeframes(b"\x00\x00" * int(seconds * rate))
+    return buf.getvalue()
+
+
 class Library:
     """Runs the app's PostgreSQL statements in SQLite."""
 
@@ -133,13 +160,42 @@ def main() -> None:
         import uvicorn
 
         from app import database
-        from app.services import llm_service
+        from app.services import llm_service, video_service
 
         pdf2image.convert_from_path = _draw_score
         database.get_db = Library().get_db
         llm_service._OPENAI_COMPAT_BASE_URLS["openai"] = address
+        video_service.transcribe_audio = _fake_transcribe
 
         from app.main import app
+
+        @app.post("/e2e/plant-video")
+        async def plant_video(title: str = Form(...), lyrics: str = Form(...)):
+            """Test-only: a finished video analysis with its Songs Library row,
+            planted through the real analyze and record code, so the browser
+            tests can reopen a saved video without recording any audio."""
+            import asyncio
+            import uuid
+
+            from app.routers import videos as videos_router
+            from app.services import library_service
+
+            analysis_id = uuid.uuid4().hex
+            analysis_dir = videos_router.ANALYSIS_ROOT / analysis_id
+            analysis_dir.mkdir(parents=True, exist_ok=True)
+            audio_path = analysis_dir / "input.wav"
+            audio_path.write_bytes(_silent_wav())
+            await asyncio.to_thread(
+                videos_router._analyze_sync,
+                audio_path, lyrics, "en", 6, 12,
+                analysis_dir, ".wav", "planted.wav",
+            )
+            item_id = library_service.record_item(
+                item_type="video", source_page="worship-video", title=title,
+                language="en", filename="planted-e2e.mp4", analysis_id=analysis_id,
+                input_snapshot={"title": title, "lyrics": lyrics, "language": "en"},
+            )
+            return {"analysis_id": analysis_id, "library_id": item_id}
 
         uvicorn.run(app, host="127.0.0.1", port=int(sys.argv[1]), log_level="warning")
 

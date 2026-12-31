@@ -334,16 +334,26 @@ export default function WorshipVideoPage() {
   // A video opened from the Songs Library has its analysis, but not the slides
   // that were shown for it.
   const [editProblem, setEditProblem] = useState<'gone' | 'failed' | null>(null);
+  // The analysis the page works on now. A Word song sent to this page clears
+  // the analysis while the fetch below is in flight; its answer must then be
+  // dropped, or the previous song's slides land beside the new lyrics.
+  const liveAnalysisRef = useRef(analysisId);
+  useEffect(() => { liveAnalysisRef.current = analysisId; }, [analysisId]);
   useEffect(() => {
     if (!analysisId || analyzedKey) return;
-    getWorshipPlan(analysisId)
+    const asked = analysisId;
+    getWorshipPlan(asked)
       .then(({ plan }) => {
+        if (liveAnalysisRef.current !== asked) return;
         const { slides, occurrences: found } = analyzedFromPlan(plan);
         setPreviewSlides(slides);
         setOccurrences(found);
         setAnalyzedKey(previewKey);
       })
-      .catch((err: ApiError) => setEditProblem(err.response?.status === 404 ? 'gone' : 'failed'));
+      .catch((err: ApiError) => {
+        if (liveAnalysisRef.current !== asked) return;
+        setEditProblem(err.response?.status === 404 ? 'gone' : 'failed');
+      });
     // Only a page that has just opened can hold such a video.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);

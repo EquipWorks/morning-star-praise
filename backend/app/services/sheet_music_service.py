@@ -562,12 +562,17 @@ def split_across_chunks(
     staffs: list[StaffBox], num_chunks: int, image_widths: dict[int, int],
     *, ordered: list[StaffBox] | None = None, tight_crop: bool = False,
     lyrics_pages: frozenset[int] = frozenset(),
-) -> list[CropRegion]:
+) -> list[list[CropRegion]]:
     """Equal-distribute detected staff systems across ``num_chunks`` slides.
 
     ``tight_crop=True`` excludes the lyrics band below the staff. The crops of
     ``lyrics_pages`` contain the original printed lyric text instead, without
     needing a vision LLM to locate it.
+
+    Returns one group of regions per chunk: a chunk whose staves came from
+    several pictures (one uploaded page can draw as several Verovio PNGs) holds
+    one region per picture, so no staff system is dropped. ``analyze`` merges
+    each group into the single region the slide shows.
     """
     if num_chunks <= 0:
         return []
@@ -607,12 +612,14 @@ def split_across_chunks(
                 return candidate
         return None
 
-    def _to_region(group: list[StaffBox]) -> CropRegion | None:
+    def _to_regions(group: list[StaffBox]) -> list[CropRegion]:
         by_page: dict[int, list[StaffBox]] = {}
         for s in group:
             by_page.setdefault(s.page, []).append(s)
-        # Emit one region per page present; hymnal case has a single page so
-        # this degenerates to one region per call.
+        # One region per rendered picture present in the group. One uploaded
+        # page can draw as several Verovio PNGs, and a chunk may straddle two
+        # of them: a crop comes from one picture, so each picture gets its own
+        # region and none of the systems is dropped.
         out: list[CropRegion] = []
         for page, page_staffs in sorted(by_page.items()):
             if tight_crop and len(page_staffs) > 1:
@@ -639,30 +646,24 @@ def split_across_chunks(
                 x_left=0,
                 x_right=width,
             ))
-        return out[0] if out else None
+        return out
 
-    regions: list[CropRegion] = []
+    groups: list[list[CropRegion]] = []
     if len(ordered) >= num_chunks:
         remaining = list(ordered)
         remaining_chunks = num_chunks
         while remaining_chunks > 0 and remaining:
             take = max(1, -(-len(remaining) // remaining_chunks))
-            r = _to_region(remaining[:take])
-            if r is not None:
-                regions.append(r)
+            groups.append(_to_regions(remaining[:take]))
             remaining = remaining[take:]
             remaining_chunks -= 1
     else:
         # Cycle: chunk i → system i % len(ordered)
-        per_system: list[CropRegion] = []
-        for s in ordered:
-            r = _to_region([s])
-            if r is not None:
-                per_system.append(r)
+        per_system: list[list[CropRegion]] = [_to_regions([s]) for s in ordered]
         if per_system:
-            regions = [per_system[i % len(per_system)] for i in range(num_chunks)]
+            groups = [per_system[i % len(per_system)] for i in range(num_chunks)]
 
-    return regions
+    return groups
 
 
 def crop_region(source_image: Path, region: CropRegion, output: Path) -> Path:
@@ -971,7 +972,48 @@ def analyze(
     # AI crop is asked to exclude lyrics, and a clean Verovio picture has none.
     lyrics_pages = frozenset() if mode == "crop_llm" else frozenset(range(len(score.pages))) - score.drawn
 
-    def cut(ordered: list[StaffBox], count: int) -> list[CropRegion]:
+    # The pictures the crops are cut from. One uploaded page can draw as several
+    # Verovio PNGs, and a slide whose staves span several of them gets a stitched
+    # picture appended here, so each slide still shows exactly one crop.
+    pages: list[Path] = list(score.pages)
+    sources: list[int] = list(score.sources)
+
+    def merge(group: list[CropRegion]) -> CropRegion | None:
+        """One region per slide, even when its staves came from several
+        pictures: stack those pictures into a tall one and cut their union."""
+        if not group:
+            return None
+        pictures = sorted({region.page for region in group})
+        if len(pictures) == 1:
+            return group[0]
+        from PIL import Image
+
+        sizes: list[tuple[int, int]] = []
+        for picture in pictures:
+            with Image.open(pages[picture]) as im:
+                sizes.append(im.size)
+        offsets = [0] * len(pictures)
+        for i in range(1, len(pictures)):
+            offsets[i] = offsets[i - 1] + sizes[i - 1][1]
+        offset_of = dict(zip(pictures, offsets))
+        width = max(w for w, _ in sizes)
+        canvas = Image.new("RGB", (width, sum(h for _, h in sizes)), "white")
+        for picture, offset in zip(pictures, offsets):
+            with Image.open(pages[picture]) as im:
+                canvas.paste(im.convert("RGB"), (0, offset))
+        name = "merged_" + "_".join(str(picture) for picture in pictures) + ".png"
+        canvas.save(upload_path.parent / name)
+        pages.append(upload_path.parent / name)
+        sources.append(sources[pictures[0]])
+        return CropRegion(
+            page=len(pages) - 1,
+            y_top=min(r.y_top + offset_of[r.page] for r in group),
+            y_bottom=max(r.y_bottom + offset_of[r.page] for r in group),
+            x_left=0,
+            x_right=width,
+        )
+
+    def cut(ordered: list[StaffBox], count: int) -> list[list[CropRegion]]:
         return split_across_chunks(
             ordered, count, score.widths, ordered=ordered,
             tight_crop=(mode == "crop_llm"), lyrics_pages=lyrics_pages,
@@ -980,11 +1022,12 @@ def analyze(
     regions: list[CropRegion | None]
     if slide_pages is not None:
         parts = {
-            page: iter(cut([s for s in score.ordered if score.sources[s.page] == page],
-                           slide_pages.count(page)))
+            page: iter([merge(group) for group in cut(
+                [s for s in score.ordered if score.sources[s.page] == page],
+                slide_pages.count(page))])
             for page in set(slide_pages)
         }
         regions = [next(parts[page], None) for page in slide_pages]
     else:
-        regions = [*cut(score.ordered, num_chunks or len(score.ordered))]
-    return SheetCrops(score.pages, score.sources, regions, len(score.ordered))
+        regions = [merge(group) for group in cut(score.ordered, num_chunks or len(score.ordered))]
+    return SheetCrops(pages, sources, regions, len(score.ordered))

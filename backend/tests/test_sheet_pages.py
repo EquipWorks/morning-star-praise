@@ -1,6 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Leo Song
 """Each verse of a score gets the picture of the page it came from."""
+import io
+
 import pytest
 from fastapi.testclient import TestClient
 from PIL import Image, ImageDraw
@@ -23,6 +25,25 @@ def _page(path, staves: int):
             draw.line([(60, y), (940, y)], fill="black", width=2)
     image.save(path)
     return path
+
+
+def _staff_systems(url: str) -> int:
+    """The staff systems (rows of five lines) visible in a crop."""
+    answer = client.get(url)
+    assert answer.status_code == 200, answer.text
+    with Image.open(io.BytesIO(answer.content)) as image:
+        gray = image.convert("L")
+        width, height = gray.size
+        pixels = gray.load()
+        dark = [y for y in range(height)
+                if sum(1 for x in range(width) if pixels[x, y] < 128) > width // 2]
+    systems = 0
+    previous = -100
+    for y in dark:
+        if y - previous > 50:  # the whitespace between two systems is page-sized
+            systems += 1
+        previous = y
+    return systems
 
 
 @pytest.fixture
@@ -66,3 +87,25 @@ def test_a_page_that_cannot_be_drawn_keeps_its_own_picture(score, monkeypatch, t
     clean, original = found.regions[1], found.regions[4]
     # Printed lyrics stay under the staff of the original only.
     assert original.y_bottom - original.y_top > clean.y_bottom - clean.y_top
+
+
+def test_a_page_drawn_as_two_pictures_gives_all_its_staves(score, monkeypatch, tmp_path):
+    """One uploaded page that Verovio draws as two PNGs: the slide for that
+    page shows every staff system, not only the first picture's."""
+    drawn = [(0, _page(tmp_path / "clean1.png", 2)), (0, _page(tmp_path / "clean2.png", 1))]
+    monkeypatch.setattr(sheet_music_service, "render_clean_pages", lambda pages, work: drawn)
+    crops = _analyze(mode="rebuild", slide_pages="1")["crops"]
+    assert len(crops) == 1
+    assert crops[0]["page"] == 1
+    assert _staff_systems(crops[0]["url"]) == 3
+
+
+def test_a_chunk_straddling_two_pictures_keeps_both(score, monkeypatch, tmp_path):
+    """The count fallback: a chunk whose staves span two rendered pictures of
+    one page shows all of them, and still gives exactly one crop per chunk."""
+    drawn = [(0, _page(tmp_path / "clean1.png", 2)), (0, _page(tmp_path / "clean2.png", 1))]
+    monkeypatch.setattr(sheet_music_service, "render_clean_pages", lambda pages, work: drawn)
+    crops = _analyze(mode="rebuild", num_chunks=2)["crops"]
+    assert len(crops) == 2
+    assert _staff_systems(crops[0]["url"]) == 3
+    assert _staff_systems(crops[1]["url"]) == 2
