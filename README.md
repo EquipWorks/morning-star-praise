@@ -70,7 +70,7 @@ Some uses also need [Node.js](https://nodejs.org) 22.12 or newer:
 | Make slides with the release ZIP | Not needed |
 | Make lyric videos | Needed |
 | Read lyrics from the picture of a YouTube video | Needed |
-| Run the app from `git clone` or `main.zip`, or change the source of the web pages | Needed, to build the pages |
+| Run the app from the source code (`git clone`, or **Code → Download ZIP** on GitHub), or change the web pages | Needed, to build the pages |
 | Use the Mac service or `praise.sh` | Needed |
 
 ## Add what you need
@@ -92,7 +92,7 @@ If PowerShell says that running scripts is disabled, use `npm.cmd` in place of `
 - **Mac:** use macOS 14 or newer for the optional parts.
 - **Mac with an Intel processor, "Harder scans":** this needs Python 3.13. First run `uv python pin --project backend 3.13`, then the `uv sync` commands for all the parts you use.
 - **Mac with an Intel processor, AI and MCP:** both parts need `cryptography`, which has no ready-made version for these Macs. Your Mac has to build it, so first install Rust, OpenSSL, and Apple's command line tools, [as described here](https://cryptography.io/en/latest/installation/#building-cryptography-on-macos).
-- **Windows, sheet music:** put the app in a folder with only English letters in its path. With Chinese in the path, cropping cannot open the pictures. Slides work in any folder.
+- **Windows, sheet music:** put the app in a folder with only English letters in its path. With Chinese in the path, cropping cannot open the pictures and says "No staff systems detected". Slides work in any folder.
 
 To see which parts are ready on your computer and what the others still need, run:
 
@@ -169,11 +169,11 @@ So a computer sold with 24 GB gets the 9B model, and one with 32 GB gets Qwen3.8
    - **ZIP:** download the [release ZIP](#quick-start) and unzip it into a new folder, not over the old one. Over the old one, the app may not notice that the video part must be updated. If you only make slides, you no longer need Node.js.
    - **Git:** run `git pull`. If you pinned Python 3.13, that changed a file in git and the pull can stop. So run `git checkout backend/.python-version` first, then `git pull`, then pin 3.13 again before any other `uv` command.
 2. A new ZIP gives you a new folder. Copy these from the old one if they exist: `backend/.env`, `backend/output`, `backend/agent_output`, `backend/uploads`, and your own backgrounds, the files starting with `custom_` in `backend/data/backgrounds/defaults`. They keep working, but the names and tags you gave them are not copied. When the new app starts, it deletes files in `backend/output` older than one hour, unless the Songs Library or a video draft uses them: **save the others somewhere else first.**
-3. Stop the app and update uv: run `uv self update`, or use the program you installed it with. Then run your `uv sync` commands [from the table](#add-what-you-need) again, including the one for MCP: without it, `msp mcp` stops at once. If you make videos, also run `npm ci --prefix remotion` again. `msp serve` updates everything else itself; with git or `main.zip` it needs Node.js to build the pages.
+3. Stop the app and update uv: run `uv self update`, or use the program you installed it with. Then run your `uv sync` commands [from the table](#add-what-you-need) again, including the one for MCP: without it, `msp mcp` stops at once. After a ZIP update, also change the folder in the MCP settings of your agent. If you make videos, also run `npm ci --prefix remotion` again. `msp serve` updates everything else itself; when you run the source code, it needs Node.js to build the pages.
    - **The app now uses Python 3.14, and 3.13 is the oldest that works.** uv takes care of this: it downloads Python 3.14 if necessary and makes the folder `backend/.venv` anew. The optional parts were in that folder, so they are missing until you have run your `uv sync` commands. "Harder scans" also downloads its model files again. Your own files and settings are not touched.
-   - **Packages you added yourself are lost** in a new folder or when Python changes. No command here brings back Verovio, CairoSVG, or PaddleOCR, so install them again. Without Verovio or CairoSVG, Rebuild crops the original scan and does not tell you.
+   - **Packages you added yourself are lost** in a new folder or when Python changes. No command here brings back `homr`, Verovio, CairoSVG, or PaddleOCR, so install them again. Without Verovio or CairoSVG, Rebuild crops the original scan and does not tell you.
    - If Windows reports "Access is denied" or that a file is being used by another process, the app is still running. Close it and run the command again.
-   - If you use `praise.sh`, run `uv sync --project backend --extra all`. If you use the Mac service, stop it first, run your `uv sync` commands or, for slides only, `uv sync --project backend`, and then run its `restart`.
+   - If you use `praise.sh`, run `uv sync --project backend --inexact --extra all`. If you use the Mac service, stop it first, run your `uv sync` commands or, for slides only, `uv sync --project backend --inexact`, and then run its `restart`. In a new ZIP folder, both also need `npm ci --prefix remotion` and `npm ci --prefix frontend`, and the service needs `install` instead of `restart`: otherwise it keeps starting the old folder.
    - To use Python 3.13 instead, run `uv python pin --project backend 3.13` before the `uv sync` commands. Do this if you use PaddleOCR, which does not install on 3.14, or if Python 3.14 cannot be downloaded. With `git`, your 3.13 environment is then kept. After each update from a ZIP, do this again.
 4. If you used the app at `localhost:5173` before and now start it with `msp serve`, it opens at `localhost:8000`, and the browser keeps your settings separately for each address. **Choose your models and defaults again in Settings.** To see the old ones, or use the old address from now on, start the app with `uv run --project backend msp serve --port 5173`. An unfinished draft is only in the browser tab where you made it, so finish it before you update. With the Mac service or `praise.sh`, the address stays the same.
 5. If `DATABASE_URL` is in your `backend/.env`, old results are cleaned up only when the app can read the Songs Library. Install the Songs Library part. If you do not use it, [save your files first](#database), then remove the line.
@@ -367,7 +367,7 @@ Keep `.env` out of version control. API keys never belong in commits, browser st
 
 ## What we tested
 
-Automatic checks run on Windows, macOS (Apple silicon), and Linux with Python 3.14, once with slides only and once with every part. On Linux, every part is also checked with Python 3.13. The release ZIP is started on all three systems without Node.js and makes a PowerPoint file there. By hand, we made slides and a short video on Windows, and installed the slides-only app from scratch on Linux. We saved slides to the Songs Library in a real PostgreSQL database and opened them again.
+Automatic checks run on Windows, macOS (Apple silicon), and Linux with Python 3.14, once with slides only and once with every Python part. On Linux, every Python part is also checked with Python 3.13. The release ZIP is started on all three systems without Node.js and makes a PowerPoint file there. By hand, we made slides and a short video on Windows, and installed the slides-only app from scratch on Linux. We saved slides to the Songs Library in a real PostgreSQL database and opened them again.
 
 We have not tried:
 
@@ -385,7 +385,7 @@ On Linux, Chinese text in videos may need a Chinese font such as Noto Sans CJK.
 
 Read [`CONTRIBUTING.md`](CONTRIBUTING.md) before you start a larger change, and follow the review and smoke test in [`REVIEW.md`](REVIEW.md). [`CLAUDE.md`](CLAUDE.md) explains the design: the shared Remotion composition, audio plans, model routing, and file cleanup.
 
-Work in a `git clone`: the release ZIP has no tests. Run these checks before you open a pull request (`npm test` needs Node.js 22.18 or newer):
+Get the code with `git clone https://github.com/EquipWorks/morning-star-praise.git`: the release ZIP has no tests. Run these checks before you open a pull request (`npm test` needs Node.js 22.18 or newer):
 
 ```bash
 cd backend

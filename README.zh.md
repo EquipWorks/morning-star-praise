@@ -70,7 +70,7 @@ uv run --project backend msp serve
 | 用发布页的 ZIP 做幻灯片 | 不需要 |
 | 制作歌词视频 | 需要 |
 | 从 YouTube 视频画面读歌词 | 需要 |
-| 用 `git clone` 或 `main.zip` 运行，或修改网页源码 | 需要，用来生成网页 |
+| 用源代码运行（`git clone`，或 GitHub 上的 **Code → Download ZIP**），或修改网页 | 需要，用来生成网页 |
 | 使用 Mac 服务或 `praise.sh` | 需要 |
 
 ## 按需添加功能
@@ -92,7 +92,7 @@ uv run --project backend msp serve
 - **Mac：** 可选组件需要 macOS 14 或更新的版本。
 - **Intel 处理器的 Mac，“较难识别的扫描谱”：** 需要 Python 3.13。请先运行 `uv python pin --project backend 3.13`，再运行你用到的所有 `uv sync` 命令。
 - **Intel 处理器的 Mac，AI 和 MCP 两项：** 它们都要用 `cryptography`，而它没有现成的 Intel Mac 版本，只能在你的电脑上编译。请先装好 Rust、OpenSSL 和苹果的命令行工具，[方法见这里](https://cryptography.io/en/latest/installation/#building-cryptography-on-macos)。
-- **Windows，乐谱：** 请把程序放在纯英文的路径里。路径带中文时，截图功能打不开图片。做幻灯片不受影响。
+- **Windows，乐谱：** 请把程序放在纯英文的路径里。路径带中文时，截图功能打不开图片，会提示没有找到五线谱。做幻灯片不受影响。
 
 想知道这台电脑上哪些部分已经就绪、其他部分还缺什么，运行：
 
@@ -169,11 +169,11 @@ uv run --project backend msp doctor
    - **用 ZIP：** 下载[发布页的 ZIP](#快速开始)，解压到新文件夹，不要覆盖旧的。覆盖的话，程序可能发现不了视频组件需要更新。只做幻灯片的话，不再需要 Node.js。
    - **用 git：** 运行 `git pull`。如果你固定过 Python 3.13，git 里的一个文件已经改动，拉取可能会停下。请先运行 `git checkout backend/.python-version`，再 `git pull`，然后马上重新固定 3.13，再运行其他 `uv` 命令。
 2. 新的 ZIP 会得到一个新文件夹。请从旧文件夹复制这些内容（如果有）：`backend/.env`、`backend/output`、`backend/agent_output`、`backend/uploads`，以及你自己上传的背景，也就是 `backend/data/backgrounds/defaults` 里以 `custom_` 开头的文件。背景可以照常使用，但你取的名称和标签不会一起复制。新程序启动时，会删除 `backend/output` 里一小时以前的成品，只留下诗歌库和视频草稿用到的，**其他请先另存到别处。**
-3. 先停止程序并更新 uv：运行 `uv self update`，或用当初安装它的程序来更新。再把[表格里](#按需添加功能)你用到的 `uv sync` 命令运行一次，MCP 那一条也算：没有它，`msp mcp` 会立即退出。如果你制作视频，也再运行一次 `npm ci --prefix remotion`。其余部分由 `msp serve` 自动更新；用 git 或 `main.zip` 时，它需要 Node.js 来生成网页。
+3. 先停止程序并更新 uv：运行 `uv self update`，或用当初安装它的程序来更新。再把[表格里](#按需添加功能)你用到的 `uv sync` 命令运行一次，MCP 那一条也算：没有它，`msp mcp` 会立即退出。用 ZIP 更新后，还要在 agent 的 MCP 设置里改成新文件夹。如果你制作视频，也再运行一次 `npm ci --prefix remotion`。其余部分由 `msp serve` 自动更新；用源代码运行时，它需要 Node.js 来生成网页。
    - **程序现在使用 Python 3.14，最低支持 3.13。** uv 会自动处理：需要时下载 Python 3.14，并重新建立 `backend/.venv` 文件夹。可选组件原本装在这个文件夹里，所以要等你重新运行 `uv sync` 命令后才能再用。“较难识别的扫描谱”还会重新下载模型文件。你自己的文件和设置不受影响。
-   - **你自己加装的软件包会丢失，** 换了新文件夹或换了 Python 都会这样。这里没有命令会装回 Verovio、CairoSVG 或 PaddleOCR，请自己重装。缺少 Verovio 或 CairoSVG 时，“扒谱”会改为截取原图，而且不会提示。
+   - **你自己加装的软件包会丢失，** 换了新文件夹或换了 Python 都会这样。这里没有命令会装回 `homr`、Verovio、CairoSVG 或 PaddleOCR，请自己重装。缺少 Verovio 或 CairoSVG 时，“扒谱”会改为截取原图，而且不会提示。
    - Windows 上如果提示 “Access is denied” 或文件正被另一个进程使用，说明程序还开着。关掉它，再运行一次命令。
-   - 如果你使用 `praise.sh`，请运行 `uv sync --project backend --extra all`。如果你使用 Mac 服务，请先停止它，运行你用到的 `uv sync` 命令（只做幻灯片时运行 `uv sync --project backend`），再运行它的 `restart`。
+   - 如果你使用 `praise.sh`，请运行 `uv sync --project backend --inexact --extra all`。如果你使用 Mac 服务，请先停止它，运行你用到的 `uv sync` 命令（只做幻灯片时运行 `uv sync --project backend --inexact`），再运行它的 `restart`。换了新的 ZIP 文件夹时，两者都还要运行 `npm ci --prefix remotion` 和 `npm ci --prefix frontend`，服务要用 `install` 代替 `restart`，否则启动的仍是旧文件夹。
    - 想改用 Python 3.13，请在运行 `uv sync` 命令之前先运行 `uv python pin --project backend 3.13`。使用 PaddleOCR（它在 3.14 上装不了），或下载不到 Python 3.14 时，请这样做。用 git 更新时，原有的 3.13 环境会保留。每次用 ZIP 更新后都要再运行一次。
 4. 如果你以前在 `localhost:5173` 使用，现在改用 `msp serve`，地址就是 `localhost:8000`，而浏览器按地址分别保存设置。**请在设置里重新选择模型和默认值。** 想看看旧设置，或以后继续用旧地址，请用 `uv run --project backend msp serve --port 5173` 启动。没做完的草稿只保存在当时的那个浏览器标签页里，请先做完再更新。继续使用 Mac 服务或 `praise.sh` 的话，地址不变。
 5. 如果 `backend/.env` 里有 `DATABASE_URL`，程序要能读到诗歌库才会清理旧成品。请安装“诗歌库”组件；不用诗歌库的话，请[先保存文件](#数据库)，再删掉这一行。
@@ -367,7 +367,7 @@ Claude Code、Codex 等 agent 可以替你制作幻灯片，也可以按你们�
 
 ## 测试范围
 
-自动检查在 Windows、macOS（苹果芯片）和 Linux 上使用 Python 3.14，只做幻灯片的安装和全部功能各测一遍。在 Linux 上，全部功能还用 Python 3.13 测试。发布 ZIP 也在三个系统上试过：不装 Node.js 就能启动，并做出 PowerPoint 文件。我们在 Windows 上动手做过幻灯片和一段短视频，也在 Linux 上从头安装过只做幻灯片的版本。我们也把幻灯片存进了真实的 PostgreSQL 诗歌库，并重新打开过。
+自动检查在 Windows、macOS（苹果芯片）和 Linux 上使用 Python 3.14，只做幻灯片的安装和全部 Python 组件各测一遍。在 Linux 上，全部 Python 组件还用 Python 3.13 测试。发布 ZIP 也在三个系统上试过：不装 Node.js 就能启动，并做出 PowerPoint 文件。我们在 Windows 上动手做过幻灯片和一段短视频，也在 Linux 上从头安装过只做幻灯片的版本。我们也把幻灯片存进了真实的 PostgreSQL 诗歌库，并重新打开过。
 
 还没有试过的：
 
@@ -385,7 +385,7 @@ Claude Code、Codex 等 agent 可以替你制作幻灯片，也可以按你们�
 
 开始较大的改动前，请阅读 [`CONTRIBUTING.md`](CONTRIBUTING.md)，并按 [`REVIEW.md`](REVIEW.md) 审查和实际试用。[`CLAUDE.md`](CLAUDE.md) 说明了设计：共用的 Remotion 组件、音频计划、模型选择和文件清理。
 
-请在 `git clone` 得到的文件夹里改动，发布 ZIP 不含测试。提交 pull request 前，请运行（`npm test` 需要 Node.js 22.18 或更新版本）：
+请用 `git clone https://github.com/EquipWorks/morning-star-praise.git` 取得代码，发布 ZIP 不含测试。提交 pull request 前，请运行（`npm test` 需要 Node.js 22.18 或更新版本）：
 
 ```bash
 cd backend
