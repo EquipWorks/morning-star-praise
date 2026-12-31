@@ -29,7 +29,7 @@ def project(tmp_path, monkeypatch):
     (tmp_path / "remotion" / "src" / "WorshipVideo.tsx").write_text("video")
     builds = []
 
-    def bundle(command, cwd, check):
+    def bundle(command, cwd, check, env=None):
         shutil.rmtree(cwd / "dist", ignore_errors=True)  # as Vite does
         (cwd / "dist").mkdir()
         (cwd / "dist" / "index.html").write_text("built")
@@ -85,6 +85,67 @@ def test_pages_built_with_npm_are_judged_by_time(project):
     os.utime(frontend / "dist" / "index.html", (1, 1))
     cli._build_pages(frontend)
     assert len(builds) == 2
+
+
+def test_pages_built_without_the_video_part_wait_for_node(project, monkeypatch):
+    """The ZIP's pages carry no Remotion code; Node.js changes that by itself."""
+    frontend, builds = project
+    (frontend / "src" / "App.tsx").write_text("changed")  # make the pages stale
+    cli._build_pages(frontend, video=False)  # the fixture has Node.js (22, 12)
+    assert len(builds) == 2
+    made_from = json.loads((frontend / "dist" / cli.BUILT_FROM).read_text(encoding="utf-8"))
+    assert made_from["_video"] is False
+    # Without Node.js the pages stay as they are: nothing is rebuilt, nothing fails.
+    monkeypatch.setattr(optional, "node_version", lambda: (0, 0))
+    cli._build_pages(frontend)
+    assert len(builds) == 2
+    # With Node.js the pages are rebuilt whole, with the video part, and stay whole.
+    monkeypatch.setattr(optional, "node_version", lambda: (22, 12))
+    cli._build_pages(frontend)
+    assert len(builds) == 3
+    made_from = json.loads((frontend / "dist" / cli.BUILT_FROM).read_text(encoding="utf-8"))
+    assert "_video" not in made_from
+    cli._build_pages(frontend)
+    assert len(builds) == 3
+
+
+def _load_build_release():
+    """The release script, which is not a package of the app."""
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location("build_release", ROOT / "scripts" / "build_release.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_release_refuses_remotion_code_in_the_pages(project):
+    """The ZIP is for people who only make slides: it may not carry Remotion code."""
+    build_release = _load_build_release()
+    dist = project[0] / "dist"
+    build_release.refuse_remotion_code(dist)  # the fixture's pages carry none of it
+    for signature in build_release.REMOTION_SIGNATURES:
+        (dist / "chunk.js").write_bytes(signature)
+        with pytest.raises(SystemExit, match="Remotion code"):
+            build_release.refuse_remotion_code(dist)
+        (dist / "chunk.js").unlink()
+
+
+def test_every_bundled_background_says_where_it_came_from():
+    """Every picture and video of the release has a source: metadata.json or CREDITS.md."""
+    from app.services.background_service import load_metadata
+
+    meta = load_metadata()
+    credits = (settings.BACKGROUNDS_DIR / "CREDITS.md").read_text(encoding="utf-8")
+    for file in sorted(settings.BACKGROUNDS_DIR.iterdir()):
+        if not file.is_file() or file.name.startswith("custom_"):
+            continue  # a picture someone uploaded in the app, not part of the release
+        if file.name in ("metadata.json", "CREDITS.md"):
+            continue
+        entry = meta.get(file.name) or {}
+        assert entry.get("source") or file.name in credits, (
+            f"{file.name} has no source: metadata.json does not say where it came from "
+            "and CREDITS.md does not name it")
 
 
 def test_every_version_number_is_the_same():

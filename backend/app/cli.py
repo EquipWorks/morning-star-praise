@@ -11,6 +11,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 import re
 import shutil
 import socket
@@ -193,14 +194,31 @@ def _pages_current(frontend: Path) -> bool:
         # leaves files behind that it no longer has. So a file that is only added, for
         # example a picture in public/, is not noticed until another one changes.
         made_from = json.loads((frontend / "dist" / BUILT_FROM).read_text(encoding="utf-8"))
-        return all(_digest(frontend.parent / name) == digest for name, digest in made_from.items())
     except (OSError, ValueError):  # built with npm directly, which leaves no such list
         return built.stat().st_mtime >= max(
             (f.stat().st_mtime for f in _page_sources(frontend)), default=0.0)
+    # Names that begin with "_" describe the build itself, not a source file.
+    sources = {name: digest for name, digest in made_from.items() if not name.startswith("_")}
+    if not all(_digest(frontend.parent / name) == digest for name, digest in sources.items()):
+        return False
+    # Pages built without the video part (MSP_NO_VIDEO=1) stay without it until
+    # Node.js arrives; then they are rebuilt whole, with nothing downloaded again.
+    if made_from.get("_video") is False:
+        from app.optional import MIN_NODE, node_version
+
+        if node_version() >= MIN_NODE:
+            return False
+    return True
 
 
-def _build_pages(frontend: Path) -> None:
-    """Build the web pages when they are missing or their source has changed."""
+def _build_pages(frontend: Path, video: bool | None = None) -> None:
+    """Build the web pages when they are missing or their source has changed.
+
+    ``video=False`` builds without the video part, for the release ZIP: the
+    pages then carry no Remotion code, and the Video page says what to install.
+    Such pages are rebuilt whole once Node.js is installed (see
+    ``_pages_current``). ``None`` builds whatever the source needs, as now.
+    """
     from app.optional import MIN_NODE, node_version, npm_packages_current
 
     if _pages_current(frontend):
@@ -213,7 +231,12 @@ def _build_pages(frontend: Path) -> None:
         subprocess.run([npm, "ci", "--no-audit", "--no-fund"], cwd=frontend, check=True)
     # Before the build, so that a change made during it is built next time.
     made_from = {f.relative_to(frontend.parent).as_posix(): _digest(f) for f in _page_sources(frontend)}
-    subprocess.run([npm, "run", "bundle"], cwd=frontend, check=True)
+    if video is False:
+        made_from["_video"] = False
+        subprocess.run([npm, "run", "bundle"], cwd=frontend, check=True,
+                       env={**os.environ, "MSP_NO_VIDEO": "1"})
+    else:
+        subprocess.run([npm, "run", "bundle"], cwd=frontend, check=True)
     (frontend / "dist" / BUILT_FROM).write_text(json.dumps(made_from, indent=1), encoding="utf-8")
 
 
