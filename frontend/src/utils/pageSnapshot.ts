@@ -113,10 +113,37 @@ export interface LibraryEntry extends SongText {
   id: number;
   /** The person wants the next result as an entry of its own. */
   asNew?: boolean;
+  /** The version (created_at) of the entry, so a save from another window
+   *  cannot silently overwrite it. */
+  createdAt?: string | null;
 }
 export interface SongText { title: string; lyrics: string }
 
 const ENTRY_EVENT = 'library.entry.changed';
+const REPLACED_EVENT = 'library.entry.replaced';
+/** Pages whose last save became a second entry instead of updating the one
+ *  the page held, because another window had changed it meanwhile. */
+const replacedPages = new Set<SourcePage>();
+
+export function notifyEntryReplaced(page: SourcePage): void {
+  replacedPages.add(page);
+  if (typeof window !== 'undefined') window.dispatchEvent(new Event(REPLACED_EVENT));
+}
+
+export function entryReplaced(page: SourcePage): boolean {
+  return replacedPages.has(page);
+}
+
+function clearEntryReplaced(page: SourcePage): void {
+  if (replacedPages.delete(page) && typeof window !== 'undefined') {
+    window.dispatchEvent(new Event(REPLACED_EVENT));
+  }
+}
+
+export function onEntryReplaced(listener: () => void): () => void {
+  window.addEventListener(REPLACED_EVENT, listener);
+  return () => window.removeEventListener(REPLACED_EVENT, listener);
+}
 
 export function readLibraryEntry(
   page: SourcePage, storage: Storage = window.sessionStorage,
@@ -142,14 +169,19 @@ export function onLibraryEntryChange(listener: () => void): () => void {
   return () => window.removeEventListener(ENTRY_EVENT, listener);
 }
 
-/** Someone can type the next song over the last one. It is the same song as
- *  long as it keeps its title or half of its lines. */
+/** Someone can type the next song over the last one, but only when the lyrics
+ *  are clearly the same song: the same title with at least one line in common,
+ *  or another title and exactly the same lines. Repeated lines count once;
+ *  when in doubt it is a new song. */
 export function isSameSong(saved: SongText, now: SongText): boolean {
-  if (saved.title.trim() && saved.title.trim() === now.title.trim()) return true;
-  const [before, after] = [saved, now].map(({ lyrics }) =>
-    lyrics.split('\n').map((line) => line.trim()).filter(Boolean));
-  const shared = after.filter((line) => before.includes(line)).length;
-  return shared > 0 && shared * 2 >= Math.max(before.length, after.length);
+  const lines = (lyrics: string) =>
+    [...new Set(lyrics.split('\n').map((line) => line.trim()).filter(Boolean))];
+  const before = lines(saved.lyrics);
+  const after = lines(now.lyrics);
+  if (saved.title.trim() && saved.title.trim() === now.title.trim()) {
+    return after.some((line) => before.includes(line));
+  }
+  return after.length > 0 && before.length === after.length && after.every((line) => before.includes(line));
 }
 
 /** The entry that the next result updates, if any. */
@@ -171,15 +203,26 @@ export function rememberConverted(
 /** The library now has this snapshot of the page. */
 export function rememberSaved(
   page: SourcePage, id: number, snapshot: Snapshot, song: SongText,
-  storage: Storage = window.sessionStorage,
+  storage: Storage = window.sessionStorage, createdAt?: string | null,
 ): void {
-  keepSaved(page, id, workIn(snapshot), song, storage);
+  keepSaved(page, id, workIn(snapshot), song, storage, createdAt);
 }
 
-function keepSaved(page: SourcePage, id: number, work: string, song: SongText, storage: Storage): void {
+function keepSaved(
+  page: SourcePage, id: number, work: string, song: SongText, storage: Storage,
+  createdAt?: string | null,
+): void {
+  const previous = readLibraryEntry(page, storage);
+  // The page meant to update ``previous``; a different id means the backend
+  // kept this save as a second entry because the first one changed meanwhile.
+  if (previous && previous.id !== id && !previous.asNew && isSameSong(previous, song)) {
+    notifyEntryReplaced(page);
+  }
   try {
     storage.setItem(openedKey(page), work);
-    writeLibraryEntry(page, { id, title: song.title, lyrics: song.lyrics }, storage);
+    writeLibraryEntry(page, { id, title: song.title, lyrics: song.lyrics, createdAt: createdAt ?? null }, storage);
+    // An update in place means the last save is no longer a second version.
+    if (previous && previous.id === id) clearEntryReplaced(page);
   } catch {
     // Too little storage. Do not update an entry that may belong to another song.
     storage.removeItem(openedKey(page));
@@ -197,12 +240,14 @@ export function rememberRendering(song: SongText, storage: Storage = window.sess
   }
 }
 
-export function rememberRendered(id: number, storage: Storage = window.sessionStorage): void {
+export function rememberRendered(
+  id: number, storage: Storage = window.sessionStorage, createdAt?: string | null,
+): void {
   const started = storage.getItem(RENDERING_KEY);
   if (started === null) return;
   storage.removeItem(RENDERING_KEY);
   const { work, ...song } = JSON.parse(started) as SongText & { work: string };
-  keepSaved('worship-video', id, work, song, storage);
+  keepSaved('worship-video', id, work, song, storage, createdAt);
 }
 
 /** Songs keep the backdrop they were saved with, until another one is chosen in Settings. */
@@ -214,7 +259,8 @@ export function forgetPagePadding(storage: Storage = window.sessionStorage): voi
  *  leaves empty stays empty: nothing of the last song or Word file remains.
  *  If the browser's storage is too full, puts everything back and throws. */
 export function restorePageSnapshot(
-  page: SourcePage, snapshot: Snapshot, storage: Storage = window.sessionStorage, id?: number,
+  page: SourcePage, snapshot: Snapshot, storage: Storage = window.sessionStorage,
+  id?: number, createdAt?: string | null,
 ): void {
   const before = [...pageKeys(page, storage), ...libraryKeys(page)]
     .map((key) => [key, storage.getItem(key)] as const);
@@ -222,6 +268,7 @@ export function restorePageSnapshot(
     writePageSnapshot(page, snapshot, storage);
     writeLibraryEntry(page, id === undefined ? null : {
       id, title: String(snapshot.title ?? ''), lyrics: songLyrics(snapshot),
+      createdAt: createdAt ?? null,
     }, storage);
   } catch (error) {
     for (const key of [...pageKeys(page, storage), ...libraryKeys(page)]) storage.removeItem(key);

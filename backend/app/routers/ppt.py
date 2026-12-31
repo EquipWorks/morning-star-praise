@@ -101,6 +101,7 @@ def generate_ppt(request: PPTGenerateRequest):
         slides_preview.append(preview)
 
     library_id = None
+    library_created_at = None
     if request.source_page in ("lyrics", "youtube", "ocr") and filename:
         library_id = library_service.record_item(
             item_type="ppt",
@@ -111,9 +112,19 @@ def generate_ppt(request: PPTGenerateRequest):
             analysis_id=None,
             input_snapshot=request.input_snapshot or {},
             item_id=request.library_id,
+            expected_updated_at=request.expected_updated_at,
         )
+        if library_id is not None:
+            item = library_service.get_item(library_id)
+            if item:
+                library_created_at = item.get("created_at")
 
-    return PPTGenerateResponse(filename=filename, slides_preview=slides_preview, library_id=library_id)
+    return PPTGenerateResponse(
+        filename=filename,
+        slides_preview=slides_preview,
+        library_id=library_id,
+        library_created_at=library_created_at,
+    )
 
 
 @router.get("/download/{filename}")

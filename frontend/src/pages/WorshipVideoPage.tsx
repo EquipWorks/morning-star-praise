@@ -214,7 +214,9 @@ export default function WorshipVideoPage() {
   }, [job, setJob]);
 
   useEffect(() => {
-    if (job?.status === 'done' && job.library_id) rememberRendered(job.library_id);
+    if (job?.status === 'done' && job.library_id) {
+      rememberRendered(job.library_id, undefined, job.library_created_at);
+    }
   }, [job]);
 
   useEffect(() => {

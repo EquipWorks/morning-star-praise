@@ -28,4 +28,6 @@ export interface PPTGenerateResponse {
   slides_preview: { text: string; background_url: string }[];
   /** Entry in the Songs Library, or null without one. */
   library_id: number | null;
+  /** The version of that entry, so the page can update it again later. */
+  library_created_at?: string | null;
 }

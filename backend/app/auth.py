@@ -8,21 +8,16 @@ from app.database import get_db
 
 
 def get_current_user(request: Request) -> dict | None:
-    """Extract user from DRF token in cookie or Authorization header.
+    """Extract user from a DRF token in the Authorization header.
 
     Reads Django's authtoken_token table to validate.
     Returns user dict or None if not authenticated.
     """
-    token = None
+    token: str | None = None
 
-    # Try cookie first
-    token = request.cookies.get("auth_token")
-
-    # Fall back to Authorization header
-    if not token:
-        auth_header = request.headers.get("Authorization", "")
-        if auth_header.startswith("Token "):
-            token = auth_header[6:]
+    auth_header = request.headers.get("Authorization", "")
+    if auth_header.startswith("Token "):
+        token = auth_header[6:]
 
     if not token:
         return None

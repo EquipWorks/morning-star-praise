@@ -91,8 +91,6 @@ type TextDict = {
     errorRegenerate: string;
     errorConvert: string;
     errorTranslate: string;
-    savedToast: string;
-    saveToLibrary: string;
   };
   ocr: {
     title: string;
@@ -221,9 +219,15 @@ type TextDict = {
     deleteConfirm: string;
     replaceConfirm: string;
     saveAsNew: (title: string) => string;
+    replacedNotice: string;
     storageFull: string;
     fileExpired: string;
     analysisExpired: string;
+    legacyTitle: string;
+    legacyNote: string;
+    legacyShow: string;
+    legacyHide: string;
+    legacyDeleteConfirm: string;
   };
   templates: {
     title: string;
@@ -461,8 +465,6 @@ export const UI_TEXT: Record<UILanguage, TextDict> = {
       errorRegenerate: '重新生成失败',
       errorConvert: '繁简转换失败',
       errorTranslate: '翻译失败',
-      savedToast: '已保存到诗歌库！',
-      saveToLibrary: '保存到诗歌库',
     },
     ocr: {
       title: '乐谱识别',
@@ -616,9 +618,15 @@ export const UI_TEXT: Record<UILanguage, TextDict> = {
       deleteConfirm: '确认删除这条记录？（原文件不会被删除）',
       replaceConfirm: '那个页面里已经有内容（例如标题、歌词、作者、乐谱或录音）。打开这首诗歌会全部替换，未保存的内容将会丢失。要继续吗？',
       saveAsNew: (title) => `另存为新的一首，不更新诗歌库里的《${title}》`,
+      replacedNotice: '这首诗歌在另一个窗口里被改过：这次生成已另存为新的条目，没有覆盖那一条。',
       storageFull: '浏览器的存储空间不够，没能打开这首诗歌。那个页面原来的内容还在。请先清除其他页面的内容，再试一次。',
       fileExpired: '文件已过期',
       analysisExpired: '分析缓存已过期，部分编辑功能不可用',
+      legacyTitle: '旧版本保存的歌词副本',
+      legacyNote: '这些副本是旧版本「保存到诗歌库」按钮保存的，只有文字，没有文件。现在新版不再往那里保存；你可以查看并删除它们。',
+      legacyShow: '查看歌词',
+      legacyHide: '收起歌词',
+      legacyDeleteConfirm: '确认删除这份歌词副本？',
     },
     templates: {
       title: '设置',
@@ -773,8 +781,6 @@ export const UI_TEXT: Record<UILanguage, TextDict> = {
       errorRegenerate: 'Regeneration failed',
       errorConvert: 'Conversion failed',
       errorTranslate: 'Translation failed',
-      savedToast: 'Song saved to library!',
-      saveToLibrary: 'Save to Songs Library',
     },
     ocr: {
       title: 'Sheet Music OCR',
@@ -931,9 +937,15 @@ export const UI_TEXT: Record<UILanguage, TextDict> = {
       deleteConfirm: 'Delete this library entry? (The output file is not removed.)',
       replaceConfirm: 'That page already has content, such as a title, lyrics, an author, a score or a recording. Opening this song replaces all of it, and anything you have not saved is lost. Continue?',
       saveAsNew: (title) => `Save as a new song instead of updating “${title}” in the Songs Library`,
+      replacedNotice: 'This song was changed in another window: this result was kept as a new entry instead of updating that one.',
       storageFull: 'The browser has too little storage left to open this song. That page still has its earlier content. Clear the content of another page, then try again.',
       fileExpired: 'File expired',
       analysisExpired: 'Analysis cache expired — editor features limited',
+      legacyTitle: 'Lyrics copies from older versions',
+      legacyNote: 'These copies were saved by the “Save to library” button of an older version. They hold the text only, no files. The current version no longer saves there; you can view and delete them.',
+      legacyShow: 'View lyrics',
+      legacyHide: 'Hide lyrics',
+      legacyDeleteConfirm: 'Delete this lyrics copy?',
     },
     templates: {
       title: 'Settings',

@@ -1,12 +1,14 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Leo Song
 """Making a saved song again updates it, and its choices keep their meaning."""
+import io
 from contextlib import contextmanager
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
+from pptx import Presentation
 
 from app import database
 from app.config import settings
@@ -19,21 +21,74 @@ client = TestClient(app)
 
 class Table:
     """Enough of ppt_library for record_item: an update finds its row by the
-    last three values, an insert adds one."""
+    last two values plus the version it expected, an insert adds one, a select
+    reads one back, a delete removes one. Every write moves the version, like
+    ``created_at = CURRENT_TIMESTAMP`` does."""
 
     def __init__(self):
         self.rows = {}
+        self.tokens = {}
         self.next_id = 1
+        self.version = 0
+
+    def _new_version(self):
+        self.version += 1
+        return f"v{self.version}"
 
     def execute(self, query, values):
-        *data, kind, page = values[:7]
+        query = query.upper()
         if "UPDATE" in query:
-            found = values[7] if self.rows.get(values[7], (None,))[-2:] == (kind, page) else None
-        else:
-            found, self.next_id = self.next_id, self.next_id + 1
-        if found:
-            self.rows[found] = (*data, kind, page)
+            *data, kind, page = values[:7]
+            item_id = values[7]
+            expected = values[8] if len(values) > 8 else None
+            row = self.rows.get(item_id)
+            if (
+                row is not None
+                and row[-3:-1] == (kind, page)
+                and (expected is None or self.tokens[item_id] == expected)
+            ):
+                token = self._new_version()
+                self.rows[item_id] = (*data, kind, page, token)
+                self.tokens[item_id] = token
+                found = item_id
+            else:
+                found = None  # deleted or a stale version: the update does not apply
+            return SimpleNamespace(fetchone=lambda: {"id": found} if found else None)
+        if "SELECT" in query:
+            rows = [self._as_dict(row_id, row) for row_id, row in self.rows.items()]
+            if "ANALYSIS_ID" in query:
+                rows = [row for row in rows if row["analysis_id"] == values[0]]
+            elif "WHERE ID" in query:
+                rows = [row for row in rows if row["id"] == values[0]]
+            return SimpleNamespace(
+                fetchone=lambda: rows[0] if rows else None, fetchall=lambda: rows
+            )
+        if "DELETE" in query:
+            self.rows.pop(values[0], None)
+            self.tokens.pop(values[0], None)
+            return SimpleNamespace(fetchone=lambda: None, fetchall=lambda: [])
+        *data, kind, page = values[:7]
+        token = self._new_version()
+        found = self.next_id
+        self.next_id += 1
+        self.rows[found] = (*data, kind, page, token)
+        self.tokens[found] = token
         return SimpleNamespace(fetchone=lambda: {"id": found} if found else None)
+
+    @staticmethod
+    def _as_dict(row_id, row):
+        title, language, filename, analysis_id, snapshot, kind, page, token = row
+        return {
+            "id": row_id,
+            "item_type": kind,
+            "source_page": page,
+            "title": title,
+            "language": language,
+            "filename": filename,
+            "analysis_id": analysis_id,
+            "input_snapshot": snapshot,
+            "created_at": token,
+        }
 
 
 @pytest.fixture
@@ -63,6 +118,63 @@ def test_the_same_song_is_updated_and_another_one_is_added(table):
     assert _make(library_id=first, source_page="ocr") != first  # another page's entry
     assert _make(library_id=99) == 4  # deleted meanwhile
     assert len(table.rows) == 4
+
+
+def test_a_stale_version_is_kept_as_a_second_entry(table):
+    first = _make()
+    token = table.tokens[first]
+    # Another window updates the entry: its version moves on.
+    _make(library_id=first, title="other window")
+    # This window still holds the old version, so its save must not
+    # silently overwrite the other window's entry.
+    second = _make(library_id=first, title="mine", expected_updated_at=token)
+    assert second != first
+    assert len(table.rows) == 2
+    # The current version, however, still updates in place.
+    assert _make(library_id=second, title="mine again",
+                 expected_updated_at=table.tokens[second]) == second
+    assert len(table.rows) == 2
+
+
+def test_an_expected_version_of_a_deleted_entry_starts_a_new_one(table, monkeypatch):
+    monkeypatch.setattr(library, "require", lambda extra: None)
+    first = _make()
+    token = table.tokens[first]
+    client.delete(f"/api/library/{first}")
+    assert _make(library_id=first, expected_updated_at=token) != first
+    assert len(table.rows) == 1
+
+
+def test_an_update_keeps_the_page_the_entry_came_from(table):
+    first = _make()
+    assert table.rows[first][-2] == "lyrics"
+    # An update that matches the version is applied in place: the page the
+    # entry came from is kept, and no second row appears.
+    assert _make(library_id=first, expected_updated_at=table.tokens[first]) == first
+    assert table.rows[first][-2] == "lyrics"
+    assert len(table.rows) == 1
+    # A request from another page does not take the entry over.
+    assert _make(library_id=first, source_page="ocr") != first
+    assert len(table.rows) == 2
+
+
+def test_the_page_number_choice_reaches_the_file(monkeypatch, tmp_path):
+    monkeypatch.setattr(settings, "OUTPUT_DIR", tmp_path)
+    r = client.post("/api/ppt/generate", json={
+        "title": "Counted song",
+        "slides": [{"text": "First verse"}, {"text": "Second verse"}],
+        "show_page_numbers": True,
+        "language": "en",
+    })
+    assert r.status_code == 200
+    prs = Presentation(io.BytesIO((tmp_path / r.json()["filename"]).read_bytes()))
+    texts = ["\n".join(
+        shape.text_frame.text for shape in slide.shapes if shape.has_text_frame
+    ) for slide in prs.slides]
+    assert len(texts) == 3  # title slide + two content slides
+    assert "1/2" in texts[1]
+    assert "2/2" in texts[2]
+    assert "1/2" not in texts[0] and "2/2" not in texts[0]
 
 
 def test_slides_are_made_without_a_library(monkeypatch):

@@ -16,7 +16,7 @@ type PrivacyContent = {
 
 const PRIVACY_EN: PrivacyContent = {
   title: 'Privacy Policy',
-  lastUpdated: 'Last updated: December 30, 2026',
+  lastUpdated: 'Last updated: December 31, 2026',
   sections: [
     {
       heading: '1. Where Your Content Is',
@@ -43,7 +43,7 @@ const PRIVACY_EN: PrivacyContent = {
             <strong className="text-white">Making slides and videos</strong> — Your content is used to make PowerPoint files and videos, to translate lyrics, and to read scores and pictures.
           </li>
           <li>
-            <strong className="text-white">Songs Library</strong> — If the person who set up the app connected a PostgreSQL database, every finished file is listed there with the lyrics and settings it was made from, so that you can reopen it. Without a database there is no Songs Library.
+            <strong className="text-white">Songs Library</strong> — If the person who set up the app connected a PostgreSQL database, every finished file is listed there with the lyrics and settings it was made from, so that you can reopen it. Without a database there is no Songs Library. That database can be on another computer: the entries, and the lyrics and settings recorded in them, then live on that computer rather than this one.
           </li>
         </ul>
       ),
@@ -96,6 +96,9 @@ const PRIVACY_EN: PrivacyContent = {
               <strong className="text-white">In the browser</strong> — “Clear current content” empties a page. What you typed is gone when you close the tab. Files you chose and your settings stay until you clear them or the data of this site in your browser.
             </li>
           </ul>
+          <p>
+            After an update, files made by an earlier version can be removed by this same startup cleanup, and are then no longer listed or downloadable.
+          </p>
         </>
       ),
     },
@@ -141,7 +144,7 @@ const PRIVACY_EN: PrivacyContent = {
 
 const PRIVACY_ZH: PrivacyContent = {
   title: '隐私政策',
-  lastUpdated: '最后更新：2026 年 12 月 30 日',
+  lastUpdated: '最后更新：2026 年 12 月 31 日',
   sections: [
     {
       heading: '1. 您的内容在哪里',
@@ -166,7 +169,7 @@ const PRIVACY_ZH: PrivacyContent = {
             <strong className="text-white">制作幻灯片和视频</strong> — 用您的内容生成 PowerPoint 文件和视频、翻译歌词、识别乐谱和图片。
           </li>
           <li>
-            <strong className="text-white">诗歌库</strong> — 如果安装者连接了 PostgreSQL 数据库，每个做好的文件都会连同所用的歌词和设置记录在里面，方便您重新打开。没有数据库就没有诗歌库。
+            <strong className="text-white">诗歌库</strong> — 如果安装者连接了 PostgreSQL 数据库，每个做好的文件都会连同所用的歌词和设置记录在里面，方便您重新打开。没有数据库就没有诗歌库。这个数据库可以放在另一台电脑上：那时记录（以及其中保存的歌词和设置）就在那台电脑上，而不在这台电脑上。
           </li>
         </ul>
       ),
@@ -219,6 +222,9 @@ const PRIVACY_ZH: PrivacyContent = {
               <strong className="text-white">浏览器里的内容</strong> — “清除当前内容”会清空一个页面。关闭标签页后，您输入的文字就没有了。选择的文件和设置会一直保留，直到您清除它们，或在浏览器里清除本网站的数据。
             </li>
           </ul>
+          <p>
+            更新之后，旧版本生成的文件可能同样被启动时的清理删除，之后便不再列出，也无法下载。
+          </p>
         </>
       ),
     },

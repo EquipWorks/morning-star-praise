@@ -27,7 +27,7 @@ const GRACE = { title: 'Amazing Grace', lyrics: 'Amazing grace\nhow sweet the so
 test('a reopened song updates its entry, unless the person wants a new one', () => {
   const storage = tab();
   restorePageSnapshot('lyrics', GRACE, storage, 7);
-  assert.equal(entryToUpdate('lyrics', { ...GRACE, lyrics: 'corrected' }, storage), 7);
+  assert.equal(entryToUpdate('lyrics', { ...GRACE, lyrics: 'Amazing grace\ncorrected' }, storage), 7);
   writeLibraryEntry('lyrics', { ...readLibraryEntry('lyrics', storage)!, asNew: true }, storage);
   assert.equal(entryToUpdate('lyrics', GRACE, storage), undefined);
   // The second version is now the one that the page shows.
@@ -40,6 +40,12 @@ test('the next song typed over the last one does not replace it in the library',
   assert.equal(isSameSong(GRACE, { title: 'Holy, Holy, Holy', lyrics: 'Holy, holy, holy' }), false);
   assert.equal(isSameSong(GRACE, { title: 'Grace', lyrics: GRACE.lyrics }), true);
   assert.equal(isSameSong({ title: '', lyrics: '' }, { title: '', lyrics: 'a' }), false);
+  // The same title with different lyrics is a new song, not an update.
+  assert.equal(isSameSong(GRACE, { title: 'Amazing Grace', lyrics: 'a different song entirely' }), false);
+  // Half matching lyrics under another title is a new song as well.
+  assert.equal(isSameSong(GRACE, { title: 'Grace', lyrics: 'Amazing grace\nnew line' }), false);
+  // A line repeated many times counts once: one real line is the same song.
+  assert.equal(isSameSong({ title: 'x', lyrics: 'same\nsame\nsame\nsame' }, { title: 'y', lyrics: 'same' }), true);
   const storage = tab();
   restorePageSnapshot('lyrics', GRACE, storage, 7);
   assert.equal(entryToUpdate('lyrics', { title: 'Holy', lyrics: 'Holy, holy' }, storage), undefined);

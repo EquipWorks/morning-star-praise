@@ -19,7 +19,7 @@ import {
 import type { BackgroundInfo } from '../../types';
 import { LazyVideoTile } from '../ppt/BackgroundPicker';
 import { usePersistedState } from '../../hooks/usePersistedState';
-import { entryToUpdate, rememberRendering } from '../../utils/pageSnapshot';
+import { entryToUpdate, readLibraryEntry, rememberRendering } from '../../utils/pageSnapshot';
 
 interface Props {
   analysisId: string;
@@ -387,6 +387,7 @@ export default function VideoEditor({
         // The timing is kept with the analysis, the chosen backgrounds are not.
         inputSnapshot: { ...inputSnapshot, [`bgOverrides.${analysisId}`]: bgOverrides },
         libraryId: entryToUpdate('worship-video', { title, lyrics }),
+        expectedUpdatedAt: readLibraryEntry('worship-video')?.createdAt ?? null,
       });
       rememberRendering({ title, lyrics });
       setJob(status);

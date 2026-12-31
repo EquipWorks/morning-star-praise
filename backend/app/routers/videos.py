@@ -92,6 +92,8 @@ class VideoJobResponse(BaseModel):
     srt_filename: str | None = None
     error: str | None = None
     library_id: int | None = None
+    # The version of that entry, so the page can update it again later.
+    library_created_at: str | None = None
 
 
 class AnalyzedSlide(BaseModel):
@@ -204,6 +206,12 @@ class JobSpec:
     library_language: str | None = None
     library_snapshot: dict | None = None
     library_id: int | None = None  # the entry to update
+    # The version of that entry when the page opened it: when the row was
+    # changed meanwhile the update does not apply, a new entry is added.
+    expected_updated_at: str | None = None
+    # Editor timing overrides live in this job's plan. They go to disk only
+    # once the render succeeded, so a failed render keeps the old timing.
+    persist_timing: bool = False
 
 
 def _analysis_dir(analysis_id: str) -> Path:
@@ -356,7 +364,12 @@ def _run_job_sync(job_id: str, cached: CachedAnalysis, spec: JobSpec) -> None:
         draft_outputs.update({video_path.name, srt_path.name})
         _write_draft_outputs(cached.work_dir, draft_outputs)
 
+        if spec.persist_timing:
+            # The render succeeded: the editor's timing is worth keeping now.
+            _save_cached_plan(cached)
+
         library_id = None
+        library_created_at = None
         if spec.library_snapshot is not None:
             from app.services import library_service
             library_id = library_service.record_item(
@@ -368,7 +381,12 @@ def _run_job_sync(job_id: str, cached: CachedAnalysis, spec: JobSpec) -> None:
                 analysis_id=spec.analysis_id,
                 input_snapshot=spec.library_snapshot,
                 item_id=spec.library_id,
+                expected_updated_at=spec.expected_updated_at,
             )
+            if library_id is not None:
+                item = library_service.get_item(library_id)
+                if item:
+                    library_created_at = item.get("created_at")
         video_job_service.update_job(
             job_id,
             status="done",
@@ -377,6 +395,7 @@ def _run_job_sync(job_id: str, cached: CachedAnalysis, spec: JobSpec) -> None:
             video_filename=video_path.name,
             srt_filename=srt_path.name,
             library_id=library_id,
+            library_created_at=library_created_at,
         )
     except Exception as exc:
         logger.exception("Video job %s failed", job_id)
@@ -763,6 +782,7 @@ def get_video_job(job_id: str):
         srt_filename=job.get("srt_filename"),
         error=job.get("error"),
         library_id=job.get("library_id"),
+        library_created_at=job.get("library_created_at"),
     )
 
 
@@ -851,12 +871,35 @@ class RerenderRequest(BaseModel):
     sheet_crop_filenames: list[str] | None = None
     input_snapshot: dict | None = None
     library_id: int | None = None
+    # The version of the entry when the page opened it: when the row was
+    # changed meanwhile the update does not apply, a new entry is added.
+    expected_updated_at: str | None = None
 
 
 @router.post("/rerender", response_model=VideoJobResponse)
 async def rerender_video(req: RerenderRequest):
-    cached = _load_cached_plan(req.analysis_id)
+    analysis_id = req.analysis_id
+    cached = _load_cached_plan(analysis_id)
 
+    # Saving a second version of a saved video must not overwrite the first
+    # version's analysis: give this version a copy of its own, so each version
+    # keeps its own timing.
+    if req.library_id is None and req.input_snapshot:
+        from app.services import library_service
+
+        try:
+            saved = library_service.analysis_is_saved(analysis_id)
+        except Exception:
+            logger.warning("Could not check whether analysis %s is saved", analysis_id)
+            saved = False
+        if saved:
+            copy_id = uuid.uuid4().hex
+            ANALYSIS_ROOT.mkdir(parents=True, exist_ok=True)
+            shutil.copytree(_analysis_dir(analysis_id), ANALYSIS_ROOT / copy_id)
+            analysis_id = copy_id
+            cached = _load_cached_plan(copy_id)
+
+    persist_timing = False
     if req.timing_overrides:
         sung_overrides: dict[int, float] = {}
         for ov in req.timing_overrides:
@@ -870,7 +913,9 @@ async def rerender_video(req: RerenderRequest):
             sung_overrides,
             lead_sec=req.lyric_lead_seconds,
         )
-        _save_cached_plan(cached)
+        # Saved only once the render succeeded, so a failed render keeps the
+        # timing the analysis had before.
+        persist_timing = True
 
     extracted_bg_paths: list[Path] | None = None
     if req.extracted_background_paths:
@@ -935,10 +980,13 @@ async def rerender_video(req: RerenderRequest):
         padding_style=req.padding_style,
         sheet_crop_paths=sheet_crop_paths,
         bg_path_overrides=bg_path_overrides,
-        analysis_id=req.analysis_id,
+        # The copy, when this render made one: the entry then owns its own
+        # analysis, so its timing stays separate from the first version's.
+        analysis_id=analysis_id,
         library_language=cached.plan.language,
         library_snapshot=req.input_snapshot,
         library_id=req.library_id,
+        expected_updated_at=req.expected_updated_at,
     )
     task = asyncio.create_task(_run_job_async(job_id, cached, spec))
     _running_tasks.add(task)

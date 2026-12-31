@@ -36,14 +36,42 @@ async function makeSlides(page: Page, title: string, lyrics: string) {
   await field(page, 'Chinese title').fill(title);
   await page.getByPlaceholder(t.lyrics.lyricsPlaceholder).fill(lyrics);
   await button(page, t.lyrics.previewParse).click();
-  await button(page, t.lyrics.generatePpt).click();
+  await generateAndKeep(page, t.lyrics.generatePpt);
   await expect(button(page, t.lyrics.regenerateSlides)).toBeEnabled();
 }
+
+/** Clicks Generate and lets the save finish before the test moves on: a
+ *  navigation while the request is in the air cancels it, and the page only
+ *  remembers the saved entry once the answer arrives. */
+async function generateAndKeep(page: Page, name: string = 'Generate PPT') {
+  await Promise.all([
+    page.waitForResponse('**/api/ppt/generate'),
+    button(page, name).click(),
+  ]);
+}
+
+/** A Word import with nothing to resolve and no warnings. */
+const wordSong = {
+  song_number: '1', title_zh: '奇异恩典', title_en: 'Amazing Grace', collection_zh: '', collection_en: '',
+  sections: [{ id: 'verse-1', kind: 'verse', number: 1, zh_lines: ['奇异恩典'], en_lines: ['Amazing grace'] }],
+  sequence: [], warnings: [], candidate_layouts: [], unresolved_fragments: [], ignored_fragment_ids: [],
+  layout_kind: 'language_blocks', confidence: 1, has_blocking_errors: false, requires_confirmation: false,
+};
 
 test('makes slides from lyrics', async ({ page }) => {
   await makeSlides(page, 'Test song', 'First line of the song\nSecond line\n\nOther verse');
   await expect(page.getByText('Other verse').last()).toBeVisible();
   await downloadSlides(page);
+});
+
+test('regenerating needs a song name, like generating does', async ({ page }) => {
+  await makeSlides(page, 'Titled song', 'First line\n\nSecond verse');
+  const regenerate = button(page, t.lyrics.regenerateSlides);
+  await expect(regenerate).toBeEnabled();
+  await field(page, 'Chinese title').fill('');
+  await expect(regenerate).toBeDisabled();
+  await field(page, 'Chinese title').fill('Titled again');
+  await expect(regenerate).toBeEnabled();
 });
 
 test('reads a score of two pages, each verse with music from its own page', async ({ page }) => {
@@ -80,6 +108,56 @@ test('reads a score of two pages, each verse with music from its own page', asyn
   await downloadSlides(page);
 });
 
+test('re-parse joins the lines by the limit when no rows of music were found', async ({ page }) => {
+  // No staff on the score: the analysis finds no crops.
+  await page.route('**/api/sheet/analyze', (route) => route.fulfill({
+    json: { session_id: 'none', pages: 0, system_count: 0, detected_staffs: 0, crops: [] },
+  }));
+  await page.goto('/ocr');
+  await page.locator('input[type=file]').setInputFiles({
+    name: 'plain.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF'),
+  });
+  await button(page, 'Extract Lyrics').click();
+  const reparse = page.getByRole('button', { name: /^Re-parse/ });
+  await expect(reparse).toHaveText('Re-parse (4 slides)'); // one slide per line for now
+  // The person retypes the song: eight lines, and no music to split by.
+  await page.locator('textarea').first().fill('one\ntwo\nthree\nfour\nfive\nsix\nseven\neight');
+  await reparse.click();
+  // Joined by the line limit (6 per slide), not one line per slide.
+  await expect(reparse).toHaveText('Re-parse (2 slides)');
+});
+
+test('the same song stays one entry; a different song under the same name is its own', async ({ page }) => {
+  const title = 'Counted song';
+  await page.goto('/ocr');
+  await page.locator('input[type=file]').setInputFiles({
+    name: 'counted.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF'),
+  });
+  await button(page, '截图').click();
+  await button(page, 'Extract Lyrics').click();
+  const words = page.locator('textarea').first();
+  await expect(words).not.toHaveValue('');
+  await page.getByPlaceholder('Song title...').fill(title);
+  await generateAndKeep(page);
+  await page.goto('/songs');
+  await expect(page.getByRole('heading', { name: title, exact: true })).toHaveCount(1);
+
+  // The same words again update that entry; they do not add one.
+  await page.goto('/ocr');
+  await page.getByRole('button', { name: /^Re-parse/ }).click();
+  await generateAndKeep(page);
+  await page.goto('/songs');
+  await expect(page.getByRole('heading', { name: title, exact: true })).toHaveCount(1);
+
+  // The same name but other words is another song: it gets its own entry.
+  await page.goto('/ocr');
+  await words.fill('Completely different words\nFor this test only');
+  await page.getByRole('button', { name: /^Re-parse/ }).click();
+  await generateAndKeep(page);
+  await page.goto('/songs');
+  await expect(page.getByRole('heading', { name: title, exact: true })).toHaveCount(2);
+});
+
 test('a score that is added after the slides is part of the saved song', async ({ page }) => {
   await makeSlides(page, 'Song with score', 'Frist line');
   let read = () => {};
@@ -99,7 +177,71 @@ test('a score that is added after the slides is part of the saved song', async (
   expect(sent.slides).toMatchObject([{ text: 'First line' }]);
 });
 
+test('a score analysis that arrives after the song changed is dropped', async ({ page }) => {
+  await makeSlides(page, 'Song changed while read', 'First verse');
+  const generates: string[] = [];
+  page.on('request', (request) => {
+    if (new URL(request.url()).pathname === '/api/ppt/generate') generates.push(request.url());
+  });
+  // Reading the score is slow. While it is being read, the person gives up
+  // on the song and makes a different one.
+  let release = () => {};
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  await page.route('**/api/sheet/analyze', async (route) => { await held; await route.continue(); });
+  const reading = page.waitForRequest('**/api/sheet/analyze');
+  await page.locator('input[accept*=pdf]').setInputFiles({
+    name: 'score.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF'),
+  });
+  await reading;
+  await field(page, 'Chinese title').fill('Song made after');
+  await page.getByPlaceholder(t.lyrics.lyricsPlaceholder).fill('Words of another song');
+  const made = page.waitForResponse('**/api/ppt/generate');
+  await button(page, t.lyrics.regenerateSlides).click();
+  await made;
+  release();
+  // The late analysis must not generate by itself for the new song: only the
+  // one the person asked for is made.
+  const late = page
+    .waitForRequest('**/api/ppt/generate', { timeout: 2_000 })
+    .then(() => true, () => false);
+  expect(await late).toBe(false);
+  expect(generates).toHaveLength(1);
+});
+
+test('lyrics copies saved by older versions can be seen and deleted', async ({ page }) => {
+  // The Slides page no longer makes new copies in the old table.
+  await makeSlides(page, 'No legacy save button', 'First line');
+  await expect(button(page, 'Save to Songs Library')).toHaveCount(0);
+
+  // An older version of the app left a copy behind in the old table.
+  const title = 'Legacy lyrics copy';
+  await page.goto('/songs');
+  const status = await page.evaluate(async (name) => {
+    const res = await fetch('/api/songs', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ title: name, lyrics: 'Old words of a song', language: 'en', source: 'text' }),
+    });
+    return res.status;
+  }, title);
+  expect(status).toBe(200);
+
+  const row = page.locator('div.rounded-lg').filter({
+    has: page.getByRole('heading', { name: title, exact: true }),
+  });
+  await expect(row).toHaveCount(1);
+  await row.getByRole('button', { name: t.songs.legacyShow }).click();
+  await expect(row.getByText('Old words of a song')).toBeVisible();
+
+  page.once('dialog', (dialog) => dialog.accept());
+  await row.getByRole('button', { name: t.songs.delete, exact: true }).click();
+  await expect(page.getByRole('heading', { name: title, exact: true })).toHaveCount(0);
+});
+
 test('a reopened song is updated, or saved as a second one on request', async ({ page }) => {
+  // The pages ask before work is replaced. The work here is the song the test
+  // is working on, so the test answers yes — whenever the question comes.
+  page.on('dialog', (dialog) => dialog.accept());
   await makeSlides(page, 'Library song', 'Words with a mistake\nSecond line');
   const songs = page.getByRole('heading', { name: 'Library song' });
   const reopen = async () => {
@@ -140,6 +282,11 @@ test('another provider in Settings does not get the model name of the last one',
   await model.fill('gemini-x');
   await field(page, t.templates.textProvider).selectOption('openai');
   await expect(model).toHaveValue('');
+  const visionModel = field(page, t.templates.visionModel);
+  await field(page, t.templates.visionProvider).selectOption('gemini');
+  await visionModel.fill('gemini-v');
+  await field(page, t.templates.visionProvider).selectOption('openai');
+  await expect(visionModel).toHaveValue('');
   await button(page, t.templates.save).last().click();
 
   await page.goto('/slides');
@@ -150,13 +297,7 @@ test('another provider in Settings does not get the model name of the last one',
 });
 
 test('a Word song that does not fit into the storage of the browser is not lost silently', async ({ page }) => {
-  const song = {
-    song_number: '1', title_zh: '奇异恩典', title_en: 'Amazing Grace', collection_zh: '', collection_en: '',
-    sections: [{ id: 'verse-1', kind: 'verse', number: 1, zh_lines: ['奇异恩典'], en_lines: ['Amazing grace'] }],
-    sequence: [], warnings: [], candidate_layouts: [], unresolved_fragments: [], ignored_fragment_ids: [],
-    layout_kind: 'language_blocks', confidence: 1, has_blocking_errors: false, requires_confirmation: false,
-  };
-  await page.route('**/api/lyrics/import-docx', (route) => route.fulfill({ json: song }));
+  await page.route('**/api/lyrics/import-docx', (route) => route.fulfill({ json: wordSong }));
   await page.goto('/lyrics');
   await page.evaluate(() => {
     for (let size = 4_000_000, i = 0; size >= 1; i += 1) {
@@ -168,6 +309,34 @@ test('a Word song that does not fit into the storage of the browser is not lost 
   });
   await page.getByRole('button', { name: 'Send to Slides' }).click();
   await expect(page.getByText(/too little storage left, so this song was not sent/)).toBeVisible();
+});
+
+test('a Word song asks before it replaces the unsaved work on the Slides page', async ({ page }) => {
+  await page.route('**/api/lyrics/import-docx', (route) => route.fulfill({ json: wordSong }));
+  await page.goto('/lyrics');
+  await page.locator('input[type=file]').setInputFiles({
+    name: 'song.docx', mimeType: 'application/octet-stream', buffer: Buffer.from('PK'),
+  });
+  const send = button(page, 'Send to Slides');
+  await expect(send).toBeEnabled();
+  // The Slides page holds work that was never saved.
+  await page.evaluate(() => sessionStorage.setItem('lyrics.lyrics', '"Words already on the Slides page"'));
+
+  const asked: string[] = [];
+  let accept = false;
+  page.on('dialog', (dialog) => {
+    asked.push(dialog.message());
+    if (accept) dialog.accept(); else dialog.dismiss();
+  });
+  // No answer given: the browser closes the question, and the song stays here.
+  await send.click();
+  await expect.poll(() => asked).toHaveLength(1);
+  await expect(page).toHaveURL(/\/lyrics/);
+  // Answering yes sends the song to the Slides page.
+  accept = true;
+  await send.click();
+  await expect(page).toHaveURL(/\/slides/);
+  await expect(field(page, 'Chinese title')).toHaveValue('奇异恩典');
 });
 
 test('a reopened song takes the backdrop that is chosen in Settings', async ({ page }) => {

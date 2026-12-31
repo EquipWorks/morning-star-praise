@@ -4,7 +4,8 @@ import axios from 'axios';
 import type { BackgroundInfo, LyricsParseResponse, PPTGenerateResponse, SlideData } from '../types/index.ts';
 import { currentLLMSettings, resolveLLMHeaders } from '../hooks/useLLMSettings.ts';
 import {
-  entryToUpdate, readLibraryEntry, rememberSaved, songLyrics, takePageSnapshot, type PptSourcePage,
+  entryToUpdate, readLibraryEntry, rememberSaved, songLyrics, takePageSnapshot,
+  type PptSourcePage,
 } from '../utils/pageSnapshot.ts';
 import type { ScoreVerse } from '../utils/scoreSlides.ts';
 
@@ -210,11 +211,16 @@ export async function generatePPT(
     ...save.fields,
   };
   const song = { title, lyrics: snapshot ? songLyrics(snapshot) : '' };
-  const entry = save && JSON.stringify(readLibraryEntry(save.page));
+  const before = save ? readLibraryEntry(save.page) : null;
+  const entry = save && JSON.stringify(before);
+  const libraryId = save && entryToUpdate(save.page, song);
   const { data } = await api.post<PPTGenerateResponse>('/ppt/generate', {
     source_page: save?.page,
     input_snapshot: snapshot,
-    library_id: save && entryToUpdate(save.page, song),
+    library_id: libraryId,
+    // The version of that entry when the page opened it: when another window
+    // changed it meanwhile the backend keeps both, so no save is lost.
+    expected_updated_at: before?.createdAt ?? null,
     title,
     title_en: titleMetadata?.titleEn,
     collection_zh: titleMetadata?.collectionZh,
@@ -233,7 +239,7 @@ export async function generatePPT(
   });
   // Another song can have been opened on that page while this one was made.
   if (save && data.library_id && JSON.stringify(readLibraryEntry(save.page)) === entry) {
-    rememberSaved(save.page, data.library_id, snapshot!, song);
+    rememberSaved(save.page, data.library_id, snapshot!, song, undefined, data.library_created_at);
   }
   return data;
 }
@@ -402,21 +408,26 @@ export async function extractYouTubeFrames(
 }
 
 // Songs API
-export async function saveSong(
-  title: string,
-  lyrics: string,
-  language: string,
-  source?: string,
-  sourceUrl?: string
-): Promise<{ id: number }> {
-  const { data } = await api.post('/songs', {
-    title,
-    lyrics,
-    language,
-    source,
-    source_url: sourceUrl,
-  });
+export interface SongEntry {
+  id: number;
+  title: string;
+  lyrics: string;
+  language: string;
+  source: string | null;
+  source_url: string | null;
+  created_at: string | null;
+}
+
+/** Lyrics copies saved by the "Save to library" button of older versions. */
+export async function listSongs(search: string = ''): Promise<SongEntry[]> {
+  const params = new URLSearchParams();
+  if (search) params.set('search', search);
+  const { data } = await api.get<SongEntry[]>(`/songs?${params}`);
   return data;
+}
+
+export async function deleteSong(id: number): Promise<void> {
+  await api.delete(`/songs/${id}`);
 }
 
 // Usage tracking
@@ -477,6 +488,8 @@ export interface VideoJobStatus {
   srt_filename?: string | null;
   error?: string | null;
   library_id?: number | null;
+  /** The version of that entry, so the page can update it again later. */
+  library_created_at?: string | null;
 }
 
 /** Return the previous status object when every displayed field is
@@ -494,6 +507,7 @@ export function mergeVideoJobStatus(
     prev.video_filename === latest.video_filename &&
     prev.srt_filename === latest.srt_filename &&
     prev.library_id === latest.library_id &&
+    prev.library_created_at === latest.library_created_at &&
     prev.error === latest.error
   ) {
     return prev;
@@ -615,6 +629,9 @@ export interface RerenderRequest {
   inputSnapshot?: Record<string, unknown>;
   /** Entry of the Songs Library to update. */
   libraryId?: number;
+  /** The version of that entry when the page opened it: when another window
+   *  changed it meanwhile the backend keeps both, so no save is lost. */
+  expectedUpdatedAt?: string | null;
 }
 
 export async function rerenderWorshipVideo(
@@ -646,6 +663,7 @@ export async function rerenderWorshipVideo(
     sheet_crop_filenames: req.sheet?.cropFilenames,
     input_snapshot: req.inputSnapshot,
     library_id: req.libraryId,
+    expected_updated_at: req.expectedUpdatedAt ?? null,
   });
   return data;
 }

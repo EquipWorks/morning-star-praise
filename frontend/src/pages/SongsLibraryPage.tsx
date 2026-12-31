@@ -8,13 +8,16 @@ import { forgetStoredFiles } from '../hooks/usePersistedFile';
 import { PAGE_FILES, restorePageSnapshot, videoPageFields, wouldLoseWork } from '../utils/pageSnapshot';
 import {
   deleteLibraryItem,
+  deleteSong,
   getLibraryItem,
   getDownloadUrl,
   getVideoDownloadUrl,
   listLibrary,
+  listSongs,
   type LibraryItem,
   type LibraryItemType,
   type LibrarySourcePage,
+  type SongEntry,
 } from '../api/client';
 
 /** Map from source_page → the frontend route that renders it. */
@@ -29,6 +32,8 @@ export default function SongsLibraryPage() {
   const [uiLanguage] = useUILanguage();
   const t = UI_TEXT[uiLanguage].songs;
   const [items, setItems] = useState<LibraryItem[]>([]);
+  const [legacySongs, setLegacySongs] = useState<SongEntry[]>([]);
+  const [openSong, setOpenSong] = useState<number | null>(null);
   const [search, setSearch] = usePersistedState('library.search', '');
   const [filter, setFilter] = usePersistedState<LibraryItemType | ''>('library.filter', '');
   const [loading, setLoading] = useState(true);
@@ -47,6 +52,13 @@ export default function SongsLibraryPage() {
       setItems([]);
     } finally {
       setLoading(false);
+    }
+    // Lyrics copies from older versions live in their own table; if that read
+    // fails the entries above still show.
+    try {
+      setLegacySongs(await listSongs(search));
+    } catch {
+      setLegacySongs([]);
     }
   };
 
@@ -68,11 +80,13 @@ export default function SongsLibraryPage() {
     let snapshot: Record<string, unknown> = item.input_snapshot || {};
     let analysisExists = false;
     let srtFilename: string | null = null;
+    let createdAt: string | null = item.created_at;
     try {
       const detail = await getLibraryItem(item.id);
       snapshot = detail.input_snapshot || snapshot;
       analysisExists = detail.analysis_exists;
       srtFilename = detail.srt_filename;
+      createdAt = detail.created_at;
     } catch {
       /* fall back to cached snapshot on DB blip */
     }
@@ -84,7 +98,7 @@ export default function SongsLibraryPage() {
             filename: item.filename,
             srtFilename,
           })
-        : snapshot, window.sessionStorage, item.id);
+        : snapshot, window.sessionStorage, item.id, createdAt);
     } catch {
       setStorageFull(true);
       return;
@@ -100,6 +114,17 @@ export default function SongsLibraryPage() {
       setItems((prev) => prev.filter((x) => x.id !== item.id));
     } catch {
       /* Ignore — error UI is shown elsewhere if DB is fully down */
+    }
+  };
+
+  const handleDeleteSong = async (song: SongEntry) => {
+    if (!window.confirm(t.legacyDeleteConfirm)) return;
+    try {
+      await deleteSong(song.id);
+      setLegacySongs((prev) => prev.filter((x) => x.id !== song.id));
+      setOpenSong((open) => (open === song.id ? null : open));
+    } catch {
+      /* Ignore — the row stays so the person can try again */
     }
   };
 
@@ -219,6 +244,49 @@ export default function SongsLibraryPage() {
             );
           })}
         </div>
+      )}
+
+      {legacySongs.length > 0 && (
+        <section className="space-y-3">
+          <div>
+            <h3 className="text-sm font-semibold text-white">{t.legacyTitle}</h3>
+            <p className="text-xs text-slate-400 mt-1">{t.legacyNote}</p>
+          </div>
+          <div className="grid gap-3">
+            {legacySongs.map((song) => (
+              <div key={song.id} className="bg-slate-800/50 border border-slate-700 rounded-lg p-4">
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <div className="flex items-center gap-2 min-w-0 flex-wrap">
+                    <h4 className="text-white font-medium">{song.title}</h4>
+                    {song.language && <LangBadge language={song.language} />}
+                    {song.created_at && (
+                      <span className="text-slate-500 text-xs">{formatDate(song.created_at)}</span>
+                    )}
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <button
+                      onClick={() => setOpenSong((open) => (open === song.id ? null : song.id))}
+                      className="text-xs bg-slate-700 hover:bg-slate-600 text-slate-200 px-3 py-1.5 rounded"
+                    >
+                      {openSong === song.id ? t.legacyHide : t.legacyShow}
+                    </button>
+                    <button
+                      onClick={() => handleDeleteSong(song)}
+                      className="text-xs bg-slate-700 hover:bg-red-700 text-slate-400 hover:text-white px-3 py-1.5 rounded transition-colors"
+                    >
+                      {t.delete}
+                    </button>
+                  </div>
+                </div>
+                {openSong === song.id && (
+                  <pre className="mt-3 whitespace-pre-wrap break-words text-xs text-slate-300 bg-slate-900/50 border border-slate-700 rounded p-3">
+                    {song.lyrics}
+                  </pre>
+                )}
+              </div>
+            ))}
+          </div>
+        </section>
       )}
     </div>
   );
