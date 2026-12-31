@@ -193,3 +193,53 @@ def test_recording_can_be_opened(tmp_path):
         f.setparams((1, 2, 8000, 0, "NONE", ""))
         f.writeframes(b"\0\0" * 8000)
     assert len(audio.decode_audio(str(recording))) == pytest.approx(16000, abs=100)
+
+
+def _cues(timed: list[video_service.TimedChunk], tmp_path: Path) -> list[tuple[float, float]]:
+    """The times in the SRT file itself."""
+    output = tmp_path / "lyrics.srt"
+    video_service.write_srt(timed, output)
+
+    def seconds(stamp: str) -> float:
+        hours, minutes, rest = stamp.split(":")
+        return int(hours) * 3600 + int(minutes) * 60 + float(rest.replace(",", "."))
+
+    return [
+        tuple(seconds(stamp) for stamp in line.split(" --> "))
+        for line in output.read_text(encoding="utf-8").splitlines()
+        if " --> " in line
+    ]
+
+
+@pytest.mark.parametrize("moves", [
+    {},                      # the analysis alone already overlaps a little
+    {1: 50.0},               # later
+    {1: 20.0},               # earlier, into the slide before
+    {1: 90.0},               # later, past the next slide
+    {2: 10.0},               # earlier, past the slides before
+    {3: 125.0},              # the last slide
+    {0: 126.3, 1: 126.3},    # to the very end, with slides after them
+])
+def test_srt_cues_never_overlap_and_the_video_stays_the_same(moves, tmp_path: Path):
+    timed = [_chunk("1", 1.0, 35.53), _chunk("2", 35.37, 76.94),
+             _chunk("3", 76.78, 98.02), _chunk("4", 99.98, 119.35)]
+    video_service.apply_display_timing_rules(timed, audio_duration=126.33)
+    plan = video_service.AudioPlan(
+        whisper_words=[], audio_duration=126.33, intro_end=0.5, language="en",
+        stanzas=[], occurrences=[], lyric_chunks=["1", "2", "3", "4"],
+        chunk_stanza_idx=[0, 1, 2, 3], timed=timed,
+    )
+    video_service.apply_sung_start_overrides(plan, moves)
+    before = [video_service.TimedChunk(**vars(tc)) for tc in plan.timed]
+
+    cues = _cues(plan.timed, tmp_path)
+
+    assert len(cues) == 4
+    assert all(start < end for start, end in cues)
+    assert all(end <= following for (_, end), (following, _) in zip(cues, cues[1:]))
+    # A cue starts when its line is sung, unless a slide before it was moved past it.
+    if moves in ({}, {1: 50.0}, {3: 125.0}):
+        assert [start for start, _ in cues] == pytest.approx(
+            [tc.sung_start for tc in before], abs=0.001)
+    # Karaoke is timed from sung_start and sung_end, the picture from start and end.
+    assert plan.timed == before

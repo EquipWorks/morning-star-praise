@@ -874,11 +874,31 @@ def _format_srt_time(t: float) -> str:
     return f"{h:02d}:{m:02d}:{s:02d},{ms:03d}"
 
 
+def _srt_cue_times(chunks: list[TimedChunk]) -> list[tuple[float, float]]:
+    """Sung times as cues that never overlap, in slide order like the video.
+
+    Only the file gets these times: karaoke is timed from ``sung_end``, so
+    capping that in the plan would change the video.
+    """
+    starts: list[float] = []
+    for c in chunks:
+        start = float(c.sung_start if c.sung_start is not None else c.start)
+        # A slide moved past the next one is shown for 0.1 s, see
+        # apply_display_timing_rules.
+        starts.append(max(start, starts[-1] + 0.1) if starts else start)
+    cues: list[tuple[float, float]] = []
+    for i, c in enumerate(chunks):
+        end = float(c.sung_end if c.sung_end is not None else c.end)
+        end = max(end, starts[i] + 0.1)
+        if i + 1 < len(starts):
+            end = min(end, starts[i + 1])
+        cues.append((starts[i], end))
+    return cues
+
+
 def write_srt(chunks: list[TimedChunk], output_path: Path) -> None:
     lines = []
-    for i, c in enumerate(chunks, start=1):
-        start = c.sung_start if c.sung_start is not None else c.start
-        end = c.sung_end if c.sung_end is not None else c.end
+    for i, (c, (start, end)) in enumerate(zip(chunks, _srt_cue_times(chunks)), start=1):
         lines.append(str(i))
         lines.append(f"{_format_srt_time(start)} --> {_format_srt_time(end)}")
         lines.append(c.text)
