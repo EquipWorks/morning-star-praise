@@ -47,12 +47,11 @@ You can also paste lyrics, or extract them from YouTube, PowerPoint, images, and
 
 ## Quick start
 
-Works on Windows, macOS, and Linux ([what we tested](#what-we-tested)). Install two things first:
+Works on Windows, macOS, and Linux ([what we tested](#what-we-tested)).
 
-- [uv](https://docs.astral.sh/uv/getting-started/installation/) 0.9 or newer, which brings the right Python (3.14) with it: if you do not have it, uv downloads its own copy and leaves the Python you have alone
-- [Node.js](https://nodejs.org) 22.12 or newer
-
-Then [download the ZIP](https://github.com/EquipWorks/morning-star-praise/archive/refs/heads/main.zip) and unzip it, or run `git clone https://github.com/EquipWorks/morning-star-praise.git`. Open the folder that contains `backend` (after unzipping it may be one level further in), open a new terminal there, and run:
+1. Install [uv](https://docs.astral.sh/uv/getting-started/installation/) 0.9 or newer. It brings the right Python (3.14) with it: if you do not have it, uv downloads its own copy and leaves the Python you have alone.
+2. Open the [latest release](https://github.com/EquipWorks/morning-star-praise/releases/latest) and download `morning-star-praise-0.4.0.zip` (about 200 MB). Do not take "Source code (zip)": the web pages in it are not built yet.
+3. Unzip it. Open the folder `morning-star-praise-0.4.0`, the one that contains `backend` (it may be one level further in), and open a new terminal there. Run:
 
 ```bash
 uv run --project backend msp serve
@@ -60,9 +59,19 @@ uv run --project backend msp serve
 
 If Windows blocks `msp.exe`, use `uv run --project backend python -m app.cli serve` instead.
 
-Your browser opens [localhost:8000](http://localhost:8000). The app opens in Chinese: choose **EN** at the bottom of the page. The first start needs the internet to install what it needs and build the pages; later starts take a few seconds. Press `Ctrl+C` to stop. To start the app again, run the same command.
+Your browser opens [localhost:8000](http://localhost:8000). The app opens in Chinese: choose **EN** at the bottom of the page. The first start needs the internet to get Python and about 60 MB of packages; later starts take a few seconds. Press `Ctrl+C` to stop. To start the app again, run the same command.
 
 **That is all you need for lyrics, Word files, and PowerPoint slides.** No account, API key, or database is needed. Everything below is optional. Download finished files right away: [the app deletes old ones when it starts](#copyright-and-privacy).
+
+Some uses also need [Node.js](https://nodejs.org) 22.12 or newer:
+
+| What you do | Node.js |
+|---|---|
+| Make slides with the release ZIP | Not needed |
+| Make lyric videos | Needed |
+| Read lyrics from the picture of a YouTube video | Needed |
+| Run the app from `git clone` or `main.zip`, or change the source of the web pages | Needed, to build the pages |
+| Use the Mac service or `praise.sh` | Needed |
 
 ## Add what you need
 
@@ -70,14 +79,22 @@ Only for the features in this table. Stop the app, run the command in the same f
 
 | To use | Run | Also needed |
 |---|---|---|
-| Lyric videos | `uv sync --project backend --inexact --extra video`<br>`npm ci --prefix remotion` | |
+| Lyric videos | `uv sync --project backend --inexact --extra video`<br>`npm ci --prefix remotion` | [Node.js](https://nodejs.org) 22.12 or newer |
 | Sheet music cropping | `uv sync --project backend --inexact --extra sheet` | [poppler](#ffmpeg-and-poppler), for PDF scores |
 | Harder scans | `uv sync --project backend --inexact --extra sheet-omr` | [poppler](#ffmpeg-and-poppler), for PDF scores |
 | YouTube lyrics | `uv sync --project backend --inexact --extra youtube` | Nothing for subtitles. To read Chinese lyrics from the video picture: Node.js, [ffmpeg](#ffmpeg-and-poppler), and the AI part below |
 | Translation and reading images | `uv sync --project backend --inexact --extra llm` | [Ollama or an API key](#set-up-an-ai-model). To read PDFs, also the sheet music part and poppler |
 | Songs Library | `uv sync --project backend --inexact --extra library` | [A PostgreSQL database](#database) |
+| Slides made by your AI agent (MCP) | `uv sync --project backend --inexact --extra mcp` | [Setup in your agent](AGENTS.md#as-an-mcp-server) |
 
-If PowerShell says that running scripts is disabled, use `npm.cmd` in place of `npm`. `--extra all` installs every Python part at once. On a Mac, use macOS 14 or newer for the optional parts. If it has an Intel processor, "Harder scans" also needs Python 3.13: first run `uv python pin --project backend 3.13`, then the `uv sync` commands for all the parts you use. The AI part may need developer tools there, because one of its packages has no ready-made version for Intel Macs. To see which parts are ready on your computer and what the others still need, run:
+If PowerShell says that running scripts is disabled, use `npm.cmd` in place of `npm`. `--extra all` installs every Python part at once.
+
+- **Mac:** use macOS 14 or newer for the optional parts.
+- **Mac with an Intel processor, "Harder scans":** this needs Python 3.13. First run `uv python pin --project backend 3.13`, then the `uv sync` commands for all the parts you use.
+- **Mac with an Intel processor, AI and MCP:** both parts need `cryptography`, which has no ready-made version for these Macs. Your Mac has to build it, so first install Rust, OpenSSL, and Apple's command line tools, [as described here](https://cryptography.io/en/latest/installation/#building-cryptography-on-macos).
+- **Windows, sheet music:** put the app in a folder with only English letters in its path. With Chinese in the path, cropping cannot open the pictures. Slides work in any folder.
+
+To see which parts are ready on your computer and what the others still need, run:
 
 ```bash
 uv run --project backend msp doctor
@@ -148,12 +165,16 @@ So a computer sold with 24 GB gets the 9B model, and one with 32 GB gets Qwen3.8
 
 ## Updating
 
-1. Get the new code: run `git pull`, or download and unzip the new ZIP.
+1. Get the new version:
+   - **ZIP:** download the [release ZIP](#quick-start) and unzip it into a new folder, not over the old one. Over the old one, the app may not notice that the video part must be updated. If you only make slides, you no longer need Node.js.
+   - **Git:** run `git pull`. If you pinned Python 3.13, that changed a file in git and the pull can stop. So run `git checkout backend/.python-version` first, then `git pull`, then pin 3.13 again before any other `uv` command.
 2. A new ZIP gives you a new folder. Copy these from the old one if they exist: `backend/.env`, `backend/output`, `backend/agent_output`, `backend/uploads`, and your own backgrounds, the files starting with `custom_` in `backend/data/backgrounds/defaults`. They keep working, but the names and tags you gave them are not copied. When the new app starts, it deletes files in `backend/output` older than one hour, unless the Songs Library or a video draft uses them: **save the others somewhere else first.**
-3. Stop the app and update uv: run `uv self update`, or use the program you installed it with. Then run your `uv sync` commands from the table again. If you make videos, also run `npm ci --prefix remotion` again. `msp serve` updates everything else itself.
+3. Stop the app and update uv: run `uv self update`, or use the program you installed it with. Then run your `uv sync` commands [from the table](#add-what-you-need) again, including the one for MCP: without it, `msp mcp` stops at once. If you make videos, also run `npm ci --prefix remotion` again. `msp serve` updates everything else itself; with git or `main.zip` it needs Node.js to build the pages.
    - **The app now uses Python 3.14, and 3.13 is the oldest that works.** uv takes care of this: it downloads Python 3.14 if necessary and makes the folder `backend/.venv` anew. The optional parts were in that folder, so they are missing until you have run your `uv sync` commands. "Harder scans" also downloads its model files again. Your own files and settings are not touched.
+   - **Packages you added yourself are lost** in a new folder or when Python changes. No command here brings back Verovio, CairoSVG, or PaddleOCR, so install them again. Without Verovio or CairoSVG, Rebuild crops the original scan and does not tell you.
+   - If Windows reports "Access is denied" or that a file is being used by another process, the app is still running. Close it and run the command again.
    - If you use `praise.sh`, run `uv sync --project backend --extra all`. If you use the Mac service, stop it first, run your `uv sync` commands or, for slides only, `uv sync --project backend`, and then run its `restart`.
-   - To use Python 3.13 instead, run `uv python pin --project backend 3.13` before the `uv sync` commands. Do this again after each update from a ZIP.
+   - To use Python 3.13 instead, run `uv python pin --project backend 3.13` before the `uv sync` commands. Do this if you use PaddleOCR, which does not install on 3.14, or if Python 3.14 cannot be downloaded. With `git`, your 3.13 environment is then kept. After each update from a ZIP, do this again.
 4. If you used the app at `localhost:5173` before and now start it with `msp serve`, it opens at `localhost:8000`, and the browser keeps your settings separately for each address. **Choose your models and defaults again in Settings.** To see the old ones, or use the old address from now on, start the app with `uv run --project backend msp serve --port 5173`. An unfinished draft is only in the browser tab where you made it, so finish it before you update. With the Mac service or `praise.sh`, the address stays the same.
 5. If `DATABASE_URL` is in your `backend/.env`, old results are cleaned up only when the app can read the Songs Library. Install the Songs Library part. If you do not use it, [save your files first](#database), then remove the line.
 6. **Skip this step if there is no API key in your `backend/.env`** (`your-gemini-key` from the old example file is not one). A key alone no longer sends anything to a cloud provider:
@@ -166,7 +187,7 @@ So a computer sold with 24 GB gets the 9B model, and one with 32 GB gets Qwen3.8
 
 ## Other ways to run it
 
-- **From the command line,** without the web pages or Node.js: `uv run --project backend msp slides song.txt -o song.pptx`. `song.txt` is UTF-8 text with a blank line between verses. Add `--help` for all options.
+- **From the command line,** without opening the web pages: `uv run --project backend msp slides song.txt -o song.pptx`. `song.txt` is UTF-8 text with a blank line between verses. Add `--help` for all options.
 - **On your network:** the app has no login, so it listens only on your own computer. To let other devices use it, set `BACKEND_HOST=0.0.0.0` in `backend/.env`, and do this only on a network you trust.
 - **With separate development servers** on macOS or Linux: see [`CONTRIBUTING.md`](CONTRIBUTING.md), then run `./praise.sh`.
 - **As a service on a Mac:** `./scripts/morning-star-service.sh install`, after the same setup. It starts again after login. The script also takes `status`, `restart`, `logs`, `stop`, `start`, and `uninstall`.
@@ -270,7 +291,7 @@ When Gemini is your vision provider, it also widens uploaded backgrounds that ar
 
 On disk, the Python packages take about 60 MB for slides only and about 940 MB for everything. Not included in that (sizes measured on Windows):
 
-- the bundled backgrounds (about 190 MB) and the packages for the web pages (about 230 MB)
+- the bundled backgrounds (about 190 MB) and, only if you build the web pages yourself, their packages (about 230 MB)
 - for videos: the renderer's packages (about 680 MB), a browser that Remotion downloads for the first video (about 300 MB; on a Mac the app uses Chrome if you have it), and the speech model
 - for harder scans: about 110 MB of model files on first use
 - AI models.
@@ -328,7 +349,7 @@ Keep `.env` out of version control. API keys never belong in commits, browser st
 │       ├── hooks/         language, drafts, files, settings, and resume state
 │       └── utils/         cross-page handoff helpers
 ├── remotion/              shared worship-video composition
-├── scripts/               Mac service script
+├── scripts/               Mac service, building and trying the release ZIP
 ├── praise.sh              development launcher
 ├── AGENTS.md              guide for AI agents
 ├── CONTRIBUTING.md        contribution workflow and standards
@@ -342,11 +363,11 @@ Keep `.env` out of version control. API keys never belong in commits, browser st
 - Uploaded files, results, and drafts stay on your computer. The app sends text and images out only when a cloud model you chose works on them. [An AI agent you use](#local-or-cloud-models) may send what it reads to its own provider.
 - **Download finished files right away.** Each time the app starts, it deletes results older than one hour, and uploaded scores and pictures older than one week, except those in the Songs Library or in a video draft. Videos and other working files left by an interrupted task are deleted after one hour too. Backgrounds taken from a PowerPoint file and score crops stay while there is any video draft whose audio you have analyzed. Backgrounds you uploaded to the background collection always stay. Files made with `msp slides` or by an agent are kept.
 - **Clear current content** empties the page. On the Video page it also deletes the analysis files and videos that the Songs Library does not use; if the library cannot be read, they stay. A score you added is deleted too, unless a saved song uses it. On the other pages, finished PowerPoint files stay until the cleanup at startup.
-- [Remotion](https://www.remotion.dev/docs/license), which makes the videos, has its own license. It is free for individuals, non-profits, and for-profit organizations with up to three employees; larger ones need a paid license.
+- [Remotion](https://www.remotion.dev/docs/license), which makes the videos, has its own license. It is free for individuals, non-profits, and for-profit organizations with up to three employees; larger ones need a paid license. The release ZIP itself contains Remotion code, in the built web pages: see `THIRD-PARTY-LICENSES.md` in the ZIP.
 
 ## What we tested
 
-Automatic checks run the slides-only install on Windows, macOS, and Linux with Python 3.14, and every part together on Linux only, with Python 3.13 and with 3.14. By hand, we made slides and a short video on Windows, and installed the slides-only app from scratch on Linux. We saved slides to the Songs Library in a real PostgreSQL database and opened them again.
+Automatic checks run on Windows, macOS (Apple silicon), and Linux with Python 3.14, once with slides only and once with every part. On Linux, every part is also checked with Python 3.13. The release ZIP is started on all three systems without Node.js and makes a PowerPoint file there. By hand, we made slides and a short video on Windows, and installed the slides-only app from scratch on Linux. We saved slides to the Songs Library in a real PostgreSQL database and opened them again.
 
 We have not tried:
 
@@ -364,7 +385,7 @@ On Linux, Chinese text in videos may need a Chinese font such as Noto Sans CJK.
 
 Read [`CONTRIBUTING.md`](CONTRIBUTING.md) before you start a larger change, and follow the review and smoke test in [`REVIEW.md`](REVIEW.md). [`CLAUDE.md`](CLAUDE.md) explains the design: the shared Remotion composition, audio plans, model routing, and file cleanup.
 
-Run these checks before you open a pull request (`npm test` needs Node.js 22.18 or newer):
+Work in a `git clone`: the release ZIP has no tests. Run these checks before you open a pull request (`npm test` needs Node.js 22.18 or newer):
 
 ```bash
 cd backend
