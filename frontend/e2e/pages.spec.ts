@@ -208,6 +208,33 @@ test('a score analysis that arrives after the song changed is dropped', async ({
   expect(generates).toHaveLength(1);
 });
 
+test('a score analysis that arrives after the person left the page is dropped', async ({ page }) => {
+  await makeSlides(page, 'Song left while read', 'First verse');
+  const generates: string[] = [];
+  page.on('request', (request) => {
+    if (new URL(request.url()).pathname === '/api/ppt/generate') generates.push(request.url());
+  });
+  // Reading the score is slow. While it is being read, the person goes to
+  // another page the way they would: through the navigation, not a reload.
+  let release = () => {};
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  await page.route('**/api/sheet/analyze', async (route) => { await held; await route.continue(); });
+  const reading = page.waitForRequest('**/api/sheet/analyze');
+  await page.locator('input[accept*=pdf]').setInputFiles({
+    name: 'score.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF'),
+  });
+  await reading;
+  await page.locator('a[href="/songs"]').click();
+  release();
+  // The late analysis must not generate by itself for a page nobody sees:
+  // nothing is generated once the person has left.
+  const late = page
+    .waitForRequest('**/api/ppt/generate', { timeout: 2_000 })
+    .then(() => true, () => false);
+  expect(await late).toBe(false);
+  expect(generates).toHaveLength(0);
+});
+
 test('lyrics copies saved by older versions can be seen and deleted', async ({ page }) => {
   // The Slides page no longer makes new copies in the old table.
   await makeSlides(page, 'No legacy save button', 'First line');

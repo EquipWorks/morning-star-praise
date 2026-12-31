@@ -205,12 +205,16 @@ export default function SlidesPage() {
     // session it would have used is removed.
     const opened = JSON.stringify(readLibraryEntry('lyrics'));
     const sameSong = () => JSON.stringify(readLibraryEntry('lyrics')) === opened;
+    // Navigating away changes the URL at once; the router commits the
+    // unmount later (it wraps navigations in a transition), so a late
+    // result trusts the URL to know it has nowhere to show.
+    const onPage = () => window.location.pathname === '/slides';
     try {
       if (sheetSession) {
         await deleteSheet(sheetSession).catch(() => {});
       }
       const uploaded = await uploadSheet(file);
-      if (!sameSong()) {
+      if (!onPage() || !sameSong()) {
         await deleteSheet(uploaded.session_id).catch(() => {});
         return;
       }
@@ -221,7 +225,7 @@ export default function SlidesPage() {
       setSheetAnalyzing(true);
       try {
         const result = await analyzeSheet(uploaded.session_id, { count: chunkCount });
-        if (!sameSong()) {
+        if (!onPage() || !sameSong()) {
           await deleteSheet(uploaded.session_id).catch(() => {});
           return;
         }
