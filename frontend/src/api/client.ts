@@ -3,7 +3,10 @@
 import axios from 'axios';
 import type { BackgroundInfo, LyricsParseResponse, PPTGenerateResponse, SlideData } from '../types';
 import { currentLLMSettings, resolveLLMHeaders } from '../hooks/useLLMSettings';
-import { takePageSnapshot, type PptSourcePage } from '../utils/pageSnapshot';
+import {
+  entryToUpdate, readLibraryEntry, rememberSaved, songLyrics, takePageSnapshot, type PptSourcePage,
+} from '../utils/pageSnapshot';
+import type { ScoreVerse } from '../utils/scoreSlides';
 
 const api = axios.create({
   baseURL: '/api',
@@ -173,6 +176,14 @@ export async function exportDocxLyrics(
   return data as Blob;
 }
 
+/** What the Songs Library needs to keep a result and reopen it. */
+export interface PageToSave {
+  page: PptSourcePage;
+  /** Everything that shapes the result, as it is now: the page stores its
+   *  fields a moment later, and never stores a default. */
+  fields: Record<string, unknown>;
+}
+
 export async function generatePPT(
   title: string,
   slides: SlideData[],
@@ -186,15 +197,24 @@ export async function generatePPT(
   paddingStyle: 'dark' | 'light' = 'dark',
   sheet?: { sessionId: string; cropNames: string[] },
   titleMetadata?: TitleMetadata,
-  /** The page asking, so the Songs Library can keep the result and reopen it. */
-  sourcePage?: PptSourcePage,
+  save?: PageToSave,
 ): Promise<PPTGenerateResponse> {
+  const snapshot = save && {
+    ...takePageSnapshot(save.page),
+    title,
+    language,
+    primaryFontSize: primaryFontSize ?? null,
+    secondaryFontSize: secondaryFontSize ?? null,
+    lineSpacing: lineSpacingMultiplier ?? null,
+    paddingStyle,
+    ...save.fields,
+  };
+  const song = { title, lyrics: snapshot ? songLyrics(snapshot) : '' };
+  const entry = save && JSON.stringify(readLibraryEntry(save.page));
   const { data } = await api.post<PPTGenerateResponse>('/ppt/generate', {
-    source_page: sourcePage,
-    // "Regenerate" makes new slides and sends them before the page has stored them.
-    input_snapshot: sourcePage === 'lyrics'
-      ? { ...takePageSnapshot(sourcePage), slides }
-      : sourcePage && takePageSnapshot(sourcePage),
+    source_page: save?.page,
+    input_snapshot: snapshot,
+    library_id: save && entryToUpdate(save.page, song),
     title,
     title_en: titleMetadata?.titleEn,
     collection_zh: titleMetadata?.collectionZh,
@@ -211,6 +231,10 @@ export async function generatePPT(
     sheet_session_id: sheet?.sessionId,
     sheet_crop_names: sheet?.cropNames,
   });
+  // Another song can have been opened on that page while this one was made.
+  if (save && data.library_id && JSON.stringify(readLibraryEntry(save.page)) === entry) {
+    rememberSaved(save.page, data.library_id, snapshot!, song);
+  }
   return data;
 }
 
@@ -220,6 +244,7 @@ export interface SheetCrop {
   chunk_idx: number;
   filename: string;
   url: string;
+  /** Page of the score, from 1. */
   page: number;
   region: { y_top: number; y_bottom: number; x_left: number; x_right: number };
 }
@@ -229,9 +254,10 @@ export interface SheetAnalyzeResponse {
   pages: number;
   /** Distinct visual staff systems on the sheet (before cycling into chunks). */
   system_count: number;
-  /** Number of chunk-sized crop PNGs returned (== num_chunks requested). */
+  /** Number of crops returned. */
   detected_staffs: number;
-  crops: SheetCrop[];
+  /** null only when `slidePages` were asked for: no staff on that page. */
+  crops: (SheetCrop | null)[];
 }
 
 export async function uploadBackground(file: File, tags: string): Promise<BackgroundInfo> {
@@ -253,7 +279,9 @@ export type OcrExtractResponse = {
   lyrics: string;
   language: string;
   pages: number;
-  structured?: { verses: { number: number; lines: string[] }[] };
+  structured?: { verses: ScoreVerse[] } | null;
+  /** The text of each page when they were not sorted into verses, else empty. */
+  page_lyrics: string[];
 } & PagesToCheck;
 
 export async function extractLyricsFromScore(file: File): Promise<OcrExtractResponse> {
@@ -275,14 +303,19 @@ export async function uploadSheet(file: File): Promise<{ session_id: string; fil
 
 export type SheetMode = 'rebuild' | 'crop' | 'crop_llm';
 
+/** Crops of a score: `count` spread over all of it, one for each slide from
+ *  the page it comes from, or every row of music once. */
 export async function analyzeSheet(
   sessionId: string,
-  numChunks: number,
+  wanted: { count: number } | { slidePages: number[] } | 'rows',
   mode: SheetMode = 'rebuild',
 ): Promise<SheetAnalyzeResponse> {
   const form = new FormData();
   form.append('session_id', sessionId);
-  form.append('num_chunks', String(numChunks));
+  if (wanted !== 'rows') {
+    if ('count' in wanted) form.append('num_chunks', String(wanted.count));
+    else form.append('slide_pages', wanted.slidePages.join(','));
+  }
   form.append('mode', mode);
   const { data } = await api.post<SheetAnalyzeResponse>('/sheet/analyze', form, {
     timeout: AI_TIMEOUT_MS,
@@ -443,6 +476,7 @@ export interface VideoJobStatus {
   video_filename?: string | null;
   srt_filename?: string | null;
   error?: string | null;
+  library_id?: number | null;
 }
 
 /** Return the previous status object when every displayed field is
@@ -577,6 +611,8 @@ export interface RerenderRequest {
   backgroundOverrides?: { idx: number; background_id?: number }[];
   sheet?: { sessionId: string; cropFilenames: string[] };
   inputSnapshot?: Record<string, unknown>;
+  /** Entry of the Songs Library to update. */
+  libraryId?: number;
 }
 
 export async function rerenderWorshipVideo(
@@ -607,6 +643,7 @@ export async function rerenderWorshipVideo(
     sheet_session_id: req.sheet?.sessionId,
     sheet_crop_filenames: req.sheet?.cropFilenames,
     input_snapshot: req.inputSnapshot,
+    library_id: req.libraryId,
   });
   return data;
 }

@@ -125,7 +125,7 @@ def test_a_second_analysis_keeps_the_pictures_of_the_first(monkeypatch, tmp_path
     (tmp_path / "s1").mkdir()
     (tmp_path / "s1" / "upload.png").write_bytes(b"x")
     region = SimpleNamespace(page=0, y_top=0, y_bottom=1, x_left=0, x_right=1)
-    monkeypatch.setattr(sheet.sheet_music_service, "analyze", lambda src, n, mode: (["p"], [region], 1))
+    monkeypatch.setattr(sheet.sheet_music_service, "analyze", lambda src, n, **k: sheet.sheet_music_service.SheetCrops(["p"], [0], [region], 1))
     monkeypatch.setattr(sheet.sheet_music_service, "crop_region", lambda page, r, out: out.write_bytes(b"x"))
     api = TestClient(app)
     crops = [api.post("/api/sheet/analyze", data={"session_id": "s1", "num_chunks": 1, "mode": mode})

@@ -6,6 +6,7 @@ import FontSettings from '../components/ppt/FontSettings';
 import SlideDeck from '../components/ppt/SlideDeck';
 import UsageBadge from '../components/shared/UsageBadge';
 import ClearCurrentButton from '../components/shared/ClearCurrentButton';
+import LibraryEntryNote from '../components/shared/LibraryEntryNote';
 import {
   parseLyrics,
   parseLyricsBilingual,
@@ -21,10 +22,12 @@ import {
   type SheetCrop,
 } from '../api/client';
 import { useUILanguage, UI_TEXT } from '../hooks/useLanguage';
+import { usePagePadding } from '../hooks/usePagePadding';
 import { usePersistedState } from '../hooks/usePersistedState';
 import { useTemplateDefaults } from '../hooks/useTemplateDefaults';
 import { useUsageTracker } from '../hooks/useUsageTracker';
 import type { SlideData } from '../types';
+import { writeLibraryEntry } from '../utils/pageSnapshot';
 import {
   consumeSlidesHandoff,
   currentWordDraftSignature,
@@ -106,6 +109,7 @@ export default function SlidesPage() {
   );
   const [showPageNumbers, setShowPageNumbers] = usePersistedState('lyrics.showPageNumbers', template.showPageNumbers);
   const [selectedBgIds, setSelectedBgIds] = usePersistedState<number[]>('lyrics.selectedBgIds', []);
+  const [paddingStyle, resetPadding] = usePagePadding('lyrics');
 
   const [translating, setTranslating] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -185,6 +189,8 @@ export default function SlidesPage() {
     setSheetSession(null);
     setSheetFilename('');
     setSheetCrops([]);
+    resetPadding();
+    writeLibraryEntry('lyrics', null);
     setError('');
     setSheetError('');
   };
@@ -203,8 +209,8 @@ export default function SlidesPage() {
       const chunkCount = slides.length > 0 ? slides.length : 1;
       setSheetAnalyzing(true);
       try {
-        const result = await analyzeSheet(uploaded.session_id, chunkCount);
-        setSheetCrops(result.crops);
+        const result = await analyzeSheet(uploaded.session_id, { count: chunkCount });
+        setSheetCrops(result.crops.filter((crop) => crop !== null));
         // If a PPT was already generated, re-run generation so the new PPT
         // includes the sheet crops — otherwise users stare at an outdated
         // preview and have to hunt for "Re-parse" themselves.
@@ -228,8 +234,8 @@ export default function SlidesPage() {
     setSheetAnalyzing(true);
     setSheetError('');
     try {
-      const result = await analyzeSheet(sheetSession, slides.length);
-      setSheetCrops(result.crops);
+      const result = await analyzeSheet(sheetSession, { count: slides.length });
+      setSheetCrops(result.crops.filter((crop) => crop !== null));
     } catch (err) {
       const msg = (err as { response?: { data?: { detail?: string } } })
         ?.response?.data?.detail || 'Sheet analyze failed';
@@ -249,29 +255,67 @@ export default function SlidesPage() {
     setSheetError('');
   };
 
+  /** The slides for these lyrics, with the settings and translation of the page. */
+  const parse = async (text: string, lang = language) => {
+    const { slides: parsed } = addTranslation && translatedLyrics.trim()
+      ? await parseLyricsBilingual(text, translatedLyrics, bilingualMode, maxLines, maxSlides, maxWidth)
+      : await parseLyrics(text, lang, maxLines, maxSlides, maxWidth);
+    setSlides(parsed);
+    return parsed;
+  };
+
+  /** Lyrics in the chosen script. If the user pasted 繁體 but selected 简体 (or
+   *  vice versa), convert first so the slides render in it. opencc is a no-op
+   *  when the input is already in the target variant. */
+  const lyricsInScript = async () => {
+    const converted = isInputChinese()
+      ? await convertChinese(lyrics, language === 'zh-hans' ? 'simplified' : 'traditional')
+      : lyrics;
+    if (converted !== lyrics) setLyrics(converted);
+    return converted;
+  };
+
   const handleParse = async () => {
     if (!lyrics.trim()) return;
     setError('');
     try {
-      // Ensure the output variant matches the selected language. If the user
-      // pasted 繁體 but selected 简体 (or vice versa), convert first so the
-      // slides render in their chosen script. opencc is a no-op when the
-      // input is already in the target variant.
-      const primaryText = isInputChinese()
-        ? await convertChinese(lyrics, language === 'zh-hans' ? 'simplified' : 'traditional')
-        : lyrics;
-      if (primaryText !== lyrics) {
-        setLyrics(primaryText);
-      }
-
-      const result =
-        addTranslation && translatedLyrics.trim()
-          ? await parseLyricsBilingual(primaryText, translatedLyrics, bilingualMode, maxLines, maxSlides, maxWidth)
-          : await parseLyrics(primaryText, language, maxLines, maxSlides, maxWidth);
-      setSlides(result.slides);
+      await parse(await lyricsInScript());
     } catch {
       setError(tl.errorParse);
     }
+  };
+
+  /** `lyricsNow` and `slidesNow`: the page may not show them yet. */
+  const makeSlides = async (lyricsNow: string, slidesNow: SlideData[]) => {
+    const result = await generatePPT(
+      title,
+      slidesNow,
+      language,
+      selectedBgIds.length > 0 ? selectedBgIds : undefined,
+      composer,
+      showPageNumbers,
+      primaryFontSize ?? undefined,
+      secondaryFontSize ?? undefined,
+      lineSpacing ?? undefined,
+      paddingStyle,
+      sheetSession && sheetCrops.length > 0
+        ? {
+            sessionId: sheetSession,
+            cropNames: sheetCrops.map((c) => c.filename),
+          }
+        : undefined,
+      { titleEn, collectionZh, collectionEn },
+      {
+        page: 'lyrics',
+        fields: {
+          titleEn, collectionZh, collectionEn, composer, lyrics: lyricsNow, slides: slidesNow,
+          addTranslation, translatedLyrics, bilingualMode, maxLines, maxSlides, maxWidth,
+          showPageNumbers, selectedBgIds, sheetSession, sheetFilename, sheetCrops,
+        },
+      },
+    );
+    setPreview(result.slides_preview);
+    setFilename(result.filename);
   };
 
   const handleGenerate = async () => {
@@ -287,28 +331,7 @@ export default function SlidesPage() {
     setLoading(true);
     setError('');
     try {
-      const result = await generatePPT(
-        title,
-        slides,
-        language,
-        selectedBgIds.length > 0 ? selectedBgIds : undefined,
-        composer,
-        showPageNumbers,
-        primaryFontSize ?? undefined,
-        secondaryFontSize ?? undefined,
-        lineSpacing ?? undefined,
-        template.paddingStyle,
-        sheetSession && sheetCrops.length > 0
-          ? {
-              sessionId: sheetSession,
-              cropNames: sheetCrops.map((c) => c.filename),
-            }
-          : undefined,
-        { titleEn, collectionZh, collectionEn },
-        'lyrics',
-      );
-      setPreview(result.slides_preview);
-      setFilename(result.filename);
+      await makeSlides(lyrics, slides);
     } catch {
       setError(tl.errorGenerate);
     } finally {
@@ -320,38 +343,8 @@ export default function SlidesPage() {
     setLoading(true);
     setError('');
     try {
-      const primaryText = isInputChinese()
-        ? await convertChinese(lyrics, language === 'zh-hans' ? 'simplified' : 'traditional')
-        : lyrics;
-      if (primaryText !== lyrics) {
-        setLyrics(primaryText);
-      }
-
-      const parsed =
-        addTranslation && translatedLyrics.trim()
-          ? await parseLyricsBilingual(primaryText, translatedLyrics, bilingualMode, maxLines, maxSlides, maxWidth)
-          : await parseLyrics(primaryText, language, maxLines, maxSlides, maxWidth);
-      const finalSlides = parsed.slides;
-
-      setSlides(finalSlides);
-      const result = await generatePPT(
-        title, finalSlides, language,
-        selectedBgIds.length > 0 ? selectedBgIds : undefined, composer, showPageNumbers,
-        primaryFontSize ?? undefined,
-        secondaryFontSize ?? undefined,
-        lineSpacing ?? undefined,
-        template.paddingStyle,
-        sheetSession && sheetCrops.length > 0
-          ? {
-              sessionId: sheetSession,
-              cropNames: sheetCrops.map((c) => c.filename),
-            }
-          : undefined,
-        { titleEn, collectionZh, collectionEn },
-        'lyrics',
-      );
-      setPreview(result.slides_preview);
-      setFilename(result.filename);
+      const primaryText = await lyricsInScript();
+      await makeSlides(primaryText, await parse(primaryText));
     } catch {
       setError(tl.errorRegenerate);
     } finally {
@@ -386,10 +379,7 @@ export default function SlidesPage() {
     try {
       const converted = await convertChinese(lyrics, target);
       setLyrics(converted);
-      if (slides.length > 0) {
-        const parsed = await parseLyrics(converted, newLang, maxLines, maxSlides);
-        setSlides(parsed.slides);
-      }
+      if (slides.length > 0) await parse(converted, newLang);
     } catch {
       setError(tl.errorConvert);
     }
@@ -662,6 +652,8 @@ export default function SlidesPage() {
           )}
         </div>
       </div>
+
+      {slides.length > 0 && <LibraryEntryNote page="lyrics" song={{ title, lyrics }} />}
 
       {/* Parsed Slides Preview (text only) */}
       {slides.length > 0 && preview.length === 0 && (

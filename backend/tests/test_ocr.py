@@ -92,8 +92,8 @@ def test_only_the_page_without_verses_falls_back_to_text(monkeypatch, tmp_path):
     text = f"Verse 1:\n{EN[1]}\nVerse 2:\n{ZH[0]}"
     result = _read_pages(monkeypatch, tmp_path, _verses((1, EN)), text, _verses((1, ZH)))
     assert result["structured"]["verses"] == [
-        {"number": 1, "lines": EN}, {"number": 2, "lines": [EN[1]]},
-        {"number": 3, "lines": [ZH[0]]}, {"number": 4, "lines": ZH}]
+        {"number": 1, "lines": EN, "page": 1}, {"number": 2, "lines": [EN[1]], "page": 2},
+        {"number": 3, "lines": [ZH[0]], "page": 2}, {"number": 4, "lines": ZH, "page": 3}]
     # The video page splits this text: a label would become part of a slide.
     assert result["lyrics"] == "\n\n".join(["\n".join(EN), EN[1], ZH[0], "\n".join(ZH)])
     assert result["plain_pages"] == [2]
@@ -115,6 +115,7 @@ def test_pages_that_are_all_text_are_split_as_text(monkeypatch, tmp_path):
     result = _read_pages(monkeypatch, tmp_path, EN[0], EN[1])
     assert "structured" not in result  # the page then splits the whole text
     assert result["lyrics"] == f"{EN[0]}\n\n{EN[1]}"
+    assert result["page_lyrics"] == EN[:2]
     assert result["plain_pages"] == [1, 2]
 
 
@@ -355,7 +356,7 @@ def test_descriptions_beside_good_verses_need_no_check(monkeypatch, tmp_path):
         {"number": 1, "type": "verse", "name": "Verse 1", "lines": EN},
         {"number": 2, "type": "chorus", "lines": []}]})
     for result in (_read_pages(monkeypatch, tmp_path, answer), _read_picture(monkeypatch, tmp_path, answer)):
-        assert result["structured"]["verses"] == [{"number": 1, "lines": EN}]
+        assert [v["lines"] for v in result["structured"]["verses"]] == [EN]
         assert "plain_pages" not in result
 
 
@@ -378,7 +379,7 @@ def test_the_video_page_learns_which_pages_to_check(monkeypatch, tmp_path):
 @pytest.mark.parametrize("number", ["Chorus", [1], None, "2"])
 def test_a_verse_can_have_a_name_instead_of_a_number(monkeypatch, tmp_path, number):
     result = _read_pages(monkeypatch, tmp_path, _verses((1, [EN[0]]), (number, [EN[1]])))
-    assert result["structured"]["verses"][1] == {"number": 2, "lines": [EN[1]]}
+    assert result["structured"]["verses"][1] == {"number": 2, "lines": [EN[1]], "page": 1}
 
 
 @pytest.mark.parametrize("answers, message", [

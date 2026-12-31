@@ -1,12 +1,15 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Leo Song
 import re
+from unicodedata import east_asian_width
 
 from app.config import settings
 from app.models import SlideData
 from app.services.chinese_service import contains_chinese, is_cjk_char
 
 _ZH_BREAK_CHARS = '，。；、！？,;'
+_NOT_AT_ROW_START = '，。、；：！？,.;:!?)]}）】》〉」』”’…—～"\''
+_NOT_AT_ROW_END = '([{（【《〈「『“‘"\''
 # Clause-level break chars only — excludes sentence-end periods (。 / .) and
 # exclamation/question marks. Used by the max-clause normalizer, where "how
 # many clauses is this line carrying" means "how many mid-sentence separators",
@@ -64,7 +67,9 @@ def _smart_split_line(line: str) -> list[str]:
 
 def _split_at_middle_punctuation(line: str) -> list[str]:
     """Split a Chinese line at the best middle punctuation point."""
-    break_positions = [i for i, c in enumerate(line) if c in _ZH_BREAK_CHARS]
+    break_positions = [
+        i for i, c in enumerate(line[:-1]) if c in _ZH_BREAK_CHARS and _may_break(line, i + 1)
+    ]
     if not break_positions:
         return [line]
 
@@ -113,7 +118,7 @@ def parse_lyrics(
 
     ``max_width_per_row`` hard-caps the character count on each slide line
     (Chinese only); lines that exceed it are recursively split at the
-    nearest punctuation (fallback: mid-character).
+    nearest punctuation, or else between words or Chinese characters.
     """
     # Normalize: collapse spaces-only lines to empty lines
     raw_lines = text.strip().splitlines()
@@ -164,38 +169,38 @@ def parse_lyrics(
     return slides
 
 
+def _may_break(line: str, at: int) -> bool:
+    """A row may end before ``line[at]``: between words, or beside a Chinese
+    character, but not inside an English word or a number, and without leaving
+    a comma or a quotation mark behind."""
+    before, after = line[at - 1], line[at]
+    if before.isspace() or after.isspace():
+        return True
+    if before in _NOT_AT_ROW_END or after in _NOT_AT_ROW_START:
+        return False
+    return any(east_asian_width(c) in "WF" for c in (before, after))
+
+
 def _enforce_max_width(line: str, max_width: int = _MAX_LINE_WIDTH_HARD) -> list[str]:
     """Recursively bisect a Chinese line until every piece has ≤ max_width
-    characters. Always prefers splitting at punctuation (``_ZH_BREAK_CHARS``)
-    over mid-character cuts: tries EVERY break position in order of
-    closeness to the middle, and only falls back to a mid-character split
-    when no break produces a valid non-empty bisection. This avoids ugly
-    mid-word cuts whenever any useable punctuation exists.
+    characters. Splits after the punctuation (``_ZH_BREAK_CHARS``) nearest the
+    middle, or else at the nearest place a row may end. A line without such a
+    place stays whole: PowerPoint wraps it better than a cut through a word.
     """
     if not contains_chinese(line) or len(line) <= max_width:
         return [line]
 
     mid = len(line) // 2
-    break_positions = sorted(
-        (i for i, c in enumerate(line) if c in _ZH_BREAK_CHARS),
-        key=lambda p: abs(p - mid),
+    places = sorted(
+        (at for at in range(1, len(line)) if _may_break(line, at)),
+        key=lambda at: (line[at - 1] not in _ZH_BREAK_CHARS, abs(at - mid)),
     )
-
-    for pos in break_positions:
-        left = line[: pos + 1].strip()
-        right = line[pos + 1 :].strip()
-        if left and right and len(left) < len(line) and len(right) < len(line):
+    for at in places:
+        left, right = line[:at].strip(), line[at:].strip()
+        if left and right:
             return _enforce_max_width(left, max_width) + _enforce_max_width(
                 right, max_width
             )
-
-    left = line[:mid].strip()
-    right = line[mid:].strip()
-    if left and right:
-        return _enforce_max_width(left, max_width) + _enforce_max_width(
-            right, max_width
-        )
-
     return [line]
 
 
@@ -239,7 +244,7 @@ def _normalize_clause_count(
 
     After clause splitting, every resulting piece is passed through
     ``_enforce_max_width`` so Chinese lines over ``max_width`` chars get
-    further bisected at their middle break char (or mid-index fallback).
+    further bisected at their middle break char (or between words or characters).
     """
     if not contains_chinese(line):
         return [line]

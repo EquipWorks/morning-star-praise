@@ -101,6 +101,7 @@ type TextDict = {
     noLyrics: string;
     checkPages: string;
     emptyPages: string;
+    checkPicture: string;
   };
   youtube: {
     title: string;
@@ -192,6 +193,8 @@ type TextDict = {
     downloadMp4: string;
     downloadSrt: string;
     editVideo: string;
+    editNeedsAnalysis: string;
+    editLoadFailed: string;
     closeEditor: string;
     newVideo: string;
   };
@@ -217,6 +220,7 @@ type TextDict = {
     delete: string;
     deleteConfirm: string;
     replaceConfirm: string;
+    saveAsNew: (title: string) => string;
     storageFull: string;
     fileExpired: string;
     analysisExpired: string;
@@ -467,6 +471,7 @@ export const UI_TEXT: Record<UILanguage, TextDict> = {
       noLyrics: '没有找到歌词。请换一张更清楚的图片，或在设置里选择其他模型。',
       checkPages: '第 {pages} 页的部分歌词没有分好节，可能有遗漏或位置不对，请对照原谱检查。',
       emptyPages: '第 {pages} 页没有找到歌词，请对照原谱检查。',
+      checkPicture: '这份乐谱的部分歌词没有分好节，可能有遗漏或位置不对，请对照原谱检查。',
     },
     youtube: {
       title: 'YouTube 歌词提取',
@@ -583,6 +588,8 @@ export const UI_TEXT: Record<UILanguage, TextDict> = {
       downloadMp4: '下载 MP4',
       downloadSrt: '下载 SRT',
       editVideo: '编辑视频',
+      editNeedsAnalysis: '这个视频的编辑资料已经不在了。要修改它，请先选择录音，再重新分析音频。',
+      editLoadFailed: '无法载入这个视频的编辑资料。请刷新页面再试一次，或选择录音重新分析。',
       closeEditor: '关闭编辑器',
       newVideo: '重新制作',
     },
@@ -607,7 +614,8 @@ export const UI_TEXT: Record<UILanguage, TextDict> = {
       resume: '恢复会话',
       delete: '删除',
       deleteConfirm: '确认删除这条记录？（原文件不会被删除）',
-      replaceConfirm: '那个页面里已经有内容。打开这首诗歌会替换它，未保存的内容将会丢失。要继续吗？',
+      replaceConfirm: '那个页面里已经有内容（例如标题、歌词、作者、乐谱或录音）。打开这首诗歌会全部替换，未保存的内容将会丢失。要继续吗？',
+      saveAsNew: (title) => `另存为新的一首，不更新诗歌库里的《${title}》`,
       storageFull: '浏览器的存储空间不够，没能打开这首诗歌。那个页面原来的内容还在。请先清除其他页面的内容，再试一次。',
       fileExpired: '文件已过期',
       analysisExpired: '分析缓存已过期，部分编辑功能不可用',
@@ -775,6 +783,7 @@ export const UI_TEXT: Record<UILanguage, TextDict> = {
       noLyrics: 'No lyrics were found. Try a clearer picture, or another model in Settings.',
       checkPages: 'Some lyrics on page {pages} could not be sorted into verses. Words may be missing or in the wrong place, so please check them against the score.',
       emptyPages: 'No lyrics were found on page {pages}. Please check the score.',
+      checkPicture: 'Some lyrics of this score could not be sorted into verses. Words may be missing or in the wrong place, so please check them against the score.',
     },
     youtube: {
       title: 'YouTube Lyrics',
@@ -894,6 +903,8 @@ export const UI_TEXT: Record<UILanguage, TextDict> = {
       downloadMp4: 'Download MP4',
       downloadSrt: 'Download SRT',
       editVideo: 'Edit Video',
+      editNeedsAnalysis: 'The files for editing this video are gone. To change it, choose the recording and analyze the audio again.',
+      editLoadFailed: 'The files for editing this video could not be loaded. Reload the page to try again, or choose the recording and analyze it again.',
       closeEditor: 'Close editor',
       newVideo: 'New video',
     },
@@ -918,7 +929,8 @@ export const UI_TEXT: Record<UILanguage, TextDict> = {
       resume: 'Resume',
       delete: 'Delete',
       deleteConfirm: 'Delete this library entry? (The output file is not removed.)',
-      replaceConfirm: 'That page already has content. Opening this song replaces it, and anything you have not saved is lost. Continue?',
+      replaceConfirm: 'That page already has content, such as a title, lyrics, an author, a score or a recording. Opening this song replaces all of it, and anything you have not saved is lost. Continue?',
+      saveAsNew: (title) => `Save as a new song instead of updating “${title}” in the Songs Library`,
       storageFull: 'The browser has too little storage left to open this song. That page still has its earlier content. Clear the content of another page, then try again.',
       fileExpired: 'File expired',
       analysisExpired: 'Analysis cache expired — editor features limited',

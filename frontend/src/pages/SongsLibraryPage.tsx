@@ -4,8 +4,8 @@ import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useUILanguage, UI_TEXT } from '../hooks/useLanguage';
 import { usePersistedState } from '../hooks/usePersistedState';
-import { forgetStoredFiles, hasStoredFile } from '../hooks/usePersistedFile';
-import { hasUnsavedWork, PAGE_FILES, restorePageSnapshot, videoPageFields } from '../utils/pageSnapshot';
+import { forgetStoredFiles } from '../hooks/usePersistedFile';
+import { PAGE_FILES, restorePageSnapshot, videoPageFields, wouldLoseWork } from '../utils/pageSnapshot';
 import {
   deleteLibraryItem,
   getLibraryItem,
@@ -63,7 +63,7 @@ export default function SongsLibraryPage() {
   const handleResume = async (item: LibraryItem) => {
     const page = item.source_page;
     const files = PAGE_FILES[page];
-    if ((hasUnsavedWork(page) || await hasStoredFile(files)) && !window.confirm(t.replaceConfirm)) return;
+    if (await wouldLoseWork(page) && !window.confirm(t.replaceConfirm)) return;
     // Grab fresh detail so Resume reflects the current file/analysis availability.
     let snapshot: Record<string, unknown> = item.input_snapshot || {};
     let analysisExists = false;
@@ -84,7 +84,7 @@ export default function SongsLibraryPage() {
             filename: item.filename,
             srtFilename,
           })
-        : snapshot);
+        : snapshot, window.sessionStorage, item.id);
     } catch {
       setStorageFull(true);
       return;

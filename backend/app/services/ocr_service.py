@@ -455,6 +455,7 @@ def _extract_lyrics_from_pages(page_images: list[Path], session_id: str) -> dict
     merged_verses: list[dict] = []
     plain_pages: list[int] = []
     empty_pages: list[int] = []
+    page_lyrics: list[str] = []
     any_structured = any_text = False
 
     for idx, page_path in enumerate(page_images, start=1):
@@ -464,6 +465,7 @@ def _extract_lyrics_from_pages(page_images: list[Path], session_id: str) -> dict
             raise  # says what to do
         except Exception as exc:
             raise RuntimeError(f"Page {idx} of {len(page_images)} failed: {exc}") from exc
+        page_lyrics.append(result["lyrics"])
         if not result["lyrics"].strip():
             empty_pages.append(idx)
             continue
@@ -482,7 +484,7 @@ def _extract_lyrics_from_pages(page_images: list[Path], session_id: str) -> dict
         page_struct = page_struct or _text_to_verses(result.get("lines") or result["lyrics"])
         offset = merged_verses[-1]["number"] if merged_verses else 0
         for i, v in enumerate(page_struct, start=1):
-            merged_verses.append({"number": offset + i, "lines": list(v["lines"])})
+            merged_verses.append({"number": offset + i, "lines": list(v["lines"]), "page": idx})
 
     payload = {
         "lyrics": "\n\n".join(all_lyrics),
@@ -490,6 +492,8 @@ def _extract_lyrics_from_pages(page_images: list[Path], session_id: str) -> dict
         "pages": len(page_images),
         "empty_pages": empty_pages,
     }
+    if not any_structured:
+        payload["page_lyrics"] = page_lyrics
     if any_structured:
         payload["structured"] = {"verses": merged_verses}
         if any_text:  # labels on some pages only would become part of a slide

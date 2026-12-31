@@ -26,4 +26,6 @@ export interface LyricsParseResponse {
 export interface PPTGenerateResponse {
   filename: string;
   slides_preview: { text: string; background_url: string }[];
+  /** Entry in the Songs Library, or null without one. */
+  library_id: number | null;
 }

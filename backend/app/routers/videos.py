@@ -91,6 +91,7 @@ class VideoJobResponse(BaseModel):
     video_filename: str | None = None
     srt_filename: str | None = None
     error: str | None = None
+    library_id: int | None = None
 
 
 class AnalyzedSlide(BaseModel):
@@ -202,6 +203,7 @@ class JobSpec:
     analysis_id: str | None = None
     library_language: str | None = None
     library_snapshot: dict | None = None
+    library_id: int | None = None  # the entry to update
 
 
 def _analysis_dir(analysis_id: str) -> Path:
@@ -350,21 +352,14 @@ def _run_job_sync(job_id: str, cached: CachedAnalysis, spec: JobSpec) -> None:
             show_end_slide=spec.show_end_slide,
         )
 
-        video_job_service.update_job(
-            job_id,
-            status="done",
-            stage="Complete",
-            progress=100,
-            video_filename=video_path.name,
-            srt_filename=srt_path.name,
-        )
         draft_outputs = _read_draft_outputs(cached.work_dir)
         draft_outputs.update({video_path.name, srt_path.name})
         _write_draft_outputs(cached.work_dir, draft_outputs)
 
+        library_id = None
         if spec.library_snapshot is not None:
             from app.services import library_service
-            library_service.record_item(
+            library_id = library_service.record_item(
                 item_type="video",
                 source_page="worship-video",
                 title=spec.title or "(untitled)",
@@ -372,7 +367,17 @@ def _run_job_sync(job_id: str, cached: CachedAnalysis, spec: JobSpec) -> None:
                 filename=video_path.name,
                 analysis_id=spec.analysis_id,
                 input_snapshot=spec.library_snapshot,
+                item_id=spec.library_id,
             )
+        video_job_service.update_job(
+            job_id,
+            status="done",
+            stage="Complete",
+            progress=100,
+            video_filename=video_path.name,
+            srt_filename=srt_path.name,
+            library_id=library_id,
+        )
     except Exception as exc:
         logger.exception("Video job %s failed", job_id)
         try:
@@ -578,6 +583,7 @@ async def create_video(
     show_end_slide: bool = Form(False),
     padding_style: str = Form("dark"),
     input_snapshot: str = Form(""),
+    library_id: int | None = Form(None),
     sheet_session_id: str = Form(""),
     sheet_crop_filenames: str = Form(""),
 ):
@@ -653,6 +659,7 @@ async def create_video(
         analysis_id=analysis_id,
         library_language=cached.plan.language,
         library_snapshot=snapshot_payload,
+        library_id=library_id,
     )
     task = asyncio.create_task(_run_job_async(job_id, cached, spec))
     _running_tasks.add(task)
@@ -755,6 +762,7 @@ def get_video_job(job_id: str):
         video_filename=job.get("video_filename"),
         srt_filename=job.get("srt_filename"),
         error=job.get("error"),
+        library_id=job.get("library_id"),
     )
 
 
@@ -842,6 +850,7 @@ class RerenderRequest(BaseModel):
     sheet_session_id: str | None = None
     sheet_crop_filenames: list[str] | None = None
     input_snapshot: dict | None = None
+    library_id: int | None = None
 
 
 @router.post("/rerender", response_model=VideoJobResponse)
@@ -929,6 +938,7 @@ async def rerender_video(req: RerenderRequest):
         analysis_id=req.analysis_id,
         library_language=cached.plan.language,
         library_snapshot=req.input_snapshot,
+        library_id=req.library_id,
     )
     task = asyncio.create_task(_run_job_async(job_id, cached, spec))
     _running_tasks.add(task)

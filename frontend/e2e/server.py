@@ -1,0 +1,148 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Leo Song
+"""The real app for the browser tests, without anything that needs an account,
+a download or this computer's own setup.
+
+Stand-ins: the AI (a small server that answers like Ollama and OpenAI), the
+database of the Songs Library (SQLite in memory) and poppler (a drawn score).
+backend/.env is not read, and files go to a temporary folder.
+"""
+import base64
+import io
+import json
+import os
+import re
+import sqlite3
+import sys
+import tempfile
+import threading
+from contextlib import contextmanager
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+import dotenv
+
+dotenv.load_dotenv = lambda *args, **kwargs: False
+for name in list(os.environ):
+    if name.startswith(("OLLAMA_", "LLM_")) or name.endswith("_API_KEY") or name == "K_SERVICE":
+        del os.environ[name]
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "backend"))
+
+MODEL = "stand-in:latest"
+# Verses on each page of the score. The pages differ in width, so that a cut-out
+# picture shows which page it came from.
+SCORE = {
+    1000: [["Words of the first page", "with two rows of music"]],
+    1300: [["Words of the second page", "with two rows as well"]],
+}
+
+
+class Models(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+
+    def _reply(self, answer: dict) -> None:
+        body = json.dumps(answer).encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_GET(self) -> None:
+        self._reply({"models": [{"name": MODEL}]})
+
+    def do_POST(self) -> None:
+        asked = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        if self.path == "/api/show":
+            self._reply({"capabilities": ["completion", "vision"]})
+            return
+        content = asked["messages"][0]["content"]
+        # The tests read here which model was asked.
+        text = f"Answer of {asked['model']}" if isinstance(content, str) else _read_score(content)
+        self._reply({
+            "id": "1", "object": "chat.completion", "created": 0, "model": asked["model"],
+            "choices": [{"index": 0, "finish_reason": "stop",
+                         "message": {"role": "assistant", "content": text}}],
+        })
+
+    def log_message(self, *args) -> None:
+        pass
+
+
+def _read_score(content: list[dict]) -> str:
+    from PIL import Image
+
+    data = content[0]["image_url"]["url"].split(",", 1)[1]
+    width = Image.open(io.BytesIO(base64.b64decode(data))).width
+    verses = [{"number": i, "lines": lines} for i, lines in enumerate(SCORE[width], start=1)]
+    return json.dumps({"language": "en", "verses": verses})
+
+
+def _draw_score(*args, **kwargs) -> list:
+    from PIL import Image, ImageDraw
+
+    pages = []
+    for width in SCORE:
+        page = Image.new("RGB", (width, 1400), "white")
+        draw = ImageDraw.Draw(page)
+        for top in (200, 700):
+            for line in range(5):
+                draw.line([(60, top + line * 12), (width - 60, top + line * 12)], fill="black", width=2)
+        pages.append(page)
+    return pages
+
+
+class Library:
+    """Runs the app's PostgreSQL statements in SQLite."""
+
+    def __init__(self) -> None:
+        self.db = sqlite3.connect(":memory:", check_same_thread=False)
+        self.db.row_factory = lambda cursor, row: dict(
+            zip([column[0] for column in cursor.description], row, strict=True))
+        self.lock = threading.Lock()
+
+    def execute(self, query: str, values=()):
+        query = query.replace("SERIAL PRIMARY KEY", "INTEGER PRIMARY KEY").replace("%s", "?")
+        return self.db.execute(re.sub("ILIKE", "LIKE", query.replace("::jsonb", "")), values)
+
+    @contextmanager
+    def get_db(self):
+        with self.lock, self.db:
+            yield self
+
+
+def main() -> None:
+    models = ThreadingHTTPServer(("127.0.0.1", 0), Models)
+    threading.Thread(target=models.serve_forever, daemon=True).start()
+    address = f"http://127.0.0.1:{models.server_port}/v1"
+    os.environ.update(
+        OLLAMA_BASE_URL=address, OLLAMA_TEXT_MODEL=MODEL, OLLAMA_VISION_MODEL=MODEL,
+        OPENAI_API_KEY="stand-in", GOOGLE_API_KEY="stand-in", DATABASE_URL="stand-in",
+    )
+
+    from app.config import settings
+
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
+        settings.OUTPUT_DIR = Path(folder, "output")
+        settings.UPLOADS_DIR = Path(folder, "uploads")
+        settings.VIDEO_WORK_DIR = settings.UPLOADS_DIR / "video_jobs"
+        settings.EXTRACTED_BG_DIR = settings.UPLOADS_DIR / "extracted_bgs"
+
+        import pdf2image
+        import uvicorn
+
+        from app import database
+        from app.services import llm_service
+
+        pdf2image.convert_from_path = _draw_score
+        database.get_db = Library().get_db
+        llm_service._OPENAI_COMPAT_BASE_URLS["openai"] = address
+
+        from app.main import app
+
+        uvicorn.run(app, host="127.0.0.1", port=int(sys.argv[1]), log_level="warning")
+
+
+if __name__ == "__main__":
+    main()

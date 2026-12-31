@@ -149,6 +149,15 @@ def test_settings_can_explain_and_offer_the_installed_models(ollama, monkeypatch
     assert {"name": "gemma3:1b", "min_gb": None} in answer["installed"]
 
 
+def test_settings_names_the_recommended_model_as_it_is_installed(ollama, monkeypatch):
+    ollama(24, [])
+    assert hardware.recommended_ollama_model() == "qwen3.5:9b"
+    monkeypatch.setattr(llm_service, "ask_ollama", lambda path, payload=None, timeout=5: (
+        {"capabilities": ["vision"]} if payload else {"models": [{"name": "qwen3.5:latest"}]}))
+    answer = TestClient(app).get("/api/llm/ollama-models").json()
+    assert answer["recommended"] == "qwen3.5:latest"
+
+
 @pytest.mark.parametrize("url, kwargs", [
     ("/api/lyrics/translate", {"json": {"text": "Amazing grace", "target": "zh-hans"}}),
     ("/api/ocr/extract", {"files": {"file": ("a.png", b"x", "image/png")}}),

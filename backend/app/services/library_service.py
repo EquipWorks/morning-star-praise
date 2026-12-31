@@ -3,8 +3,8 @@
 """Library / history — persistent record of every successful PPT or video render.
 
 Every successful /api/ppt/generate and /api/videos/create or /rerender call
-writes a row here so the user can revisit past outputs from the Songs Library
-page. Records are never expired automatically; the user deletes them explicitly.
+writes a row here, or updates the one named by ``library_id``, so the user can
+revisit past outputs from the Songs Library page. Records are never expired automatically; the user deletes them explicitly.
 
 Requires PostgreSQL (``DATABASE_URL`` set). Without a database the feature is
 silently disabled — ``record_item`` becomes a no-op, and ``list_items`` returns
@@ -41,32 +41,48 @@ def record_item(
     filename: str | None,
     analysis_id: str | None,
     input_snapshot: dict[str, Any],
+    item_id: int | None = None,
 ) -> int | None:
-    """Insert a new history row. Returns the row id, or None if the DB is
-    unavailable (so the caller can ignore failure without 500'ing the user's
-    generation request)."""
+    """Update the row ``item_id``, or insert a new one if none is named or it
+    was deleted meanwhile. Returns the row id, or None if the DB is unavailable
+    (so the caller can ignore failure without 500'ing the user's generation
+    request)."""
     if not _db_available():
         return None
     try:
         from app.database import get_db
 
+        values = (
+            title or "(untitled)",
+            language,
+            filename,
+            analysis_id,
+            json.dumps(input_snapshot, ensure_ascii=False),
+            item_type,
+            source_page,
+        )
         with get_db() as conn:
+            if item_id is not None:
+                row = conn.execute(
+                    """
+                    UPDATE ppt_library
+                    SET title = %s, language = %s, filename = %s, analysis_id = %s,
+                        input_snapshot = %s::jsonb, created_at = CURRENT_TIMESTAMP
+                    WHERE item_type = %s AND source_page = %s AND id = %s
+                    RETURNING id
+                    """,
+                    (*values, item_id),
+                ).fetchone()
+                if row:
+                    return int(row["id"])
             row = conn.execute(
                 """
                 INSERT INTO ppt_library
-                  (item_type, source_page, title, language, filename, analysis_id, input_snapshot)
-                VALUES (%s, %s, %s, %s, %s, %s, %s::jsonb)
+                  (title, language, filename, analysis_id, input_snapshot, item_type, source_page)
+                VALUES (%s, %s, %s, %s, %s::jsonb, %s, %s)
                 RETURNING id
                 """,
-                (
-                    item_type,
-                    source_page,
-                    title or "(untitled)",
-                    language,
-                    filename,
-                    analysis_id,
-                    json.dumps(input_snapshot, ensure_ascii=False),
-                ),
+                values,
             ).fetchone()
             return int(row["id"]) if row else None
     except Exception as e:

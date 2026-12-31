@@ -145,11 +145,14 @@ class PPTGenerateRequest(BaseModel):
     # is an opaque JSON blob of the form fields the page wants to rehydrate.
     source_page: str | None = None
     input_snapshot: dict | None = None
+    # The library entry this song was saved as before, to update it.
+    library_id: int | None = None
 
 
 class PPTGenerateResponse(BaseModel):
     filename: str
     slides_preview: list[dict]  # [{text, background_url}] for frontend preview
+    library_id: int | None = None  # the entry in the Songs Library, if there is one
 
 
 class BackgroundInfo(BaseModel):

@@ -1,0 +1,95 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Leo Song
+/** Which entry of the Songs Library the next result belongs to. */
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import {
+  entryToUpdate, forgetPagePadding, hasUnsavedWork, isSameSong, markUnsaved, readLibraryEntry,
+  rememberRendered, rememberRendering, rememberSaved, restorePageSnapshot, takePageSnapshot,
+  wouldLoseWork, writeLibraryEntry,
+} from '../src/utils/pageSnapshot.ts';
+import { analyzedFromPlan } from '../src/utils/worshipPlan.ts';
+
+function tab(entries: Record<string, unknown> = {}): Storage {
+  const map = new Map(Object.entries(entries).map(([k, v]) => [k, JSON.stringify(v)]));
+  return {
+    get length() { return map.size; },
+    key: (i: number) => [...map.keys()][i] ?? null,
+    getItem: (k: string) => map.get(k) ?? null,
+    setItem: (k: string, v: string) => { map.set(k, v); },
+    removeItem: (k: string) => { map.delete(k); },
+    clear: () => map.clear(),
+  };
+}
+const GRACE = { title: 'Amazing Grace', lyrics: 'Amazing grace\nhow sweet the sound' };
+
+test('a reopened song updates its entry, unless the person wants a new one', () => {
+  const storage = tab();
+  restorePageSnapshot('lyrics', GRACE, storage, 7);
+  assert.equal(entryToUpdate('lyrics', { ...GRACE, lyrics: 'corrected' }, storage), 7);
+  writeLibraryEntry('lyrics', { ...readLibraryEntry('lyrics', storage)!, asNew: true }, storage);
+  assert.equal(entryToUpdate('lyrics', GRACE, storage), undefined);
+  // The second version is now the one that the page shows.
+  rememberSaved('lyrics', 8, GRACE, GRACE, storage);
+  assert.equal(entryToUpdate('lyrics', GRACE, storage), 8);
+  assert.equal(entryToUpdate('ocr', GRACE, storage), undefined);
+});
+
+test('the next song typed over the last one does not replace it in the library', () => {
+  assert.equal(isSameSong(GRACE, { title: 'Holy, Holy, Holy', lyrics: 'Holy, holy, holy' }), false);
+  assert.equal(isSameSong(GRACE, { title: 'Grace', lyrics: GRACE.lyrics }), true);
+  assert.equal(isSameSong({ title: '', lyrics: '' }, { title: '', lyrics: 'a' }), false);
+  const storage = tab();
+  restorePageSnapshot('lyrics', GRACE, storage, 7);
+  assert.equal(entryToUpdate('lyrics', { title: 'Holy', lyrics: 'Holy, holy' }, storage), undefined);
+});
+
+test('does not ask about a song that was saved, until it is changed', async () => {
+  const storage = tab({ 'lyrics.title': GRACE.title, 'lyrics.lyrics': GRACE.lyrics });
+  assert.equal(await wouldLoseWork('lyrics', storage), true);
+  rememberSaved('lyrics', 7, takePageSnapshot('lyrics', storage), GRACE, storage);
+  assert.equal(await wouldLoseWork('lyrics', storage), false);
+  storage.setItem('lyrics.composer', '"John Newton"');
+  assert.equal(await wouldLoseWork('lyrics', storage), true);
+});
+
+test('what changes while a video is made is not counted as saved', () => {
+  const storage = tab({ 'worshipVideo.title': GRACE.title, 'worshipVideo.lyrics': GRACE.lyrics });
+  rememberRendering(GRACE, storage);
+  storage.setItem('worshipVideo.composer', '"John Newton"');
+  rememberRendered(9, storage);
+  assert.equal(entryToUpdate('worship-video', GRACE, storage), 9);
+  assert.equal(hasUnsavedWork('worship-video', storage), true);
+  rememberRendered(10, storage); // the page reads the finished job again
+  assert.equal(entryToUpdate('worship-video', GRACE, storage), 9);
+
+  storage.removeItem('worshipVideo.composer');
+  rememberRendering(GRACE, storage);
+  markUnsaved('worship-video', storage); // another recording was chosen meanwhile
+  rememberRendered(9, storage);
+  assert.equal(hasUnsavedWork('worship-video', storage), true);
+});
+
+test('a song keeps its backdrop until another one is chosen in Settings', () => {
+  const storage = tab();
+  restorePageSnapshot('lyrics', { ...GRACE, paddingStyle: 'none' }, storage, 7);
+  assert.equal(takePageSnapshot('lyrics', storage).paddingStyle, 'none');
+  forgetPagePadding(storage);
+  assert.equal('paddingStyle' in takePageSnapshot('lyrics', storage), false);
+});
+
+test('"Edit video" gets its slides back from the plan on the server', () => {
+  const plan = {
+    occurrences: [], chunk_stanza_idx: [0], chunk_background_group: [0],
+    timed: [
+      { text: 'a', start: 1, end: 3, sung_start: 1.5, sung_end: 2.5, lead: 0.5 },
+      { text: 'b', start: 3, end: 5, lead: 0 },
+    ],
+  } as unknown as Parameters<typeof analyzedFromPlan>[0];
+  assert.deepEqual(analyzedFromPlan(plan).slides, [
+    { text: 'a', start_sec: 1, end_sec: 3, sung_start_sec: 1.5, sung_end_sec: 2.5, lead_sec: 0.5,
+      stanza_idx: 0, background_group_idx: 0 },
+    { text: 'b', start_sec: 3, end_sec: 5, sung_start_sec: 3, sung_end_sec: 5, lead_sec: 0,
+      stanza_idx: -1, background_group_idx: 0 },
+  ]);
+});

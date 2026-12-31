@@ -6,7 +6,9 @@ import FontSettings from '../components/ppt/FontSettings';
 import VideoEditor from '../components/worship/VideoEditor';
 import FreeBackgroundResources from '../components/worship/FreeBackgroundResources';
 import ClearCurrentButton from '../components/shared/ClearCurrentButton';
+import LibraryEntryNote from '../components/shared/LibraryEntryNote';
 import { useUILanguage, UI_TEXT } from '../hooks/useLanguage';
+import { usePagePadding } from '../hooks/usePagePadding';
 import { usePersistedState } from '../hooks/usePersistedState';
 import { usePersistedFile } from '../hooks/usePersistedFile';
 import { useTemplateDefaults } from '../hooks/useTemplateDefaults';
@@ -20,11 +22,13 @@ import {
   getBackgrounds,
   getVideoJob,
   getVideoDownloadUrl,
+  getWorshipPlan,
   mergeVideoJobStatus,
   uploadSheet,
   type AnalyzedSlide,
   type AnalyzedStanzaOccurrence,
   type ExtractedBackground,
+  type PagesToCheck,
   type SheetCrop,
   type SheetMode,
   type VideoJobStatus,
@@ -37,12 +41,14 @@ import {
   readWordLyricsDraft,
   wordLyricsDraftSignature,
 } from '../utils/wordLyricsHandoff';
+import { markUnsaved, rememberRendered, writeLibraryEntry } from '../utils/pageSnapshot';
 import { pagesToCheckText } from '../utils/pagesToCheck';
+import { analyzedFromPlan } from '../utils/worshipPlan';
 
 type LyricsSource = 'paste' | 'pptx' | 'image' | 'youtube';
 type ApiError = {
   code?: string;
-  response?: { data?: { detail?: string } };
+  response?: { status?: number; data?: { detail?: string } };
 };
 
 const LYRICS_SOURCE_ORDER: LyricsSource[] = ['paste', 'pptx', 'image', 'youtube'];
@@ -76,6 +82,11 @@ export default function WorshipVideoPage() {
   const [job, setJob] = usePersistedState<VideoJobStatus | null>('worshipVideo.job', null);
   const [error, setError] = useState('');
   const [extracting, setExtracting] = useState(false);
+  // Shown beside the lyrics until other lyrics replace them.
+  const [pagesToCheck, setPagesToCheck] = usePersistedState<(PagesToCheck & { count: number }) | null>(
+    'worshipVideo.pagesToCheck',
+    null,
+  );
 
   const [title, setTitle] = usePersistedState('worshipVideo.title', '');
   const [titleEn, setTitleEn] = usePersistedState('worshipVideo.titleEn', '');
@@ -115,6 +126,7 @@ export default function WorshipVideoPage() {
     false,
   );
   const template = useTemplateDefaults();
+  const [paddingStyle, resetPadding] = usePagePadding('worship-video');
   const [showPageNumbers, setShowPageNumbers] = usePersistedState(
     'worshipVideo.showPageNumbers',
     template.showPageNumbers,
@@ -202,6 +214,10 @@ export default function WorshipVideoPage() {
   }, [job, setJob]);
 
   useEffect(() => {
+    if (job?.status === 'done' && job.library_id) rememberRendered(job.library_id);
+  }, [job]);
+
+  useEffect(() => {
     const payload = consumeVideoHandoff();
     if (payload) {
       setTitle(payload.title);
@@ -214,6 +230,7 @@ export default function WorshipVideoPage() {
       setLyricsSource('paste');
       setYoutubeUrl('');
       setUsePptBackgrounds(false);
+      setPagesToCheck(null);
       setLyricsFile(null);
       setExtractedBgs([]);
       setJob(null);
@@ -268,6 +285,7 @@ export default function WorshipVideoPage() {
         }
         const result = await extractYouTubeLyrics(youtubeUrl.trim());
         setLyrics(result.lyrics);
+        setPagesToCheck(null);
         if (result.title && !title) setTitle(result.title);
         setExtractedBgs([]);
         setUsePptBackgrounds(false);
@@ -284,7 +302,9 @@ export default function WorshipVideoPage() {
         return;
       }
       setLyrics(result.lyrics);
-      setError(pagesToCheckText(result, UI_TEXT[uiLanguage].ocr));
+      setPagesToCheck(result.plain_pages.length + result.empty_pages.length > 0
+        ? { plain_pages: result.plain_pages, empty_pages: result.empty_pages, count: result.slides }
+        : null);
       if (result.title && !title) setTitle(result.title);
       if (result.composer && !composer) setComposer(result.composer);
       if (result.backgrounds.length > 0) {
@@ -311,6 +331,26 @@ export default function WorshipVideoPage() {
   const hasFreshPreview = !!analysisId && analyzedKey === previewKey;
   const isPreviewStale = !!analysisId && !hasFreshPreview;
 
+  // A video opened from the Songs Library has its analysis, but not the slides
+  // that were shown for it.
+  const [editProblem, setEditProblem] = useState<'gone' | 'failed' | null>(null);
+  useEffect(() => {
+    if (!analysisId || analyzedKey) return;
+    getWorshipPlan(analysisId)
+      .then(({ plan }) => {
+        const { slides, occurrences: found } = analyzedFromPlan(plan);
+        setPreviewSlides(slides);
+        setOccurrences(found);
+        setAnalyzedKey(previewKey);
+      })
+      .catch((err: ApiError) => setEditProblem(err.response?.status === 404 ? 'gone' : 'failed'));
+    // Only a page that has just opened can hold such a video.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  const whyNoEdit = !analysisId || editProblem === 'gone' ? t.editNeedsAnalysis
+    : editProblem === 'failed' ? t.editLoadFailed
+      : isPreviewStale && analyzedKey ? t.inputsChangedWarning : '';
+
   const runSheetAnalyzeForSlides = async (
     session: string,
     slideCount: number,
@@ -319,8 +359,8 @@ export default function WorshipVideoPage() {
     if (slideCount <= 0) return;
     setSheetAnalyzing(true);
     try {
-      const result = await analyzeSheet(session, slideCount, mode);
-      setSheetCrops(result.crops);
+      const result = await analyzeSheet(session, { count: slideCount }, mode);
+      setSheetCrops(result.crops.filter((crop) => crop !== null));
     } catch {
       setSheetCrops([]);
     } finally {
@@ -357,6 +397,7 @@ export default function WorshipVideoPage() {
       setPreviewSlides(result.slides);
       setOccurrences(result.occurrences);
       setAnalyzedKey(previewKey);
+      setEditProblem(null);
       setEditMode(true);
       setJob(null);
       if (sheetUpload?.session_id) {
@@ -384,6 +425,7 @@ export default function WorshipVideoPage() {
       await deleteSheet(sheetSession).catch(() => {});
     }
     setSheetFile(f);
+    markUnsaved('worship-video');
     setSheetSession(null);
     setSheetCrops([]);
   };
@@ -412,6 +454,9 @@ export default function WorshipVideoPage() {
     setComposer('');
     setLanguage('auto');
     setLyrics('');
+    setPagesToCheck(null);
+    resetPadding();
+    writeLibraryEntry('worship-video', null);
     setSelectedBgIds([]);
     setLyricsSource('paste');
     setYoutubeUrl('');
@@ -525,7 +570,7 @@ export default function WorshipVideoPage() {
           ref={audioInputRef}
           type="file"
           accept=".mp3,.wav,.m4a,.flac,.ogg,audio/*"
-          onChange={(e) => setAudioFile(e.target.files?.[0] || null)}
+          onChange={(e) => { setAudioFile(e.target.files?.[0] || null); markUnsaved('worship-video'); }}
           className="hidden"
         />
         <div className="flex items-center gap-3">
@@ -672,7 +717,7 @@ export default function WorshipVideoPage() {
               ref={lyricsFileInputRef}
               type="file"
               accept={fileAccept}
-              onChange={(e) => setLyricsFile(e.target.files?.[0] || null)}
+              onChange={(e) => { setLyricsFile(e.target.files?.[0] || null); markUnsaved('worship-video'); }}
               className="hidden"
             />
             <button
@@ -725,6 +770,11 @@ export default function WorshipVideoPage() {
           {t.lyricsLabel}
           {lyricsSource !== 'paste' && ` ${t.lyricsLabelExtractNote}`}
         </label>
+        {pagesToCheck && (
+          <div role="status" className="mb-2 rounded-lg border border-amber-700/60 bg-amber-900/20 px-4 py-3 text-sm text-amber-200">
+            {pagesToCheckText(pagesToCheck, pagesToCheck.count, UI_TEXT[uiLanguage].ocr)}
+          </div>
+        )}
         <textarea
           value={lyrics}
           onChange={(e) => setLyrics(e.target.value)}
@@ -1222,7 +1272,8 @@ export default function WorshipVideoPage() {
             )}
             <button
               onClick={() => setEditMode((v) => !v)}
-              className="bg-amber-600 hover:bg-amber-700 text-white px-4 py-2 rounded-lg text-sm font-medium transition-colors"
+              disabled={!hasFreshPreview}
+              className="bg-amber-600 hover:bg-amber-700 disabled:opacity-50 text-white px-4 py-2 rounded-lg text-sm font-medium transition-colors"
             >
               {editMode ? t.closeEditor : t.editVideo}
             </button>
@@ -1233,9 +1284,13 @@ export default function WorshipVideoPage() {
               {t.newVideo}
             </button>
           </div>
+          {!hasFreshPreview && whyNoEdit && <p className="text-xs text-amber-400">{whyNoEdit}</p>}
         </div>
       )}
 
+      {hasFreshPreview && editMode && (
+        <LibraryEntryNote page="worship-video" song={{ title, lyrics }} />
+      )}
       {hasFreshPreview && editMode && analysisId && (
         <VideoEditor
           key={analysisId}
@@ -1261,7 +1316,7 @@ export default function WorshipVideoPage() {
           backgroundMotion={backgroundMotion}
           lyricLeadSeconds={lyricLeadSeconds}
           showEndSlide={showEndSlide}
-          paddingStyle={template.paddingStyle}
+          paddingStyle={paddingStyle}
           selectedBgIds={selectedBgIds}
           extractedBgFilenames={
             usePptBackgrounds && extractedBgs.length > 0
@@ -1277,6 +1332,7 @@ export default function WorshipVideoPage() {
                 }
               : undefined
           }
+          lyrics={lyrics}
           inputSnapshot={{
             title,
             titleEn,
@@ -1303,6 +1359,8 @@ export default function WorshipVideoPage() {
             extractedBgs,
             sheetSession,
             sheetCrops,
+            sheetMode,
+            paddingStyle,
           }}
           onRendered={(latest) => {
             setJob(latest);

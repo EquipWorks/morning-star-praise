@@ -19,6 +19,7 @@ import {
 import type { BackgroundInfo } from '../../types';
 import { LazyVideoTile } from '../ppt/BackgroundPicker';
 import { usePersistedState } from '../../hooks/usePersistedState';
+import { entryToUpdate, rememberRendering } from '../../utils/pageSnapshot';
 
 interface Props {
   analysisId: string;
@@ -47,7 +48,8 @@ interface Props {
   selectedBgIds: number[];
   extractedBgFilenames?: string[];
   sheet?: { sessionId: string; cropFilenames: string[]; cropUrls: string[] };
-  inputSnapshot?: Record<string, unknown>;
+  lyrics: string;
+  inputSnapshot: Record<string, unknown>;
   onRendered: (job: VideoJobStatus) => void;
   onClose: () => void;
 }
@@ -152,6 +154,7 @@ export default function VideoEditor({
   selectedBgIds,
   extractedBgFilenames,
   sheet,
+  lyrics,
   inputSnapshot,
   onRendered,
   onClose,
@@ -346,6 +349,7 @@ export default function VideoEditor({
     if (!plan) return;
     setSubmitting(true);
     setLoadError('');
+    rememberRendering({ title, lyrics });
     try {
       const status = await rerenderWorshipVideo({
         analysisId,
@@ -381,7 +385,9 @@ export default function VideoEditor({
                 cropFilenames: sheet.cropFilenames,
               }
             : undefined,
-        inputSnapshot,
+        // The timing is kept with the analysis, the chosen backgrounds are not.
+        inputSnapshot: { ...inputSnapshot, [`bgOverrides.${analysisId}`]: bgOverrides },
+        libraryId: entryToUpdate('worship-video', { title, lyrics }),
       });
       setJob(status);
       onRendered(status);

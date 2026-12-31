@@ -215,9 +215,8 @@ def _compute_secondary_size(primary_size: int, secondary_lines: list[str]) -> in
 
 def _set_chinese_font(run, *, traditional: bool = False) -> None:
     """PingFang, which every Mac has. Windows does not, and PowerPoint there
-    picks a font by the character set: Microsoft YaHei, which has the traditional
-    characters too. Without it the choice is left to that computer, and Latin
-    letters in the line get another font."""
+    picks a font by the character set. Without it the choice is left to that
+    computer, and Latin letters in the line get another font."""
     run.font.name = "PingFang TC" if traditional else "PingFang SC"
     rPr = run._r.get_or_add_rPr()
     latin = rPr.find(qn("a:latin"))
@@ -228,7 +227,7 @@ def _set_chinese_font(run, *, traditional: bool = False) -> None:
     for font in (latin, ea):
         font.set("typeface", run.font.name)
         font.set("pitchFamily", "34")  # sans serif
-        font.set("charset", "-122")  # GB2312
+        font.set("charset", "-120" if traditional else "-122")  # Big5, GB2312
 
 
 def _padding_palette(padding_style: str) -> dict:
@@ -406,7 +405,7 @@ def _add_text_with_overlay(
             run.font.bold = False
             run.font.color.rgb = secondary_text_rgb
             if line_is_zh:
-                _set_chinese_font(run)
+                _set_chinese_font(run, traditional=language == "zh-hant")
             else:
                 run.font.name = "Arial"
             p.line_spacing = Pt(secondary_size * (line_spacing_multiplier or 1.3))
@@ -414,7 +413,7 @@ def _add_text_with_overlay(
             run.font.size = Pt(size)
             run.font.bold = True
             if line_is_zh:
-                _set_chinese_font(run)
+                _set_chinese_font(run, traditional=language == "zh-hant")
             else:
                 run.font.name = "Arial"
             p.line_spacing = Pt(size * (zh_spacing if line_is_zh else en_spacing))
@@ -612,7 +611,7 @@ def _add_sheet_with_lyrics_slide(
         run.font.color.rgb = RGBColor(0, 0, 0)
         line_is_zh = contains_chinese(line)
         if line_is_zh:
-            _set_chinese_font(run)
+            _set_chinese_font(run, traditional=language == "zh-hant")
         else:
             run.font.name = "Arial"
         p.line_spacing = Pt(size * (zh_spacing if line_is_zh else en_spacing))

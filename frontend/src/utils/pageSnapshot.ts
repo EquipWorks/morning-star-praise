@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Leo Song
 
+import { hasStoredFile } from '../hooks/usePersistedFile.ts';
 import { currentWordDraftSignature } from './wordLyricsHandoff.ts';
 
 /** Pages whose work the Songs Library can reopen, with the prefix their
  *  `usePersistedState` keys use. */
-const PREFIX = {
+export const PREFIX = {
   lyrics: 'lyrics.', youtube: 'youtube.', ocr: 'ocr.', 'worship-video': 'worshipVideo.',
 } as const;
 export type SourcePage = keyof typeof PREFIX;
@@ -25,7 +26,7 @@ const WORK = [
   'url', 'youtubeUrl', 'title', 'titleEn', 'collectionZh', 'collectionEn', 'composer',
   'lyrics', 'translatedLyrics', 'rawLyrics', 'slides', 'frames',
   'selectedFrameIndices', 'selectedBgIds',
-  'extractedBgs', 'sheetSession', 'analysisId', 'job',
+  'extractedBgs', 'sheetSession', 'analysisId',
 ];
 /** For these, null is a choice ("automatic", "none"). For all others it means missing. */
 const MAY_BE_NULL = new Set([
@@ -35,6 +36,9 @@ const MAY_BE_NULL = new Set([
 /** Changes in the video editor are stored for one analysis, so they never mix. */
 const isEdit = (name: string) => /^(timingEdits|bgOverrides)\./.test(name);
 const openedKey = (page: SourcePage) => `library.opened.${page}`;
+const entryKey = (page: SourcePage) => `library.entry.${page}`;
+const RENDERING_KEY = 'library.rendering';
+const libraryKeys = (page: SourcePage) => [openedKey(page), entryKey(page)];
 
 function pageKeys(page: SourcePage, storage: Storage): string[] {
   return Array.from({ length: storage.length }, (_, i) => storage.key(i) ?? '')
@@ -61,8 +65,7 @@ export function takePageSnapshot(
 }
 
 /** The filled work fields as text, '' when there are none. */
-function workOf(page: SourcePage, storage: Storage): string {
-  const snapshot = takePageSnapshot(page, storage);
+function workIn(snapshot: Snapshot): string {
   const filled = WORK.filter((name) => {
     const value = snapshot[name];
     if (typeof value === 'string') return value.trim() !== '';
@@ -71,8 +74,10 @@ function workOf(page: SourcePage, storage: Storage): string {
   return filled.length ? JSON.stringify(filled.map((name) => [name, snapshot[name]])) : '';
 }
 
-/** The page holds work that opening another song would lose. A song opened from
- *  the library and not changed since is still in the library. */
+const workOf = (page: SourcePage, storage: Storage) => workIn(takePageSnapshot(page, storage));
+
+/** The page holds work that opening another song would lose. A song that was
+ *  opened from the library or saved there, and not changed since, is not lost. */
 export function hasUnsavedWork(
   page: SourcePage, storage: Storage = window.sessionStorage,
 ): boolean {
@@ -80,21 +85,136 @@ export function hasUnsavedWork(
   return work !== '' && work !== storage.getItem(openedKey(page));
 }
 
+/** Whether to ask before another song replaces what is on the page. A file
+ *  counts when it is all there is: the saved song brings its own. */
+export async function wouldLoseWork(
+  page: SourcePage, storage: Storage = window.sessionStorage, hasFile = hasStoredFile,
+): Promise<boolean> {
+  return workOf(page, storage) ? hasUnsavedWork(page, storage) : hasFile(PAGE_FILES[page]);
+}
+
+/** A person chose another file, which the library does not have. */
+export function markUnsaved(page: SourcePage, storage: Storage = window.sessionStorage): void {
+  storage.removeItem(openedKey(page));
+  const started = page === 'worship-video' && storage.getItem(RENDERING_KEY);
+  if (started) storage.setItem(RENDERING_KEY, JSON.stringify({ ...JSON.parse(started), work: '' }));
+}
+
+/** The entry of the Songs Library that the song on a page was saved as. */
+export interface LibraryEntry extends SongText {
+  id: number;
+  /** The person wants the next result as an entry of its own. */
+  asNew?: boolean;
+}
+export interface SongText { title: string; lyrics: string }
+
+const ENTRY_EVENT = 'library.entry.changed';
+
+export function readLibraryEntry(
+  page: SourcePage, storage: Storage = window.sessionStorage,
+): LibraryEntry | null {
+  return JSON.parse(storage.getItem(entryKey(page)) ?? 'null') as LibraryEntry | null;
+}
+
+export function writeLibraryEntry(
+  page: SourcePage, entry: LibraryEntry | null, storage: Storage = window.sessionStorage,
+): void {
+  if (entry) storage.setItem(entryKey(page), JSON.stringify(entry));
+  else storage.removeItem(entryKey(page));
+  if (typeof window !== 'undefined') window.dispatchEvent(new Event(ENTRY_EVENT));
+}
+
+export function onLibraryEntryChange(listener: () => void): () => void {
+  window.addEventListener(ENTRY_EVENT, listener);
+  return () => window.removeEventListener(ENTRY_EVENT, listener);
+}
+
+/** Someone can type the next song over the last one. It is the same song as
+ *  long as it keeps its title or half of its lines. */
+export function isSameSong(saved: SongText, now: SongText): boolean {
+  if (saved.title.trim() && saved.title.trim() === now.title.trim()) return true;
+  const [before, after] = [saved, now].map(({ lyrics }) =>
+    lyrics.split('\n').map((line) => line.trim()).filter(Boolean));
+  const shared = after.filter((line) => before.includes(line)).length;
+  return shared > 0 && shared * 2 >= Math.max(before.length, after.length);
+}
+
+/** The entry that the next result updates, if any. */
+export function entryToUpdate(
+  page: SourcePage, song: SongText, storage: Storage = window.sessionStorage,
+): number | undefined {
+  const entry = readLibraryEntry(page, storage);
+  return entry && !entry.asNew && isSameSong(entry, song) ? entry.id : undefined;
+}
+
+/** The library now has this snapshot of the page. */
+export function rememberSaved(
+  page: SourcePage, id: number, snapshot: Snapshot, song: SongText,
+  storage: Storage = window.sessionStorage,
+): void {
+  keepSaved(page, id, workIn(snapshot), song, storage);
+}
+
+function keepSaved(page: SourcePage, id: number, work: string, song: SongText, storage: Storage): void {
+  try {
+    storage.setItem(openedKey(page), work);
+    writeLibraryEntry(page, { id, title: song.title, lyrics: song.lyrics }, storage);
+  } catch {
+    // Too little storage. Do not update an entry that may belong to another song.
+    storage.removeItem(openedKey(page));
+    writeLibraryEntry(page, null, storage);
+  }
+}
+
+/** A video is saved minutes after it was started, and the page can change meanwhile. */
+export function rememberRendering(song: SongText, storage: Storage = window.sessionStorage): void {
+  try {
+    storage.setItem(RENDERING_KEY, JSON.stringify(
+      { work: workOf('worship-video', storage), title: song.title, lyrics: song.lyrics }));
+  } catch {
+    storage.removeItem(RENDERING_KEY);
+  }
+}
+
+export function rememberRendered(id: number, storage: Storage = window.sessionStorage): void {
+  const started = storage.getItem(RENDERING_KEY);
+  if (started === null) return;
+  storage.removeItem(RENDERING_KEY);
+  const { work, ...song } = JSON.parse(started) as SongText & { work: string };
+  keepSaved('worship-video', id, work, song, storage);
+}
+
+/** Songs keep the backdrop they were saved with, until another one is chosen in Settings. */
+export function forgetPagePadding(storage: Storage = window.sessionStorage): void {
+  for (const prefix of Object.values(PREFIX)) storage.removeItem(`${prefix}paddingStyle`);
+}
+
 /** Put a saved song where the page reads it when it opens. Whatever the song
  *  leaves empty stays empty: nothing of the last song or Word file remains.
  *  If the browser's storage is too full, puts everything back and throws. */
 export function restorePageSnapshot(
-  page: SourcePage, snapshot: Snapshot, storage: Storage = window.sessionStorage,
+  page: SourcePage, snapshot: Snapshot, storage: Storage = window.sessionStorage, id?: number,
 ): void {
-  const before = [...pageKeys(page, storage), openedKey(page)]
+  const before = [...pageKeys(page, storage), ...libraryKeys(page)]
     .map((key) => [key, storage.getItem(key)] as const);
   try {
     writePageSnapshot(page, snapshot, storage);
+    writeLibraryEntry(page, id === undefined ? null : {
+      id, title: String(snapshot.title ?? ''), lyrics: songLyrics(snapshot),
+    }, storage);
   } catch (error) {
-    for (const key of [...pageKeys(page, storage), openedKey(page)]) storage.removeItem(key);
+    for (const key of [...pageKeys(page, storage), ...libraryKeys(page)]) storage.removeItem(key);
     for (const [key, value] of before) if (value !== null) storage.setItem(key, value);
     throw error;
   }
+}
+
+/** The lines that tell one song from another. For slides made of video pictures, their addresses. */
+export function songLyrics(snapshot: Snapshot): string {
+  const frames = snapshot.mode === 'frames' && Array.isArray(snapshot.frames) ? snapshot.frames : null;
+  return frames
+    ? frames.map((frame) => (frame as { image_url?: string }).image_url ?? '').join('\n')
+    : String(snapshot.lyrics ?? '');
 }
 
 function writePageSnapshot(page: SourcePage, snapshot: Snapshot, storage: Storage): void {
@@ -109,6 +229,7 @@ function writePageSnapshot(page: SourcePage, snapshot: Snapshot, storage: Storag
   storage.setItem(
     `${PREFIX[page]}wordDraftSignature`, JSON.stringify(currentWordDraftSignature(storage)));
   storage.setItem(openedKey(page), workOf(page, storage));
+  if (page === 'worship-video') storage.removeItem(RENDERING_KEY);
 }
 
 export interface SavedVideo {

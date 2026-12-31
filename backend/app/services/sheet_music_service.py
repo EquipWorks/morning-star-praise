@@ -20,7 +20,7 @@ from __future__ import annotations
 
 import logging
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Literal, Protocol
 
@@ -561,14 +561,13 @@ def _filter_and_sort_staffs(
 def split_across_chunks(
     staffs: list[StaffBox], num_chunks: int, image_widths: dict[int, int],
     *, ordered: list[StaffBox] | None = None, tight_crop: bool = False,
-    include_lyrics: bool = False,
+    lyrics_pages: frozenset[int] = frozenset(),
 ) -> list[CropRegion]:
     """Equal-distribute detected staff systems across ``num_chunks`` slides.
 
-    ``tight_crop=True`` excludes the lyrics band below the staff. Plain
-    screenshot mode can instead set ``include_lyrics=True`` so the crop
-    contains the original printed lyric text without needing a vision LLM
-    to locate it.
+    ``tight_crop=True`` excludes the lyrics band below the staff. The crops of
+    ``lyrics_pages`` contain the original printed lyric text instead, without
+    needing a vision LLM to locate it.
     """
     if num_chunks <= 0:
         return []
@@ -591,14 +590,14 @@ def split_across_chunks(
         return max(1.0, (s.y_bottom - s.y_top) / 4)
 
     def _top_pad(s: StaffBox) -> int:
-        if tight_crop or include_lyrics:
+        if tight_crop or s.page in lyrics_pages:
             return int(max(24, _staff_gap(s) * 4.4))
         return 24
 
     def _bottom_pad(s: StaffBox) -> int:
         if tight_crop:
             return int(max(12, _staff_gap(s) * 1.55))
-        if include_lyrics:
+        if s.page in lyrics_pages:
             return int(max(80, _staff_gap(s) * 8.5))
         return 80
 
@@ -626,7 +625,7 @@ def split_across_chunks(
             bottom_staff = max(page_staffs, key=lambda s: s.y_bottom)
             y_top = max(0, min(s.y_top for s in page_staffs) - _top_pad(top_staff))
             y_bottom = max(s.y_bottom + _bottom_pad(s) for s in page_staffs)
-            if include_lyrics:
+            if page in lyrics_pages:
                 next_staff = _next_staff_on_page(page, bottom_staff.y_top)
                 if next_staff is not None:
                     # Stop before the next row's chord/measure-number band.
@@ -688,7 +687,7 @@ def crop_region(source_image: Path, region: CropRegion, output: Path) -> Path:
 # --------------------------------------------------------------------------
 
 
-def render_clean_pages(upload_pages: list[Path], work_dir: Path) -> list[Path]:
+def render_clean_pages(upload_pages: list[Path], work_dir: Path) -> list[tuple[int, Path]]:
     """Run the OMR → MusicXML → Verovio render → clean PNG pipeline.
 
     Tries homr first (dramatically better grand-staff + measure accuracy on
@@ -696,8 +695,9 @@ def render_clean_pages(upload_pages: list[Path], work_dir: Path) -> list[Path]:
     subprocess fails — graceful degradation means pip-only users still get
     SOMETHING from the sheet-music feature.
 
-    Returns the clean PNGs in page order. Empty list on total failure;
-    caller then falls back to cropping the original scan.
+    Returns the clean PNGs in page order, each with the index of the page it
+    was drawn from: one page can become several, and a page that cannot be
+    drawn is missing. The caller crops the original scan of a missing page.
     """
     import types
 
@@ -706,7 +706,7 @@ def render_clean_pages(upload_pages: list[Path], work_dir: Path) -> list[Path]:
         logger.info("Verovio or CairoSVG not installed; cropping the original scan")
         return []
     work_dir.mkdir(parents=True, exist_ok=True)
-    clean_pages: list[Path] = []
+    clean_pages: list[tuple[int, Path]] = []
 
     for page_idx, page_path in enumerate(upload_pages):
         xml_path: Path | None = None
@@ -738,7 +738,7 @@ def render_clean_pages(upload_pages: list[Path], work_dir: Path) -> list[Path]:
 
         page_dir = work_dir / f"p{page_idx:02d}"
         rendered = render_musicxml_to_pngs(xml_path, page_dir)
-        clean_pages.extend(rendered)
+        clean_pages.extend((page_idx, png) for png in rendered)
 
     return clean_pages
 
@@ -866,20 +866,25 @@ def _detect_staffs_via_llm(image_path: Path, page_idx: int) -> list[StaffBox]:
     return boxes
 
 
+@dataclass(frozen=True, slots=True)
+class _Score:
+    """What was found on the pages of one upload."""
+    pages: list[Path]  # the pictures to cut from
+    sources: list[int]  # for each picture, the index of the uploaded page it shows
+    drawn: frozenset[int]  # pictures that were drawn anew, without the printed lyrics
+    widths: dict[int, int]
+    ordered: list[StaffBox]
+
+
 # In-memory cache of the expensive OMR output keyed by (upload_path, mode).
 # OMR on a 2-page PDF costs ~2 min of oemer CPU; a session typically triggers
-# 2-3 /analyze calls back-to-back (probe at num_chunks=1, full at final count,
-# mode toggle), and without caching each pays the full toll. Cleared on
-# backend restart — bounded by the upload sessions still on disk.
-_OMR_CACHE: dict[
-    tuple[str, str],
-    tuple[list[Path], list[StaffBox], dict[int, int], list[StaffBox], bool],
-] = {}
+# 2-3 /analyze calls back-to-back (another slide count, mode toggle), and
+# without caching each pays the full toll. Cleared on backend restart —
+# bounded by the upload sessions still on disk.
+_OMR_CACHE: dict[tuple[str, str], _Score] = {}
 
 
-def _cached_omr(
-    upload_path: Path, mode: SheetMode,
-) -> tuple[list[Path], list[StaffBox], dict[int, int], list[StaffBox], bool]:
+def _cached_omr(upload_path: Path, mode: SheetMode) -> _Score:
     """Run the OMR pipeline once per (file, mode) and memoize the result."""
     from PIL import Image
 
@@ -889,14 +894,21 @@ def _cached_omr(
         return hit
 
     original_pages = prepare_pages(upload_path)
-    pages: list[Path] = []
-    from_clean_render = False
+    clean: dict[int, list[Path]] = {}
     if mode == "rebuild":
-        work_dir = upload_path.parent / "clean"
-        pages = render_clean_pages(original_pages, work_dir)
-        from_clean_render = bool(pages)
-    if not pages:
-        pages = original_pages
+        for source, png in render_clean_pages(original_pages, upload_path.parent / "clean"):
+            clean.setdefault(source, []).append(png)
+
+    # A page that could not be drawn keeps its place with its original picture.
+    pages: list[Path] = []
+    sources: list[int] = []
+    drawn: set[int] = set()
+    for source, original in enumerate(original_pages):
+        for picture in clean.get(source) or [original]:
+            if source in clean:
+                drawn.add(len(pages))
+            pages.append(picture)
+            sources.append(source)
 
     widths: dict[int, int] = {}
     for i, p in enumerate(pages):
@@ -904,64 +916,75 @@ def _cached_omr(
             widths[i] = im.size[0]
 
     # Backend selection:
-    #   rebuild (clean render ok) → deterministic staff-line CV on clean output
-    #   crop                      → deterministic staff-line CV on source pixels
-    #   crop_llm                  → vision LLM bounding-box detection
-    #   rebuild fallback          → deterministic staff-line CV on source pixels
-    if from_clean_render:
-        backend: OmrBackend = CvStaffBackend()
-    elif mode == "crop_llm":
-        backend = LLMBackend()
-    elif mode in {"crop", "rebuild"}:
-        backend = CvStaffBackend()
-    else:
-        backend = OemerBackend()
+    #   rebuild  → deterministic staff-line CV, on the clean render of a page
+    #              or on its source pixels if it could not be drawn
+    #   crop     → deterministic staff-line CV on source pixels
+    #   crop_llm → vision LLM bounding-box detection
+    backend: OmrBackend = LLMBackend() if mode == "crop_llm" else CvStaffBackend()
     staffs = backend.detect_staffs(pages)
-    if from_clean_render and not staffs:
+    for i in sorted(drawn - {s.page for s in staffs}):
         logger.info("CV staff detector found no clean-render staves; falling back to blank-band segmentation")
-        staffs = HomrBackend().detect_staffs(pages)
-    elif mode in {"crop", "rebuild"} and not staffs and is_installed("sheet-omr"):
+        staffs += [replace(s, page=i) for s in HomrBackend().detect_staffs([pages[i]])]
+    if mode in {"crop", "rebuild"} and not staffs and is_installed("sheet-omr"):
         logger.info("CV staff detector found no source staves; falling back to oemer")
         staffs = OemerBackend().detect_staffs(pages)
-    ordered = _filter_and_sort_staffs(staffs, widths)
 
-    _OMR_CACHE[key] = (pages, staffs, widths, ordered, from_clean_render)
-    return pages, staffs, widths, ordered, from_clean_render
+    score = _Score(pages, sources, frozenset(drawn), widths, _filter_and_sort_staffs(staffs, widths))
+    _OMR_CACHE[key] = score
+    return score
+
+
+@dataclass(frozen=True, slots=True)
+class SheetCrops:
+    pages: list[Path]
+    sources: list[int]  # for each of ``pages``, the index of the uploaded page
+    regions: list[CropRegion | None]
+    system_count: int
 
 
 def analyze(
-    upload_path: Path, num_chunks: int, *, mode: SheetMode = "rebuild",
-) -> tuple[list[Path], list[CropRegion], int]:
-    """End-to-end: image/PDF → page images + per-chunk crop regions.
+    upload_path: Path, num_chunks: int | None = None, *,
+    slide_pages: list[int] | None = None, mode: SheetMode = "rebuild",
+) -> SheetCrops:
+    """End-to-end: image/PDF → page images + crop regions.
+
+    What the regions are:
+      - ``slide_pages`` (the 0-based page each slide comes from): one per
+        slide, cut from its own page; None if no staves were found there.
+      - ``num_chunks``: that many, spread evenly over the whole score.
+      - neither: every staff system once, in reading order.
 
     Modes:
       - ``rebuild`` (default, "扒谱"): homr → MusicXML → Verovio → clean PNG.
         Crops are located with deterministic staff-line CV on the freshly
         rendered notation — no scan artefacts, no printed lyrics bleeding in.
-        If OMR fails, rebuild falls back to the original pixels and keeps the
-        printed lyric band under each staff row.
+        A page that cannot be rebuilt (homr not installed, Verovio crash, ...)
+        falls back to its original pixels and keeps the printed lyric band
+        under each staff row, so the request still gives SOMETHING usable.
       - ``crop`` (literal "截图"): deterministic staff-line CV → crop the
         user's original scan pixels, including the printed lyric band under
         each staff row. Falls back to oemer if CV finds no staves.
       - ``crop_llm`` ("截图 (AI)"): active vision model locates tight music
         bounds and excludes lyrics/chords/text.
-
-    On rebuild-mode failure (homr not installed, Verovio crash, ...) we
-    transparently fall back to crop mode using the original scan — the
-    request still succeeds with SOMETHING usable.
-
-    Returns ``(page_image_paths, regions, system_count)``.
     """
-    pages, staffs, widths, ordered, from_clean_render = _cached_omr(upload_path, mode)
-    # AI crop is asked to exclude lyrics. Plain screenshot mode intentionally
-    # keeps the printed lyric band under each detected staff row. Rebuild mode
-    # keeps clean Verovio output tight, but if OMR failed and we fell back to
-    # source pixels, keep the printed lyrics there too.
-    include_lyrics = mode == "crop" or (mode == "rebuild" and not from_clean_render)
-    regions = split_across_chunks(
-        staffs, num_chunks, widths,
-        ordered=ordered,
-        tight_crop=(mode == "crop_llm"),
-        include_lyrics=include_lyrics,
-    )
-    return pages, regions, len(ordered)
+    score = _cached_omr(upload_path, mode)
+    # AI crop is asked to exclude lyrics, and a clean Verovio picture has none.
+    lyrics_pages = frozenset() if mode == "crop_llm" else frozenset(range(len(score.pages))) - score.drawn
+
+    def cut(ordered: list[StaffBox], count: int) -> list[CropRegion]:
+        return split_across_chunks(
+            ordered, count, score.widths, ordered=ordered,
+            tight_crop=(mode == "crop_llm"), lyrics_pages=lyrics_pages,
+        )
+
+    regions: list[CropRegion | None]
+    if slide_pages is not None:
+        parts = {
+            page: iter(cut([s for s in score.ordered if score.sources[s.page] == page],
+                           slide_pages.count(page)))
+            for page in set(slide_pages)
+        }
+        regions = [next(parts[page], None) for page in slide_pages]
+    else:
+        regions = [*cut(score.ordered, num_chunks or len(score.ordered))]
+    return SheetCrops(score.pages, score.sources, regions, len(score.ordered))

@@ -33,6 +33,7 @@ def create_job(job_id: str, title: str, language: str) -> None:
             "video_filename": None,
             "srt_filename": None,
             "error": None,
+            "library_id": None,
         }
 
 
@@ -44,6 +45,7 @@ def update_job(
     video_filename: str | None = None,
     srt_filename: str | None = None,
     error: str | None = None,
+    library_id: int | None = None,
 ) -> None:
     with _lock:
         row = _jobs.get(job_id)
@@ -62,6 +64,8 @@ def update_job(
             row["srt_filename"] = srt_filename
         if error is not None:
             row["error"] = error
+        if library_id is not None:
+            row["library_id"] = library_id
 
 
 def get_job(job_id: str) -> dict[str, Any] | None:

@@ -4,11 +4,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
-  hasUnsavedWork, restorePageSnapshot, takePageSnapshot, videoPageFields,
+  hasUnsavedWork, restorePageSnapshot, takePageSnapshot, videoPageFields, wouldLoseWork,
 } from '../src/utils/pageSnapshot.ts';
 import {
   currentWordDraftSignature, fieldsFromWordDraft, sendToSlides, sendToVideo,
-  slidesDraftExists, VIDEO_SCORE_FILE, videoDraftExists,
+  VIDEO_WORDS_FILES,
 } from '../src/utils/wordLyricsHandoff.ts';
 
 const WORD = {
@@ -121,13 +121,23 @@ test('another Word song does not keep the author or score of the song before', a
   for (const page of ['lyrics', 'worship-video'] as const) {
     assert.deepEqual(takePageSnapshot(page, storage), { title: 'Another song', maxLines: 4 });
   }
-  assert.deepEqual(forgotten, [VIDEO_SCORE_FILE]);
+  assert.deepEqual(forgotten, [...VIDEO_WORDS_FILES, 'worshipVideo.audioFile']);
+});
+
+test('a recording that was chosen first stays for the Word song', async () => {
+  for (const before of [{}, { 'worshipVideo.title': WORD.title, 'worshipVideo.lyrics': 'edited' }]) {
+    const forgotten: string[] = [];
+    await sendToVideo(WORD, tab(before), async (names) => { forgotten.push(...names); });
+    assert.deepEqual(forgotten, VIDEO_WORDS_FILES);
+  }
 });
 
 test('sending a Word song asks before a score is lost, and loses nothing when it fails', async () => {
-  assert.equal(slidesDraftExists(tab()) || videoDraftExists(tab()), false);
-  assert.equal(slidesDraftExists(tab({ 'lyrics.sheetSession': 's1' })), true);
-  assert.equal(videoDraftExists(tab({ 'worshipVideo.sheetSession': 's1' })), true);
+  const noFile = async () => false;
+  assert.equal(await wouldLoseWork('lyrics', tab(), noFile), false);
+  assert.equal(await wouldLoseWork('lyrics', tab({ 'lyrics.sheetSession': 's1' }), noFile), true);
+  assert.equal(await wouldLoseWork('worship-video', tab({ 'worshipVideo.sheetSession': 's1' }), noFile), true);
+  assert.equal(await wouldLoseWork('worship-video', tab(), async () => true), true);
 
   const full = tab({ 'lyrics.composer': 'Someone', 'worshipVideo.sheetSession': 's1' });
   full.setItem = () => { throw new DOMException('full', 'QuotaExceededError'); };
