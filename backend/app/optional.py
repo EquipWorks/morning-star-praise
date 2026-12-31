@@ -106,9 +106,14 @@ def npm_packages_current(folder: Path) -> bool:
     return installed.is_file() and installed.stat().st_mtime >= lock.stat().st_mtime
 
 
+def video_installed(remotion: Path) -> bool:
+    """Every part of making videos is installed, whose steps ``report()`` lists."""
+    return is_installed("video") and node_version() >= MIN_NODE and npm_packages_current(remotion)
+
+
 # Steps that are not commands. The web page translates them (featureNotice.steps
 # in useLanguage.ts), so keep both in step.
-INSTALL_NODE = "Install Node.js 22.12 or newer"
+INSTALL_NODE = "Install Node.js 22.12 or newer, then open a new terminal in the project folder"
 INSTALL_FFMPEG = "Install ffmpeg"
 INSTALL_POPPLER = "Install poppler to open PDF scores"
 CHOOSE_AI = "Install Ollama and download a model, or add an API key to backend/.env"

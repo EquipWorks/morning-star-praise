@@ -10,6 +10,12 @@ import path from 'node:path'
 // the remotion project under server.fs.allow.
 const REMOTION_DIR = path.resolve(__dirname, '../remotion')
 
+// MSP_NO_VIDEO=1 (scripts/build_release.py sets it for the release ZIP) builds
+// the pages without any Remotion code: @remotion/player and the composition
+// are replaced by the stubs in src/video-stubs/, and the Video page explains how
+// to add the video part. Once it is installed, "msp serve" builds the pages again.
+const noVideo = process.env.MSP_NO_VIDEO === '1'
+
 // Resolve the composition's packages from this project's node_modules, so the
 // pages build without installing the video renderer in ../remotion.
 const compositionDeps: Plugin = {
@@ -24,9 +30,13 @@ const compositionDeps: Plugin = {
 
 export default defineConfig({
   plugins: [compositionDeps, react(), tailwindcss()],
+  define: { __VIDEO_PREVIEW__: JSON.stringify(!noVideo) },
   resolve: {
     alias: {
-      '@remotion-composition': path.resolve(REMOTION_DIR, 'src'),
+      '@remotion-composition': noVideo
+        ? path.resolve(__dirname, 'src/video-stubs')
+        : path.resolve(REMOTION_DIR, 'src'),
+      ...(noVideo ? { '@remotion/player': path.resolve(__dirname, 'src/video-stubs/remotion-player') } : {}),
       // Force a single React copy. WorshipVideo.tsx is imported from
       // ../remotion/src, which has its own node_modules/react — without
       // this alias, Vite can end up bundling two React instances and

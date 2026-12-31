@@ -11,6 +11,8 @@ const PAGE_FEATURES: Record<string, FeatureStatus['feature'][]> = {
   '/songs': ['library'],
 };
 
+const BOX = 'mb-6 rounded-lg border border-amber-700/50 bg-amber-900/10 px-4 py-3 text-xs text-amber-200 space-y-2';
+
 /** Says up front which optional parts this page still needs, instead of
  *  letting the user fill in a form and fail at the last step. */
 export default function FeatureNotice({ path }: { path: string }) {
@@ -22,17 +24,35 @@ export default function FeatureNotice({ path }: { path: string }) {
 
   const needed = PAGE_FEATURES[path] ?? [];
   const missing = features.filter((f) => needed.includes(f.feature) && !f.ready);
-  if (missing.length === 0) return null;
-
   const t = UI_TEXT[uiLanguage].featureNotice;
+  const isVideo = path === '/worship-video';
+  if (missing.length === 0) {
+    const withoutPreview = isVideo && !__VIDEO_PREVIEW__ && features.length > 0;
+    return withoutPreview ? <div className={BOX}><p>{t.noPreview}</p></div> : null;
+  }
+
+  const steps = [...new Set(missing.flatMap((f) => f.to_fix))].map((step) => (
+    <li key={step}>{t.steps[step] ?? <code className="select-all">{step}</code>}</li>
+  ));
+  if (isVideo) {
+    return (
+      <div className={BOX}>
+        <p>{t.videoIntro}</p>
+        <ol className="list-decimal space-y-1 pl-5">
+          <li>{t.stop}</li>
+          {steps}
+          <li>
+            {__VIDEO_PREVIEW__ ? t.start : t.startAndAddPreview}{' '}
+            <code className="select-all">uv run --project backend msp serve</code>
+          </li>
+        </ol>
+      </div>
+    );
+  }
   return (
-    <div className="mb-6 rounded-lg border border-amber-700/50 bg-amber-900/10 px-4 py-3 text-xs text-amber-200 space-y-2">
+    <div className={BOX}>
       <p>{t.intro}</p>
-      <ul className="space-y-1">
-        {[...new Set(missing.flatMap((f) => f.to_fix))].map((step) => (
-          <li key={step}>{t.steps[step] ?? <code className="select-all">{step}</code>}</li>
-        ))}
-      </ul>
+      <ul className="space-y-1">{steps}</ul>
     </div>
   );
 }
