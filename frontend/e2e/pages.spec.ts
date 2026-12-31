@@ -1044,7 +1044,7 @@ test('using a model saves the other unsaved choices too', async ({ page }) => {
 
 test.describe('pages without the video part', () => {
   const folder = path.resolve('node_modules/.tmp/no-video');
-  test.describe.configure({ mode: 'serial' }); // one build for all of them
+  test.describe.configure({ mode: 'default' }); // one after the other, with one build
 
   test.beforeAll(() => {
     execSync(`npm run bundle -- --outDir "${folder}" --emptyOutDir`, {

@@ -232,7 +232,8 @@ def _build_pages(frontend: Path, video: bool = True) -> None:
             # Someone may be waiting to make slides without the internet, so do not try for long.
             _bundle(frontend, video, "--fetch-retries=1", "--fetch-retry-mintimeout=1000")
         except (OSError, RuntimeError, subprocess.SubprocessError) as exc:
-            print(f"Warning: the video preview could not be added ({exc}). Everything else works. "
+            reason = "npm failed, see above" if isinstance(exc, subprocess.CalledProcessError) else exc
+            print(f"Warning: the video preview could not be added ({reason}). Everything else works. "
                   "The next start tries again; it needs the internet.", file=sys.stderr, flush=True)
 
 
