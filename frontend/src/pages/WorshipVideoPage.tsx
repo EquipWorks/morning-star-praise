@@ -41,7 +41,10 @@ import {
   readWordLyricsDraft,
   wordLyricsDraftSignature,
 } from '../utils/wordLyricsHandoff';
-import { clearEntryReplaced, markUnsaved, rememberRendered, writeLibraryEntry } from '../utils/pageSnapshot';
+import {
+  clearEntryReplaced, markUnsaved, rememberRendered, withoutStored, writeLibraryEntry,
+  type TimingEdits,
+} from '../utils/pageSnapshot';
 import { pagesToCheckText } from '../utils/pagesToCheck';
 import { analyzedFromPlan } from '../utils/worshipPlan';
 
@@ -172,6 +175,21 @@ export default function WorshipVideoPage() {
     'worshipVideo.occurrences',
     [],
   );
+  // Changes from the editor that no video has yet, for whatever analysis the
+  // page works on: a render with corrected timing moves it to another one.
+  const [timingEdits, setTimingEdits] = usePersistedState<TimingEdits>('worshipVideo.timingEdits', {});
+  const [bgOverrides, setBgOverrides] = usePersistedState<Record<number, number>>(
+    'worshipVideo.bgOverrides',
+    {},
+  );
+  const [storedTiming, setStoredTiming] = useState<TimingEdits>({});
+  const forgetEdits = () => {
+    setTimingEdits({});
+    setBgOverrides({});
+    setStoredTiming({});
+  };
+  // Another recording or other lyrics need a new editor, a finished render does not.
+  const [editorKey, setEditorKey] = useState(0);
   const [previewLoading, setPreviewLoading] = useState(false);
   const [allBackgrounds, setAllBackgrounds] = useState<BackgroundInfo[]>([]);
   const [editMode, setEditMode] = usePersistedState('worshipVideo.editMode', false);
@@ -207,26 +225,38 @@ export default function WorshipVideoPage() {
     if (!job || !['pending', 'processing'].includes(job.status)) return;
     const poll = window.setInterval(() => {
       void getVideoJob(job.job_id)
-        .then((latest) => setJob((current) => mergeVideoJobStatus(current, latest)))
+        .then((latest) => setJob((current) => (
+          current?.job_id === latest.job_id ? mergeVideoJobStatus(current, latest) : current)))
         .catch(() => {});
     }, 2000);
     return () => window.clearInterval(poll);
   }, [job, setJob]);
 
-  useEffect(() => {
-    if (job?.status === 'done' && job.library_id) {
-      rememberRendered(job.library_id, undefined, job.library_created_at);
-    }
-  }, [job]);
+  // The analysis the page works on now, for answers that arrive later: a Word
+  // song sent to this page, say, clears it while a plan is on its way.
+  const liveAnalysisRef = useRef(analysisId);
+  useEffect(() => { liveAnalysisRef.current = analysisId; }, [analysisId]);
 
   // A render with corrected timing works on a copy of its own: go on with
-  // the analysis the job rendered from, so the next change times against it
-  // and the editor shows the timing that is now stored.
+  // the analysis the job rendered from, so the next change times against it.
+  // What was corrected after the render had started stays on the page.
   useEffect(() => {
-    if (job?.status === 'done' && job.analysis_id && job.analysis_id !== analysisId) {
-      setAnalysisId(job.analysis_id);
+    if (job?.status !== 'done') return;
+    const stored = rememberRendered(job);
+    if (stored) {
+      setStoredTiming((before) => ({ ...before, ...stored }));
+      setTimingEdits((edits) => withoutStored(edits, stored));
     }
-  }, [job, analysisId, setAnalysisId]);
+    const moved = job.analysis_id;
+    if (!moved || moved === analysisId) return;
+    setAnalysisId(moved);
+    // The slides above the editor name their times too.
+    getWorshipPlan(moved)
+      .then(({ plan }) => {
+        if (liveAnalysisRef.current === moved) setPreviewSlides(analyzedFromPlan(plan).slides);
+      })
+      .catch(() => {});
+  }, [job, analysisId, setAnalysisId, setTimingEdits, setPreviewSlides]);
 
   useEffect(() => {
     const payload = consumeVideoHandoff();
@@ -249,6 +279,7 @@ export default function WorshipVideoPage() {
       setAnalyzedKey('');
       setPreviewSlides([]);
       setOccurrences([]);
+      forgetEdits();
       setEditMode(false);
       setError('');
       setWordDraftSignature(currentWordDraftSignature());
@@ -345,11 +376,6 @@ export default function WorshipVideoPage() {
   // A video opened from the Songs Library has its analysis, but not the slides
   // that were shown for it.
   const [editProblem, setEditProblem] = useState<'gone' | 'failed' | null>(null);
-  // The analysis the page works on now. A Word song sent to this page clears
-  // the analysis while the fetch below is in flight; its answer must then be
-  // dropped, or the previous song's slides land beside the new lyrics.
-  const liveAnalysisRef = useRef(analysisId);
-  useEffect(() => { liveAnalysisRef.current = analysisId; }, [analysisId]);
   useEffect(() => {
     if (!analysisId || analyzedKey) return;
     const asked = analysisId;
@@ -415,6 +441,8 @@ export default function WorshipVideoPage() {
         sheetUploadPromise,
       ]);
       setAnalysisId(result.analysis_id);
+      forgetEdits();
+      setEditorKey((key) => key + 1);
       setPreviewSlides(result.slides);
       setOccurrences(result.occurrences);
       setAnalyzedKey(previewKey);
@@ -497,10 +525,7 @@ export default function WorshipVideoPage() {
     setSheetSession(null);
     setSheetCrops([]);
     setBackgroundsExpanded(true);
-    if (analysisId) {
-      window.sessionStorage.removeItem(`worshipVideo.timingEdits.${analysisId}`);
-      window.sessionStorage.removeItem(`worshipVideo.bgOverrides.${analysisId}`);
-    }
+    forgetEdits();
 
     if (audioInputRef.current) audioInputRef.current.value = '';
     if (lyricsFileInputRef.current) lyricsFileInputRef.current.value = '';
@@ -1319,8 +1344,14 @@ export default function WorshipVideoPage() {
       )}
       {hasFreshPreview && editMode && analysisId && (
         <VideoEditor
-          key={analysisId}
+          key={editorKey}
           analysisId={analysisId}
+          timingEdits={timingEdits}
+          onTimingEditsChange={setTimingEdits}
+          storedTiming={storedTiming}
+          bgOverrides={bgOverrides}
+          onBgOverridesChange={setBgOverrides}
+          rendering={!!isRunning}
           title={title}
           titleEn={titleEn}
           collectionZh={collectionZh}

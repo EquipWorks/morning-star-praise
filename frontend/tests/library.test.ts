@@ -5,8 +5,9 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
   entryToUpdate, forgetPagePadding, hasUnsavedWork, isSameSong, markUnsaved, readLibraryEntry,
-  rememberConverted, rememberRendered, rememberRendering, rememberSaved, restorePageSnapshot, takePageSnapshot,
-  wouldLoseWork, writeLibraryEntry,
+  clearEntryReplaced, entryReplaced, notifyEntryReplaced, rememberConverted, rememberRendered, rememberRendering,
+  rememberSaved, renderingStarted, restorePageSnapshot, takePageSnapshot, withoutStored, wouldLoseWork,
+  writeLibraryEntry,
 } from '../src/utils/pageSnapshot.ts';
 import { analyzedFromPlan } from '../src/utils/worshipPlan.ts';
 import { mergeVideoJobStatus, type VideoJobStatus } from '../src/api/client.ts';
@@ -84,19 +85,75 @@ test('does not ask about a song that was saved, until it is changed', async () =
 
 test('what changes while a video is made is not counted as saved', () => {
   const storage = tab({ 'worshipVideo.title': GRACE.title, 'worshipVideo.lyrics': GRACE.lyrics });
-  rememberRendering(GRACE, storage);
+  rememberRendering(GRACE, {}, storage);
+  renderingStarted('j1', storage);
   storage.setItem('worshipVideo.composer', '"John Newton"');
-  rememberRendered(9, storage);
+  rememberRendered({ job_id: 'j1', library_id: 9 }, storage);
   assert.equal(entryToUpdate('worship-video', GRACE, storage), 9);
   assert.equal(hasUnsavedWork('worship-video', storage), true);
-  rememberRendered(10, storage); // the page reads the finished job again
+  rememberRendered({ job_id: 'j1', library_id: 10 }, storage); // the page reads the finished job again
   assert.equal(entryToUpdate('worship-video', GRACE, storage), 9);
 
   storage.removeItem('worshipVideo.composer');
-  rememberRendering(GRACE, storage);
+  rememberRendering(GRACE, {}, storage);
   markUnsaved('worship-video', storage); // another recording was chosen meanwhile
-  rememberRendered(9, storage);
+  renderingStarted('j2', storage);
+  rememberRendered({ job_id: 'j2', library_id: 9 }, storage);
   assert.equal(hasUnsavedWork('worship-video', storage), true);
+});
+
+test('a render stores the timing that was sent, on another analysis', () => {
+  const sent = { 0: { sungStart: 6 }, 1: { sungStart: 9 } };
+  const storage = tab({
+    'worshipVideo.title': GRACE.title, 'worshipVideo.lyrics': GRACE.lyrics,
+    'worshipVideo.analysisId': 'a1', 'worshipVideo.bgOverrides': { 1: 5 },
+  });
+  assert.equal(hasUnsavedWork('worship-video', storage), true);
+  storage.setItem('worshipVideo.timingEdits', JSON.stringify(sent));
+  rememberRendering(GRACE, sent, storage);
+  // The page still shows the job before; its result is not this one's.
+  assert.equal(rememberRendered({ job_id: 'j0', library_id: 3 }, storage), null);
+  renderingStarted('j1', storage);
+  assert.equal(rememberRendered({ job_id: 'j0', library_id: 3 }, storage), null);
+  const stored = rememberRendered({ job_id: 'j1', library_id: 9, analysis_id: 'a2' }, storage);
+  assert.deepEqual(stored, sent);
+
+  // What the page does next leaves nothing unsaved, unless something changed meanwhile.
+  storage.setItem('worshipVideo.analysisId', '"a2"');
+  storage.setItem('worshipVideo.timingEdits', JSON.stringify(withoutStored(sent, sent)));
+  assert.equal(hasUnsavedWork('worship-video', storage), false);
+  const later = { ...sent, 1: { sungStart: 11 }, 2: { sungStart: 20 } };
+  assert.deepEqual(withoutStored(later, sent), { 1: { sungStart: 11 }, 2: { sungStart: 20 } });
+  storage.setItem('worshipVideo.timingEdits', JSON.stringify(withoutStored(later, sent)));
+  assert.equal(hasUnsavedWork('worship-video', storage), true);
+});
+
+test('a render that the server refused leaves nothing behind', () => {
+  const storage = tab({ 'worshipVideo.title': GRACE.title });
+  rememberRendering(GRACE, {}, storage);
+  renderingStarted(null, storage);
+  assert.equal(storage.getItem('library.rendering'), null);
+});
+
+test('"save as a new one", chosen during a render, is meant for the next one', () => {
+  const storage = tab();
+  writeLibraryEntry('worship-video', { id: 7, ...GRACE }, storage);
+  rememberRendering(GRACE, {}, storage);
+  renderingStarted('j1', storage);
+  writeLibraryEntry('worship-video', { ...readLibraryEntry('worship-video', storage)!, asNew: true }, storage);
+  rememberRendered({ job_id: 'j1', library_id: 7 }, storage);
+  assert.equal(entryToUpdate('worship-video', GRACE, storage), undefined);
+  rememberRendering(GRACE, {}, storage);
+  renderingStarted('j2', storage);
+  rememberRendered({ job_id: 'j2', library_id: 8 }, storage);
+  assert.equal(entryToUpdate('worship-video', GRACE, storage), 8);
+});
+
+test('opening a song ends the notice about another window', () => {
+  notifyEntryReplaced('worship-video');
+  restorePageSnapshot('worship-video', GRACE, tab(), 7);
+  assert.equal(entryReplaced('worship-video'), false);
+  clearEntryReplaced('worship-video');
 });
 
 test('a song keeps its backdrop until another one is chosen in Settings', () => {

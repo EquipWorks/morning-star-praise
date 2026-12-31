@@ -84,7 +84,7 @@ const PRIVACY_EN: PrivacyContent = {
               <strong className="text-white">Uploaded scores and pictures</strong> — Deleted when they are more than one week old, unless a song in the Songs Library needs them. All of them are kept while there is a recording that was not cleared (see below). Files left by an interrupted task are deleted after one hour.
             </li>
             <li>
-              <strong className="text-white">Recordings</strong> — Analyzing a recording keeps a copy of it. “Clear current content” on the video page deletes that copy and the video made from it, unless the video is in the Songs Library. Copies from a closed tab stay until someone deletes the files on the computer. After you update an entry in the Songs Library, its previous files are no longer listed and may be cleaned up at a later start.
+              <strong className="text-white">Recordings</strong> — Analyzing a recording keeps a copy of it. “Clear current content” on the video page deletes that copy and the video made from it, unless the video is in the Songs Library. Copies from earlier analyses or from a closed tab stay until someone deletes the files on the computer: analyzing again without clearing first keeps the previous recording.
             </li>
             <li>
               <strong className="text-white">Backgrounds you add, and slides made by an AI agent</strong> — Kept until someone deletes the files on the computer.
@@ -97,7 +97,7 @@ const PRIVACY_EN: PrivacyContent = {
             </li>
           </ul>
           <p>
-            After an update, files made by an earlier version can be removed by this same startup cleanup, and are then no longer listed or downloadable.
+            After you update an entry in the Songs Library, its previous files are no longer listed there and may be cleaned up at a later start.
           </p>
         </>
       ),
@@ -210,7 +210,7 @@ const PRIVACY_ZH: PrivacyContent = {
               <strong className="text-white">上传的乐谱和图片</strong> — 超过一周就会删除，除非诗歌库里的诗歌还需要它们。只要还有没清除的录音（见下一条），这些文件就全部保留。任务中断时留下的文件，超过一小时就会删除。
             </li>
             <li>
-              <strong className="text-white">录音</strong> — 分析录音时会保存一份副本。在视频页点击“清除当前内容”，会删除这份副本和用它制作的视频，除非视频在诗歌库里。关闭标签页后留下的副本会一直保留，直到有人在电脑上删除这些文件。在诗歌库中更新某首诗歌后，它先前的文件不再列出，并可能在之后的一次启动时被清理。
+              <strong className="text-white">录音</strong> — 分析录音时会保存一份副本。在视频页点击“清除当前内容”，会删除这份副本和用它制作的视频，除非视频在诗歌库里。以前分析留下的副本，或关闭标签页后留下的副本，会一直保留，直到有人在电脑上删除这些文件：没有点击“清除当前内容”就重新分析，之前的录音会保留。
             </li>
             <li>
               <strong className="text-white">您添加的背景，以及 AI 代理制作的幻灯片</strong> — 一直保留，直到有人在电脑上删除这些文件。
@@ -223,7 +223,7 @@ const PRIVACY_ZH: PrivacyContent = {
             </li>
           </ul>
           <p>
-            更新之后，旧版本生成的文件可能同样被启动时的清理删除，之后便不再列出，也无法下载。
+            您更新诗歌库里的一条记录后，它之前的文件不再列在诗歌库里，并可能在以后启动时被清理。
           </p>
         </>
       ),

@@ -134,6 +134,11 @@ def _silent_wav(seconds: float = 2.0, rate: int = 8000) -> bytes:
 # Titles whose render must fail, fed by /e2e/fail-render: the browser tests
 # check what a failed render leaves behind.
 _FAIL_TITLES: set[str] = set()
+# Titles whose render waits, fed by /e2e/hold-render: a real render takes
+# minutes, and the tests change things on the page meanwhile.
+_HELD: dict[str, threading.Event] = {}
+# The backgrounds of the last render of a title: the title page, then each slide.
+_BACKGROUNDS: dict[str, list[str | None]] = {}
 
 
 def _standin_render(**kwargs):
@@ -144,8 +149,11 @@ def _standin_render(**kwargs):
     from app.services import video_service
 
     title = kwargs.get("title") or ""
+    if title in _HELD:
+        _HELD[title].wait(timeout=60)
     if title in _FAIL_TITLES:
         raise RuntimeError(f"the render of {title} was asked to fail")
+    _BACKGROUNDS[title] = [path and path.name for path in kwargs["background_paths"]]
     output_dir = kwargs["output_dir"]
     video_path, srt_path = video_service._unique_output_paths(
         output_dir, video_service._sanitize_stem(kwargs.get("output_stem") or ""))
@@ -233,14 +241,29 @@ def main() -> None:
         from app.main import app
 
         @app.post("/e2e/fail-render")
-        async def fail_render(title: str = Form(...)):
+        async def fail_render(title: str = Form(...), on: bool = Form(True)):
             """Test-only: renders of this title fail, so the browser tests can
             check that a failed render keeps the timing the person corrected."""
-            _FAIL_TITLES.add(title)
+            (_FAIL_TITLES.add if on else _FAIL_TITLES.discard)(title)
             return {"ok": True}
 
+        @app.post("/e2e/hold-render")
+        async def hold_render(title: str = Form(...), on: bool = Form(True)):
+            """Test-only: renders of this title wait until this is called with on=false."""
+            if on:
+                _HELD[title] = threading.Event()
+            else:
+                _HELD.pop(title).set()
+            return {"ok": True}
+
+        @app.get("/e2e/backgrounds")
+        async def backgrounds(title: str):
+            return _BACKGROUNDS.get(title)
+
         @app.post("/e2e/plant-video")
-        async def plant_video(title: str = Form(...), lyrics: str = Form(...)):
+        async def plant_video(
+            title: str = Form(...), lyrics: str = Form(...), snapshot: str = Form("{}"),
+        ):
             """Test-only: a finished video analysis with its Songs Library row,
             planted through the real analyze and record code, so the browser
             tests can reopen a saved video without recording any audio."""
@@ -263,7 +286,8 @@ def main() -> None:
             item_id = library_service.record_item(
                 item_type="video", source_page="worship-video", title=title,
                 language="en", filename="planted-e2e.mp4", analysis_id=analysis_id,
-                input_snapshot={"title": title, "lyrics": lyrics, "language": "en"},
+                input_snapshot={
+                    "title": title, "lyrics": lyrics, "language": "en", **json.loads(snapshot)},
             )
             return {"analysis_id": analysis_id, "library_id": item_id}
 

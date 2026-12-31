@@ -316,3 +316,48 @@ def test_a_second_version_gets_its_own_analysis(monkeypatch, tmp_path):
     assert (d / "plan.json").read_bytes() == before
     # The new entry owns the copy, so its timing stays separate.
     assert library_service.get_item(status["library_id"])["analysis_id"] == copy_id
+
+
+def _render_a_saved_video(monkeypatch, tmp_path, *, fails=False, library_breaks=False):
+    """Corrected timing, saved as a second version of a video whose analysis is
+    still marked as a draft. Returns the analysis and the copy."""
+    d = _seed_analysis(monkeypatch, tmp_path)
+    (d / videos.DRAFT_MARKER).write_text("{}", encoding="utf-8")
+    _saved_video_entry(_table_db(monkeypatch))
+
+    def render(**_kwargs):
+        if fails:
+            raise RuntimeError("render exploded")
+        return Path("a.mp4"), Path("a.srt")
+
+    def broken(_analysis_id):
+        raise RuntimeError("no database")
+
+    monkeypatch.setattr(video_service, "build_video_from_plan", render)
+    if library_breaks:
+        monkeypatch.setattr(library_service, "analysis_is_saved", broken)
+    resp = client.post("/api/videos/rerender", json={
+        "analysis_id": "abc123",
+        "title": "t",
+        "input_snapshot": {"title": "t"},
+        "timing_overrides": [{"idx": 0, "sung_start_sec": 9.5}],
+    })
+    status = _wait_for_job(resp.json()["job_id"])
+    assert status["status"] == ("failed" if fails else "done")
+    return d, tmp_path / status["analysis_id"]
+
+
+def test_an_analysis_that_an_entry_still_has_is_not_given_up(monkeypatch, tmp_path):
+    original, copy = _render_a_saved_video(monkeypatch, tmp_path)
+    assert (original / videos.DRAFT_MARKER).exists()
+    assert (copy / videos.DRAFT_MARKER).exists()
+
+
+def test_nothing_is_given_up_when_the_library_cannot_be_read(monkeypatch, tmp_path):
+    original, _ = _render_a_saved_video(monkeypatch, tmp_path, library_breaks=True)
+    assert (original / videos.DRAFT_MARKER).exists()
+
+
+def test_a_failed_copy_is_kept_when_the_library_cannot_be_read(monkeypatch, tmp_path):
+    _, copy = _render_a_saved_video(monkeypatch, tmp_path, fails=True, library_breaks=True)
+    assert (copy / videos.DRAFT_MARKER).exists()

@@ -434,7 +434,7 @@ const videoLyrics = 'First verse line here\nSecond verse line here\n\nOther vers
 /** Opens a saved video the way a person does: Songs Library, then Resume. */
 async function resumeSong(page: Page, title: string) {
   await page.goto('/songs');
-  await page.getByRole('heading', { name: title }).locator('xpath=ancestor::div[.//button][1]')
+  await page.getByRole('heading', { name: title, exact: true }).locator('xpath=ancestor::div[.//button][1]')
     .getByRole('button', { name: t.songs.resume }).click();
 }
 
@@ -463,11 +463,15 @@ async function libraryRows(page: Page, title: string) {
   return (await resp.json()) as { id: number; analysis_id: string | null; created_at: string | null }[];
 }
 
+/** The editor's Generate button, before and after the first render. */
+const generateVideo = (page: Page) =>
+  page.getByRole('button', { name: /^按当前(校准生成视频|调整重新生成)$/ });
+
 /** Clicks the editor's Generate button; returns the request payload and the job. */
 async function renderVideo(page: Page) {
   const req = page.waitForRequest('**/api/videos/rerender');
   const res = page.waitForResponse('**/api/videos/rerender');
-  await button(page, '按当前校准生成视频').click();
+  await generateVideo(page).click();
   const payload = JSON.parse((await req).postData() ?? '') as Record<string, unknown>;
   const job = (await (await res).json()) as { job_id: string; analysis_id: string };
   return { payload, job };
@@ -693,6 +697,268 @@ test('a failed render keeps the corrected timing on the page', async ({ page }) 
   // kept the timing the words were given at, because nothing was persisted.
   expect(failed.analysis_id).toBeTruthy();
   expect(await sungStarts(page, failed.analysis_id as string)).toEqual([0, 8]);
+});
+
+// --- A render moves the page to another analysis -----------------------------
+
+async function plantVideo(page: Page, title: string, snapshot: Record<string, unknown> = {}) {
+  const resp = await page.request.post('/e2e/plant-video', {
+    form: { title, lyrics: videoLyrics, snapshot: JSON.stringify(snapshot) },
+  });
+  expect(resp.ok()).toBeTruthy();
+  return (await resp.json()) as { analysis_id: string; library_id: number };
+}
+
+/** Opens a saved video without loading the app again, as a person does. */
+async function resumeInApp(page: Page, title: string) {
+  await page.getByRole('link', { name: 'Songs', exact: true }).click();
+  await page.getByRole('heading', { name: title, exact: true })
+    .locator('xpath=ancestor::div[.//button][1]')
+    .getByRole('button', { name: t.songs.resume }).click();
+}
+
+/** Accepts the questions of the page and keeps them, to see whether it asked. */
+function acceptQuestions(page: Page): string[] {
+  const asked: string[] = [];
+  page.on('dialog', (dialog) => { asked.push(dialog.message()); void dialog.accept(); });
+  return asked;
+}
+
+/** Renders and waits until the page has the result. */
+async function renderToEnd(page: Page) {
+  const made = await renderVideo(page);
+  const done = await doneJob(page, made.job.job_id);
+  await expect(generateVideo(page)).toBeEnabled();
+  return { ...made, done };
+}
+
+/** Chooses a background for one slide in the editor; returns its id and file. */
+async function chooseBackground(page: Page, slide: number, nth: number) {
+  await page.getByRole('button', { name: '更换背景', exact: true }).nth(slide).click();
+  const tile = page.locator('div.fixed button.group').nth(nth);
+  const name = (await tile.locator('span').first().textContent()) ?? '';
+  await tile.click();
+  const all = (await (await page.request.get('/api/backgrounds')).json()) as
+    { id: number; name: string; filename: string }[];
+  const chosen = all.find((bg) => (bg.name || bg.filename) === name);
+  if (!chosen) throw new Error(`no background named ${name}`);
+  return chosen;
+}
+
+/** The files the last render of a title used: the title page, then each slide. */
+async function renderedBackgrounds(page: Page, title: string) {
+  const resp = await page.request.get(`/e2e/backgrounds?title=${encodeURIComponent(title)}`);
+  return (await resp.json()) as string[];
+}
+
+/** Another window saves the entry, so the page here holds an old version. */
+async function changeElsewhere(page: Page, title: string, id: number, analysisId: string) {
+  await page.waitForTimeout(1100); // the versions of the stand-in database are whole seconds
+  const resp = await page.request.post('/api/videos/rerender', { data: {
+    analysis_id: analysisId, title, library_id: id, input_snapshot: { title, lyrics: videoLyrics },
+  } });
+  await doneJob(page, ((await resp.json()) as { job_id: string }).job_id);
+}
+
+test('the first video keeps its timing after a second version was saved', async ({ page }) => {
+  const asked = acceptQuestions(page);
+  const title = 'E2E first of two';
+  const { library_id: first } = await plantVideo(page, title);
+  await resumeSong(page, title);
+  await openEditor(page);
+  await timingInputs(page).nth(0).fill('6');
+  await renderToEnd(page);
+
+  await page.getByLabel(t.songs.saveAsNew(title)).check();
+  await page.getByLabel('中文歌名').last().fill(`${title}, again`);
+  await timingInputs(page).nth(0).fill('7.5');
+  const second = await renderToEnd(page);
+  expect(second.done.library_id).not.toBe(first);
+
+  // The first one shows its own timing, and Generate leaves it that way.
+  await resumeInApp(page, title);
+  await openEditor(page);
+  await expect(timingInputs(page).nth(0)).toHaveValue('6.00');
+  const again = await renderToEnd(page);
+  expect(again.payload.timing_overrides).toEqual([]);
+  expect(again.done.library_id).toBe(first);
+  expect(await sungStarts(page, again.done.analysis_id as string)).toEqual([6, 8]);
+  expect(await sungStarts(page, second.done.analysis_id as string)).toEqual([7.5, 8]);
+
+  // Everything was saved, so no question was needed.
+  expect(asked).toEqual([]);
+});
+
+test('a background chosen for one slide stays through renders and reopening', async ({ page }) => {
+  const asked = acceptQuestions(page);
+  const title = 'E2E slide background';
+  await plantVideo(page, title);
+  await resumeSong(page, title);
+  await openEditor(page);
+  const chosen = await chooseBackground(page, 1, 5);
+  await timingInputs(page).nth(0).fill('6');
+  await renderToEnd(page);
+  expect((await renderedBackgrounds(page, title))[2]).toBe(chosen.filename);
+
+  await timingInputs(page).nth(0).fill('6.5');
+  await renderToEnd(page);
+  expect((await renderedBackgrounds(page, title))[2]).toBe(chosen.filename);
+
+  await resumeInApp(page, title);
+  await openEditor(page);
+  await timingInputs(page).nth(0).fill('7');
+  await renderToEnd(page);
+  expect((await renderedBackgrounds(page, title))[2]).toBe(chosen.filename);
+  expect(asked).toEqual([]);
+});
+
+test('a slide background saved by an earlier version is read', async ({ page }) => {
+  const all = (await (await page.request.get('/api/backgrounds')).json()) as
+    { id: number; filename: string }[];
+  const title = 'E2E earlier background';
+  // Kept under an analysis that the entry no longer has.
+  await plantVideo(page, title, { 'bgOverrides.0123abcd': { 1: all[6].id } });
+  await resumeSong(page, title);
+  await openEditor(page);
+  await renderToEnd(page);
+  expect((await renderedBackgrounds(page, title))[2]).toBe(all[6].filename);
+});
+
+test('changes made while a video is rendering stay on the page', async ({ page }) => {
+  const title = 'E2E change while rendering';
+  const { library_id: entry } = await plantVideo(page, title);
+  await resumeSong(page, title);
+  await openEditor(page);
+  await timingInputs(page).nth(0).fill('6');
+  await page.request.post('/e2e/hold-render', { form: { title } });
+  const { job } = await renderVideo(page);
+
+  await timingInputs(page).nth(0).fill('6.5');
+  await timingInputs(page).nth(1).fill('11');
+  const chosen = await chooseBackground(page, 1, 5);
+  const asNew = page.getByLabel(t.songs.saveAsNew(title));
+  await asNew.check();
+  // Leaving the page and coming back does not end the render.
+  await page.getByRole('link', { name: 'Songs', exact: true }).click();
+  await page.goBack();
+  await expect(page.getByRole('button', { name: '正在生成…' })).toBeDisabled();
+  await page.request.post('/e2e/hold-render', { form: { title, on: 'false' } });
+  const done = await doneJob(page, job.job_id);
+  await expect(generateVideo(page)).toBeEnabled();
+
+  // Only what was sent is stored; the rest is still on the page.
+  expect(await sungStarts(page, done.analysis_id as string)).toEqual([6, 8]);
+  await expect(timingInputs(page).nth(0)).toHaveValue('6.50');
+  await expect(timingInputs(page).nth(1)).toHaveValue('11.00');
+  await expect(asNew).toBeChecked();
+
+  // It counts as unsaved: the library asks before it replaces the page.
+  const asked: string[] = [];
+  page.once('dialog', (dialog) => { asked.push(dialog.message()); void dialog.dismiss(); });
+  await resumeInApp(page, title);
+  await expect.poll(() => asked).toEqual([t.songs.replaceConfirm]);
+  await page.goBack();
+  await expect(timingInputs(page).nth(1)).toHaveValue('11.00');
+
+  const next = await renderToEnd(page);
+  expect(next.payload.timing_overrides).toEqual([
+    { idx: 0, sung_start_sec: 6.5 }, { idx: 1, sung_start_sec: 11 }]);
+  expect(next.done.library_id).not.toBe(entry);
+  expect(await sungStarts(page, next.done.analysis_id as string)).toEqual([6.5, 11]);
+  expect(await sungStarts(page, done.analysis_id as string)).toEqual([6, 8]);
+  expect((await renderedBackgrounds(page, title))[2]).toBe(chosen.filename);
+});
+
+test('two versions, a failed render and a retry in a row keep everything apart', async ({ page }) => {
+  const asked = acceptQuestions(page);
+  const title = 'E2E in a row';
+  const again = `${title}, again`;
+  const { library_id: first } = await plantVideo(page, title);
+  await resumeSong(page, title);
+  await openEditor(page);
+  const one = await chooseBackground(page, 1, 5);
+  await timingInputs(page).nth(0).fill('6');
+  await renderToEnd(page);
+
+  await page.getByLabel(t.songs.saveAsNew(title)).check();
+  await page.getByLabel('中文歌名').last().fill(again);
+  const two = await chooseBackground(page, 1, 7);
+  await timingInputs(page).nth(0).fill('7.5');
+  const second = await renderToEnd(page);
+  expect(second.done.library_id).not.toBe(first);
+
+  // The first one again: its render fails, then works.
+  await resumeInApp(page, title);
+  await openEditor(page);
+  await expect(timingInputs(page).nth(0)).toHaveValue('6.00');
+  await timingInputs(page).nth(1).fill('10');
+  await page.request.post('/e2e/fail-render', { form: { title } });
+  const { job } = await renderVideo(page);
+  await failedJob(page, job.job_id);
+  await expect(generateVideo(page)).toBeEnabled();
+  await expect(timingInputs(page).nth(1)).toHaveValue('10.00');
+  let row = (await libraryRows(page, title)).find((item) => item.id === first);
+  expect(await sungStarts(page, row?.analysis_id as string)).toEqual([6, 8]);
+
+  await page.request.post('/e2e/fail-render', { form: { title, on: 'false' } });
+  const retried = await renderToEnd(page);
+  expect(retried.done.library_id).toBe(first);
+  row = (await libraryRows(page, title)).find((item) => item.id === first);
+  expect(await sungStarts(page, row?.analysis_id as string)).toEqual([6, 10]);
+  expect((await renderedBackgrounds(page, title))[2]).toBe(one.filename);
+
+  await resumeInApp(page, again);
+  await openEditor(page);
+  await expect(timingInputs(page).nth(0)).toHaveValue('7.50');
+  await expect(timingInputs(page).nth(1)).toHaveValue('8.00');
+  await renderToEnd(page);
+  expect((await renderedBackgrounds(page, again))[2]).toBe(two.filename);
+  expect(asked).toEqual([]);
+});
+
+test('the notice about another window goes away with the next song', async ({ page }) => {
+  const title = 'E2E notice';
+  const other = 'E2E another song after the notice';
+  const { analysis_id: analysis, library_id: entry } = await plantVideo(page, title);
+  await plantVideo(page, other);
+  const notice = page.getByText(t.songs.replacedNotice);
+  await resumeSong(page, title);
+  await openEditor(page);
+  await changeElsewhere(page, title, entry, analysis);
+  await renderToEnd(page);
+  await expect(notice).toBeVisible();
+
+  // Without loading the app again, which would forget the notice anyway.
+  await resumeInApp(page, other);
+  await openEditor(page);
+  await expect(page.getByLabel(t.songs.saveAsNew(other))).toBeVisible();
+  await expect(notice).toHaveCount(0);
+});
+
+test('the notice about another window does not come back after "new video"', async ({ page }) => {
+  const title = 'E2E notice, then new';
+  const next = 'E2E notice, the new one';
+  const { analysis_id: analysis, library_id: entry } = await plantVideo(page, title);
+  const { analysis_id: prepared } = await plantVideo(page, next);
+  await resumeSong(page, title);
+  await openEditor(page);
+  await changeElsewhere(page, title, entry, analysis);
+  await renderToEnd(page);
+  await expect(page.getByText(t.songs.replacedNotice)).toBeVisible();
+  await button(page, t.worshipVideo.newVideo).click();
+
+  // Speech recognition is not installed here: the answer is one made before.
+  await page.route('**/api/videos/analyze', (route) => route.fulfill({
+    json: { analysis_id: prepared, slides: [], stanzas: [], occurrences: [] } }));
+  await page.locator('input[type="file"]').first().setInputFiles(
+    { name: 'new.wav', mimeType: 'audio/wav', buffer: Buffer.from('new') });
+  await page.locator('input[type="text"]').first().fill(next);
+  await page.locator('textarea').first().fill(videoLyrics);
+  await button(page, t.worshipVideo.analyzeAudio).click();
+  await expect(timingInputs(page)).toHaveCount(2);
+  await renderToEnd(page);
+  await expect(page.getByLabel(t.songs.saveAsNew(next))).toBeVisible();
+  await expect(page.getByText(t.songs.replacedNotice)).toHaveCount(0);
 });
 
 test('generating without a preview uses the lyrics on the screen', async ({ page }) => {

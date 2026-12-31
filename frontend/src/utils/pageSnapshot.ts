@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Leo Song
 
 import { hasStoredFile } from '../hooks/usePersistedFile.ts';
+import type { VideoJobStatus } from '../api/client.ts';
 import { currentWordDraftSignature } from './wordLyricsHandoff.ts';
 
 /** Pages whose work the Songs Library can reopen, with the prefix their
@@ -26,15 +27,13 @@ const WORK = [
   'url', 'youtubeUrl', 'title', 'titleEn', 'collectionZh', 'collectionEn', 'composer',
   'lyrics', 'translatedLyrics', 'rawLyrics', 'slides', 'frames',
   'selectedFrameIndices', 'selectedBgIds',
-  'extractedBgs', 'sheetSession', 'analysisId',
+  'extractedBgs', 'sheetSession', 'analysisId', 'timingEdits', 'bgOverrides',
 ];
 /** For these, null is a choice ("automatic", "none"). For all others it means missing. */
 const MAY_BE_NULL = new Set([
   'primaryFontSize', 'secondaryFontSize', 'lineSpacing', 'englishLineSpacing',
   'sheetSession', 'structuredVerses', 'job',
 ]);
-/** Changes in the video editor are stored for one analysis, so they never mix. */
-const isEdit = (name: string) => /^(timingEdits|bgOverrides)\./.test(name);
 const openedKey = (page: SourcePage) => `library.opened.${page}`;
 const entryKey = (page: SourcePage) => `library.entry.${page}`;
 const RENDERING_KEY = 'library.rendering';
@@ -69,7 +68,7 @@ function workIn(snapshot: Snapshot): string {
   const filled = WORK.filter((name) => {
     const value = snapshot[name];
     if (typeof value === 'string') return value.trim() !== '';
-    return Array.isArray(value) ? value.length > 0 : Boolean(value);
+    return value !== null && typeof value === 'object' ? Object.keys(value).length > 0 : Boolean(value);
   });
   // Backgrounds alone are quickly chosen again.
   return filled.some((name) => name !== 'selectedBgIds')
@@ -98,14 +97,8 @@ export async function wouldLoseWork(
 /** A person chose another file, which the library does not have. */
 export function markUnsaved(page: SourcePage, storage: Storage = window.sessionStorage): void {
   storage.removeItem(openedKey(page));
-  const started = page === 'worship-video' && storage.getItem(RENDERING_KEY);
-  if (started) {
-    try {
-      storage.setItem(RENDERING_KEY, JSON.stringify({ ...JSON.parse(started), work: '' }));
-    } catch {
-      storage.removeItem(RENDERING_KEY);
-    }
-  }
+  const rendering = page === 'worship-video' && readRendering(storage);
+  if (rendering) writeRendering({ ...rendering, work: '' }, storage);
 }
 
 /** The entry of the Songs Library that the song on a page was saved as. */
@@ -214,17 +207,22 @@ export function rememberSaved(
 
 function keepSaved(
   page: SourcePage, id: number, work: string, song: SongText, storage: Storage,
-  createdAt?: string | null,
+  createdAt?: string | null, startedAsNew?: boolean,
 ): void {
   const previous = readLibraryEntry(page, storage);
+  const asNew = startedAsNew ?? previous?.asNew ?? false;
   // The page meant to update ``previous``; a different id means the backend
   // kept this save as a second entry because the first one changed meanwhile.
-  if (previous && previous.id !== id && !previous.asNew && isSameSong(previous, song)) {
+  if (previous && previous.id !== id && !asNew && isSameSong(previous, song)) {
     notifyEntryReplaced(page);
   }
   try {
     storage.setItem(openedKey(page), work);
-    writeLibraryEntry(page, { id, title: song.title, lyrics: song.lyrics, createdAt: createdAt ?? null }, storage);
+    writeLibraryEntry(page, {
+      id, title: song.title, lyrics: song.lyrics, createdAt: createdAt ?? null,
+      // Asked for while this result was being made: it is meant for the next one.
+      ...(!asNew && previous?.asNew && { asNew: true }),
+    }, storage);
     // An update in place means the last save is no longer a second version.
     if (previous && previous.id === id) clearEntryReplaced(page);
   } catch {
@@ -234,24 +232,83 @@ function keepSaved(
   }
 }
 
-/** A video is saved minutes after it was started, and the page can change meanwhile. */
-export function rememberRendering(song: SongText, storage: Storage = window.sessionStorage): void {
+/** When each slide is sung, where a person corrected it. */
+export type TimingEdits = Record<number, { sungStart: number }>;
+
+interface Rendering extends SongText {
+  /** null until the server has answered. */
+  jobId: string | null;
+  work: string;
+  asNew: boolean;
+  timingEdits: TimingEdits;
+}
+
+function readRendering(storage: Storage): Rendering | null {
   try {
-    storage.setItem(RENDERING_KEY, JSON.stringify(
-      { work: workOf('worship-video', storage), title: song.title, lyrics: song.lyrics }));
+    return JSON.parse(storage.getItem(RENDERING_KEY) ?? 'null') as Rendering | null;
+  } catch {
+    return null;
+  }
+}
+
+function writeRendering(rendering: Rendering, storage: Storage): void {
+  try {
+    storage.setItem(RENDERING_KEY, JSON.stringify(rendering));
   } catch {
     storage.removeItem(RENDERING_KEY);
   }
 }
 
-export function rememberRendered(
-  id: number, storage: Storage = window.sessionStorage, createdAt?: string | null,
+/** A video is saved minutes after it was started, and the page can change
+ *  meanwhile. Call this before the page asks for the video. */
+export function rememberRendering(
+  song: SongText, timingEdits: TimingEdits, storage: Storage = window.sessionStorage,
 ): void {
-  const started = storage.getItem(RENDERING_KEY);
-  if (started === null) return;
+  writeRendering({
+    jobId: null, work: workOf('worship-video', storage), title: song.title, lyrics: song.lyrics,
+    asNew: readLibraryEntry('worship-video', storage)?.asNew ?? false, timingEdits,
+  }, storage);
+}
+
+/** The server's answer: the job that makes the video, or null when it refused. */
+export function renderingStarted(
+  jobId: string | null, storage: Storage = window.sessionStorage,
+): void {
+  const rendering = readRendering(storage);
+  if (rendering && jobId) writeRendering({ ...rendering, jobId }, storage);
+  else storage.removeItem(RENDERING_KEY);
+}
+
+/** The finished work, as the page holds it when nothing changed meanwhile: on
+ *  the analysis of the render, which has the corrected timing. */
+function finishedWork(work: string, analysisId?: string | null): string {
+  if (!work) return '';
+  return JSON.stringify((JSON.parse(work) as [string, unknown][])
+    .filter(([name]) => name !== 'timingEdits')
+    .map(([name, value]) => [name, name === 'analysisId' && analysisId ? analysisId : value]));
+}
+
+/** The video is ready. Returns the corrections its analysis now contains, or
+ *  null when this page did not start it or has already been told. */
+export function rememberRendered(
+  job: Pick<VideoJobStatus, 'job_id' | 'library_id' | 'library_created_at' | 'analysis_id'>,
+  storage: Storage = window.sessionStorage,
+): TimingEdits | null {
+  const rendering = readRendering(storage);
+  if (!rendering || rendering.jobId !== job.job_id) return null;
   storage.removeItem(RENDERING_KEY);
-  const { work, ...song } = JSON.parse(started) as SongText & { work: string };
-  keepSaved('worship-video', id, work, song, storage, createdAt);
+  const { work, asNew, timingEdits, title, lyrics } = rendering;
+  if (job.library_id) {
+    keepSaved('worship-video', job.library_id, finishedWork(work, job.analysis_id),
+      { title, lyrics }, storage, job.library_created_at, asNew);
+  }
+  return timingEdits;
+}
+
+/** The corrections made after the stored ones were sent. */
+export function withoutStored(edits: TimingEdits, stored: TimingEdits): TimingEdits {
+  return Object.fromEntries(Object.entries(edits)
+    .filter(([slide, edit]) => stored[Number(slide)]?.sungStart !== edit.sungStart));
 }
 
 /** Songs keep the backdrop they were saved with, until another one is chosen in Settings. */
@@ -292,9 +349,7 @@ export function songLyrics(snapshot: Snapshot): string {
 }
 
 function writePageSnapshot(page: SourcePage, snapshot: Snapshot, storage: Storage): void {
-  for (const key of pageKeys(page, storage)) {
-    if (!isEdit(key.slice(PREFIX[page].length))) storage.removeItem(key);
-  }
+  for (const key of pageKeys(page, storage)) storage.removeItem(key);
   for (const [name, value] of Object.entries(snapshot)) {
     if (value === undefined || (value === null && !MAY_BE_NULL.has(name))) continue;
     storage.setItem(PREFIX[page] + name, JSON.stringify(value));
@@ -317,10 +372,16 @@ export interface SavedVideo {
 /** A saved video as the fields of the video page. */
 export function videoPageFields({ snapshot, analysisId, filename, srtFilename }: SavedVideo): Snapshot {
   // The page calls the Chinese spacing "lineSpacing"; older entries have one for both.
-  const { chineseLineSpacing, englishLineSpacing, lineSpacing, ...fields } = snapshot;
+  const { chineseLineSpacing, englishLineSpacing, lineSpacing, ...others } = snapshot;
+  // Older entries name the backgrounds of single slides after an analysis,
+  // which need not be the one the entry has now.
+  const named = Object.keys(others).filter((name) => name.startsWith('bgOverrides.'));
+  const bgOverrides = others.bgOverrides ?? others[`bgOverrides.${analysisId}`] ?? others[named[0]];
+  const fields = Object.fromEntries(Object.entries(others).filter(([name]) => !named.includes(name)));
   const orBoth = (value: unknown) => (value === undefined ? lineSpacing : value);
   return {
     ...fields,
+    bgOverrides,
     lineSpacing: orBoth(chineseLineSpacing),
     englishLineSpacing: orBoth(englishLineSpacing),
     ...(analysisId && { analysisId }), // "Edit video" works without a new analysis
