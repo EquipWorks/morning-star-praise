@@ -1,0 +1,24 @@
+# Where the bundled backgrounds come from
+
+## Photos from Wikimedia Commons
+
+Each photo was scaled and cropped to 1920×1080. The `motion_landscape_*.mp4` file with the same ending is a slow camera move over it. Both stay under the license of the photo.
+
+| File | Photo | Author | License |
+|---|---|---|---|
+| `wm_01.jpg` | [01-พระที่นั่งคูหาคฤหาสน์](https://commons.wikimedia.org/wiki/File:01-%E0%B8%9E%E0%B8%A3%E0%B8%B0%E0%B8%97%E0%B8%B5%E0%B9%88%E0%B8%99%E0%B8%B1%E0%B9%88%E0%B8%87%E0%B8%84%E0%B8%B9%E0%B8%AB%E0%B8%B2%E0%B8%84%E0%B8%A4%E0%B8%AB%E0%B8%B2%E0%B8%AA%E0%B8%99%E0%B9%8C.jpg) | BerryJ | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) |
+| `wm_1_pano_cuiping_yangshuo_2016.jpg` | [1 pano cuiping yangshuo 2016](https://commons.wikimedia.org/wiki/File:1_pano_cuiping_yangshuo_2016.jpg) | Chensiyuan | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) |
+| `wm_2013_cogden_bridge.jpg` | [2013 Cogden Bridge](https://commons.wikimedia.org/wiki/File:2013_Cogden_Bridge.jpg) | Kreuzschnabel | [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/) |
+| `wm_2013_rainbow_over_washfold.jpg` | [2013 Rainbow over Washfold](https://commons.wikimedia.org/wiki/File:2013_Rainbow_over_Washfold.jpg) | Kreuzschnabel | [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/) |
+| `wm_2014_track_on_fremington_edge.jpg` | [2014 Track on Fremington Edge](https://commons.wikimedia.org/wiki/File:2014_Track_on_Fremington_Edge.jpg) | Kreuzschnabel | [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/) |
+| `wm_2014_yorkshire_dales_country_road_swaledale_askr.jpg` | [2014 Yorkshire Dales country road Swaledale Askrigg](https://commons.wikimedia.org/wiki/File:2014_Yorkshire_Dales_country_road_Swaledale_Askrigg.jpg) | Kreuzschnabel | [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/) |
+| `wm_2015_ribblehead_viaduct_1.jpg` | [2015 Ribblehead Viaduct 1](https://commons.wikimedia.org/wiki/File:2015_Ribblehead_Viaduct_1.jpg) | Kreuzschnabel | [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/) |
+| `wm_2015_swaledale_from_kisdon_hill.jpg` | [2015 Swaledale from Kisdon Hill](https://commons.wikimedia.org/wiki/File:2015_Swaledale_from_Kisdon_Hill.jpg) | Kreuzschnabel | [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/) |
+| `wm_2018_ch_teau_fort_de_lourdes.jpg` | [2018 - Château fort de Lourdes](https://commons.wikimedia.org/wiki/File:2018_-_Ch%C3%A2teau_fort_de_Lourdes.jpg) | Moahim | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) |
+| `wm_2019_02.jpg` | [2019 - НПП Подільські Товтри - 02](https://commons.wikimedia.org/wiki/File:2019_-_%D0%9D%D0%9F%D0%9F_%D0%9F%D0%BE%D0%B4%D1%96%D0%BB%D1%8C%D1%81%D1%8C%D0%BA%D1%96_%D0%A2%D0%BE%D0%B2%D1%82%D1%80%D0%B8_-_02.jpg) | Moahim | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) |
+| `wm_2019_03_16_03_aquaculture_in_chile.jpg` | [2019-03-16 03 Aquaculture in Chile](https://commons.wikimedia.org/wiki/File:2019-03-16_03_Aquaculture_in_Chile.jpg) | Photo: Gordon Leggett / Wikimedia Commons | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) |
+| `wm_2019_parc_national_des_pyrenees_vall_e_de_gavarn.jpg` | [2019 - Parc national des Pyrenees - Vallée de Gavarnie](https://commons.wikimedia.org/wiki/File:2019_-_Parc_national_des_Pyrenees_-_Vall%C3%A9e_de_Gavarnie.jpg) | Moahim | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) |
+
+## Videos from Pexels
+
+The `pexels_*.mp4` files are shortened and scaled. `metadata.json` names the author and the page of each one. They are under the [Pexels license](https://www.pexels.com/license/).

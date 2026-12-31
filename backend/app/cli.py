@@ -9,6 +9,7 @@ input, 3 a person must review the Word file first.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import re
 import shutil
@@ -22,6 +23,7 @@ from typing import NoReturn
 
 EXIT_BAD_INPUT = 2
 EXIT_NEEDS_REVIEW = 3
+BUILT_FROM = "built-from.json"  # in frontend/dist
 
 
 def _emit(args: argparse.Namespace, data: dict, text: str) -> None:
@@ -167,21 +169,41 @@ def cmd_doctor(args: argparse.Namespace) -> int:
     return 0
 
 
-def _newest_mtime(*paths: Path) -> float:
+def _page_sources(frontend: Path) -> list[Path]:
+    paths = (
+        frontend / "src", frontend / "public", frontend / "index.html", frontend / "vite.config.ts",
+        frontend / "package-lock.json", frontend.parent / "remotion" / "src",
+    )
     files = (f for p in paths for f in (p.rglob("*") if p.is_dir() else [p]))
-    return max((f.stat().st_mtime for f in files if f.is_file()), default=0.0)
+    return [f for f in files if f.is_file() and not f.name.startswith(".")]  # not .DS_Store
+
+
+def _digest(file: Path) -> str:
+    return hashlib.sha256(file.read_bytes()).hexdigest() if file.is_file() else ""
+
+
+def _pages_current(frontend: Path) -> bool:
+    """The built pages belong to the source files that are here now."""
+    built = frontend / "dist" / "index.html"
+    if not built.is_file():
+        return False
+    try:
+        # What the pages were built from. Unlike file times it survives unzipping.
+        # Only these files count, because a new version unzipped over an old one
+        # leaves files behind that it no longer has. So a file that is only added, for
+        # example a picture in public/, is not noticed until another one changes.
+        made_from = json.loads((frontend / "dist" / BUILT_FROM).read_text(encoding="utf-8"))
+        return all(_digest(frontend.parent / name) == digest for name, digest in made_from.items())
+    except (OSError, ValueError):  # built with npm directly, which leaves no such list
+        return built.stat().st_mtime >= max(
+            (f.stat().st_mtime for f in _page_sources(frontend)), default=0.0)
 
 
 def _build_pages(frontend: Path) -> None:
-    """Build the web pages when they are missing or older than their source."""
+    """Build the web pages when they are missing or their source has changed."""
     from app.optional import MIN_NODE, node_version, npm_packages_current
 
-    built = frontend / "dist" / "index.html"
-    sources = (
-        frontend / "src", frontend / "public", frontend / "index.html",
-        frontend / "package-lock.json", frontend.parent / "remotion" / "src",
-    )
-    if built.is_file() and built.stat().st_mtime >= _newest_mtime(*sources):
+    if _pages_current(frontend):
         return
     npm = shutil.which("npm")
     if not npm or node_version() < MIN_NODE:
@@ -189,7 +211,10 @@ def _build_pages(frontend: Path) -> None:
     print("Building the web pages (first start and after updates only)...", flush=True)
     if not npm_packages_current(frontend):
         subprocess.run([npm, "ci", "--no-audit", "--no-fund"], cwd=frontend, check=True)
+    # Before the build, so that a change made during it is built next time.
+    made_from = {f.relative_to(frontend.parent).as_posix(): _digest(f) for f in _page_sources(frontend)}
     subprocess.run([npm, "run", "bundle"], cwd=frontend, check=True)
+    (frontend / "dist" / BUILT_FROM).write_text(json.dumps(made_from, indent=1), encoding="utf-8")
 
 
 def cmd_serve(args: argparse.Namespace) -> int:

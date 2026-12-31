@@ -15,16 +15,16 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
-import numpy as np
-from PIL import Image
-
 # Allow `from app...` when run as a script from backend/
 BACKEND_ROOT = Path(__file__).resolve().parent.parent
 if str(BACKEND_ROOT) not in sys.path:
     sys.path.insert(0, str(BACKEND_ROOT))
 
-from app.config import settings  # noqa: E402
+from app.config import settings  # noqa: E402  # first: explains a too old Python
 from app.services.background_service import load_metadata, save_metadata  # noqa: E402
+
+import numpy as np  # noqa: E402
+from PIL import Image  # noqa: E402
 
 SIZE = (1920, 1080)
 JPEG_QUALITY = 92

@@ -1,6 +1,6 @@
 [project]
 name = "morning-star-praise"
-version = "0.2.0"
+version = "0.3.0"
 description = "Bilingual worship slides and synchronized lyric videos, on your own computer"
 license = "GPL-3.0-or-later"
 requires-python = ">=3.13,<3.15"
@@ -44,13 +44,10 @@ dev = ["pytest==9.2.0", "httpx2>=2.10"]
 [tool.uv]
 # Older uv versions install an unfinished Python 3.14.
 required-version = ">=0.9"
-# Older Macs. Only onnxruntime before 1.24 runs on macOS 13 and Intel Macs, and
-# only newer ones run on Python 3.14.
+# Older Macs. Only onnxruntime before 1.24 runs on macOS 13 and Intel Macs. It has
+# no build for Python 3.14, so there uv takes a newer one by itself.
 required-environments = ["sys_platform == 'darwin' and platform_machine == 'x86_64'"]
-constraint-dependencies = [
-    "onnxruntime<1.24; sys_platform == 'darwin' and python_version < '3.14'",
-    "onnxruntime>=1.24.1; sys_platform != 'darwin' or python_version >= '3.14'",
-]
+constraint-dependencies = ["onnxruntime<1.24; sys_platform == 'darwin' and python_version < '3.14'"]
 # So an Intel Mac has no onnxruntime on Python 3.14. faster-whisper needs it only to
 # skip silence, which the app does not use, so videos work there without it. oemer
 # does need it: optional.install_command goes back to Python 3.13 for that.
