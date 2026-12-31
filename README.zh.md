@@ -50,7 +50,7 @@
 支持 Windows、macOS 和 Linux（[测试范围](#测试范围)）。
 
 1. 安装 [uv](https://docs.astral.sh/uv/getting-started/installation/) 0.9 或更新的版本。它会自动准备合适的 Python（3.14）：电脑上没有时，uv 会下载自己的一份，不会改动你原有的 Python。
-2. 打开[最新版本的发布页](https://github.com/EquipWorks/morning-star-praise/releases/latest)，下载 `morning-star-praise-0.4.0.zip`（约 200 MB）。不要下载 “Source code (zip)”，那里面的网页还没有做好。
+2. 打开[最新版本的发布页](https://github.com/EquipWorks/morning-star-praise/releases/latest)，下载 `morning-star-praise-0.4.0.zip`（约 200 MB）。不要下载那里的 “Source code (zip)”，也不要用仓库页的 **Code → Download ZIP**，这两种里面的网页还没有做好。
 3. 解压，打开能看到 `backend` 的文件夹 `morning-star-praise-0.4.0`（可能要再往里进一层），在里面打开一个新的终端，运行：
 
 ```bash
@@ -69,7 +69,7 @@ uv run --project backend msp serve
 |---|---|
 | 用发布页的 ZIP 做幻灯片 | 不需要 |
 | 制作歌词视频 | 需要 |
-| 从 YouTube 视频画面读歌词 | 需要 |
+| 从 YouTube 视频画面读中文歌词 | 需要 |
 | 用源代码运行（`git clone`，或 GitHub 上的 **Code → Download ZIP**），或修改网页 | 需要，用来生成网页 |
 | 使用 Mac 服务或 `praise.sh` | 需要 |
 
@@ -92,7 +92,7 @@ uv run --project backend msp serve
 - **Mac：** 可选组件需要 macOS 14 或更新的版本。
 - **Intel 处理器的 Mac，“较难识别的扫描谱”：** 需要 Python 3.13。请先运行 `uv python pin --project backend 3.13`，再运行你用到的所有 `uv sync` 命令。
 - **Intel 处理器的 Mac，AI 和 MCP 两项：** 它们都要用 `cryptography`，而它没有现成的 Intel Mac 版本，只能在你的电脑上编译。请先装好 Rust、OpenSSL 和苹果的命令行工具，[方法见这里](https://cryptography.io/en/latest/installation/#building-cryptography-on-macos)。
-- **Windows，乐谱：** 请把程序放在纯英文的路径里。路径带中文时，截图功能打不开图片，会提示没有找到五线谱。做幻灯片不受影响。
+- **Windows，乐谱：** 程序所在的路径（包括用户名）不要带中文，也不要带 é、ü 这类字母，带空格可以。否则截图功能打不开图片，会提示“未检测到五线谱”。做幻灯片不受影响。
 
 想知道这台电脑上哪些部分已经就绪、其他部分还缺什么，运行：
 
@@ -165,32 +165,47 @@ uv run --project backend msp doctor
 
 ## 更新
 
-1. 取得新版本：
-   - **用 ZIP：** 下载[发布页的 ZIP](#快速开始)，解压到新文件夹，不要覆盖旧的。覆盖的话，程序可能发现不了视频组件需要更新。只做幻灯片的话，不再需要 Node.js。
-   - **用 git：** 运行 `git pull`。如果你固定过 Python 3.13，git 里的一个文件已经改动，拉取可能会停下。请先运行 `git checkout backend/.python-version`，再 `git pull`，然后马上重新固定 3.13，再运行其他 `uv` 命令。
-2. 新的 ZIP 会得到一个新文件夹。请从旧文件夹复制这些内容（如果有）：`backend/.env`、`backend/output`、`backend/agent_output`、`backend/uploads`，以及你自己上传的背景，也就是 `backend/data/backgrounds/defaults` 里以 `custom_` 开头的文件。背景可以照常使用，但你取的名称和标签不会一起复制。新程序启动时，会删除 `backend/output` 里一小时以前的成品，只留下诗歌库和视频草稿用到的，**其他请先另存到别处。**
-3. 先停止程序并更新 uv：运行 `uv self update`，或用当初安装它的程序来更新。再把[表格里](#按需添加功能)你用到的 `uv sync` 命令运行一次，MCP 那一条也算：没有它，`msp mcp` 会立即退出。用 ZIP 更新后，还要在 agent 的 MCP 设置里改成新文件夹。如果你制作视频，也再运行一次 `npm ci --prefix remotion`。其余部分由 `msp serve` 自动更新；用源代码运行时，它需要 Node.js 来生成网页。
-   - **程序现在使用 Python 3.14，最低支持 3.13。** uv 会自动处理：需要时下载 Python 3.14，并重新建立 `backend/.venv` 文件夹。可选组件原本装在这个文件夹里，所以要等你重新运行 `uv sync` 命令后才能再用。“较难识别的扫描谱”还会重新下载模型文件。你自己的文件和设置不受影响。
-   - **你自己加装的软件包会丢失，** 换了新文件夹或换了 Python 都会这样。这里没有命令会装回 `homr`、Verovio、CairoSVG 或 PaddleOCR，请自己重装。缺少 Verovio 或 CairoSVG 时，“扒谱”会改为截取原图，而且不会提示。
-   - Windows 上如果提示 “Access is denied” 或文件正被另一个进程使用，说明程序还开着。关掉它，再运行一次命令。
-   - 如果你使用 `praise.sh`，请运行 `uv sync --project backend --inexact --extra all`。如果你使用 Mac 服务，请先停止它，运行你用到的 `uv sync` 命令（只做幻灯片时运行 `uv sync --project backend --inexact`），再运行它的 `restart`。换了新的 ZIP 文件夹时，两者都还要运行 `npm ci --prefix remotion` 和 `npm ci --prefix frontend`，服务要用 `install` 代替 `restart`，否则启动的仍是旧文件夹。
-   - 想改用 Python 3.13，请在运行 `uv sync` 命令之前先运行 `uv python pin --project backend 3.13`。使用 PaddleOCR（它在 3.14 上装不了），或下载不到 Python 3.14 时，请这样做。用 git 更新时，原有的 3.13 环境会保留。每次用 ZIP 更新后都要再运行一次。
-4. 如果你以前在 `localhost:5173` 使用，现在改用 `msp serve`，地址就是 `localhost:8000`，而浏览器按地址分别保存设置。**请在设置里重新选择模型和默认值。** 想看看旧设置，或以后继续用旧地址，请用 `uv run --project backend msp serve --port 5173` 启动。没做完的草稿只保存在当时的那个浏览器标签页里，请先做完再更新。继续使用 Mac 服务或 `praise.sh` 的话，地址不变。
-5. 如果 `backend/.env` 里有 `DATABASE_URL`，程序要能读到诗歌库才会清理旧成品。请安装“诗歌库”组件；不用诗歌库的话，请[先保存文件](#数据库)，再删掉这一行。
-6. **`backend/.env` 里没有填任何 API key 的话，可以跳过这一步**（旧示例文件里的 `your-gemini-key` 不算）。只填了 key，程序不会再因此把内容发给云端服务商：
-   - **翻译：** 在 API 模式下没有选文本 provider 时，程序会用 `backend/.env` 里 `LLM_TEXT_PROVIDER` 后面写的服务商，旧的示例文件写的是 `gemini`。没有这一行时，现在使用本地模型，不再使用 Gemini；有这一行但后面是空的，翻译现在会关闭。
-   - **图片：** 只有视觉 provider 是 Gemini 时，才会由它扩展背景、帮忙去掉 YouTube 画面上的文字。以前只要填了 Google key，图片就会发给它。
-   - **想用 Gemini，** 请在设置里选 API 模式，把文本 provider、视觉 provider 或两者都选为 Gemini，然后保存。**只想用本地模型，** 请选本地模式并保存。
-   - **模型名称：** 模型名称现在只和它的服务商一起生效。如果你在设置里填了模型名称，而 provider 还是“—”，请把 provider 也选上。`backend/.env` 里有 `LLM_TEXT_MODEL` 或 `LLM_VISION_MODEL` 的话，请也写上对应的服务商，或改在设置里选择模型。
-7. **`backend/.env` 里 `OLLAMA_TEXT_MODEL` 和 `OLLAMA_VISION_MODEL` 后面都没有写模型的话，可以跳过这一步。** 旧的示例文件写的是 `gemma4:e4b` 和 `qwen3-vl:8b`，除非你在设置里选了模型，程序会一直使用它们。想让程序自动选择，请把设置里的模型选为“**自动选择**”，删掉 `=` 后面的名称，下载[适合你电脑的模型](#哪个模型适合你的电脑)，再重启程序。
-8. **只有用自己的程序或 AI agent 调用本应用 API 时需要看：** 请求里没有指定服务商时，程序会用 `backend/.env` 里写的：翻译看 `LLM_TEXT_PROVIDER`，图片看 `LLM_VISION_PROVIDER`。没有这一行时使用本地模型（翻译以前会用 Gemini）；有这一行但后面是空的，对应的功能现在会关闭。
+1. 下载新的[发布页 ZIP](#快速开始)。
+2. 解压到新文件夹，不要覆盖旧的，否则程序可能发现不了视频组件需要更新。
+3. 停止程序，把旧文件夹里的这些内容（如果有）复制到新文件夹的相同位置：
+   - `backend/.env`、`backend/agent_output` 和 `backend/uploads`
+   - `backend/output`。新程序启动时，会删除里面一小时以前的成品，只留下诗歌库和视频草稿用到的，**其他请先另存到别处。**
+   - 你自己上传的背景，也就是 `backend/data/backgrounds/defaults` 里以 `custom_` 开头的文件。你取的名称和标签不会一起复制。
+4. 在新文件夹里打开终端，用[同一条命令](#快速开始)启动。
+
+**先不要删旧文件夹，等新程序能打开、文件也核对过再删。** 只做幻灯片的话，到这里就完成了。其他情况请对照下表，在第 4 步之前做好：
+
+| 你的情况 | 要做什么 |
+|---|---|
+| 用到[上面表格](#按需添加功能)里的功能 | 把对应的 `uv sync` 命令再运行一次，新文件夹里还没有这些组件。“较难识别的扫描谱”还会重新下载模型文件。 |
+| 制作视频 | 再运行一次 `npm ci --prefix remotion`。 |
+| AI agent 使用 MCP | 它的 `uv sync` 命令也要运行，否则 `msp mcp` 会立即退出。在 agent 的 MCP 设置里，把路径改成新文件夹。 |
+| 用 `git` 更新 | 如果留在 Python 3.13，请先看下一行。不做第 1 到 3 步，改为停止程序，运行 `git pull`。你自己的文件和设置会保留。再运行一次你用到的 `uv sync` 命令：Python 版本变了，uv 会重新建立 `backend/.venv`，里面没有可选组件。 |
+| 留在 Python 3.13：要用 PaddleOCR（它在 3.14 上装不了）、在 Intel Mac 上用“较难识别的扫描谱”，或下载不到 3.14 | 程序现在使用 3.14，但 3.13 仍然可用。在所有 `uv sync` 命令之前，先运行 `uv python pin --project backend 3.13`，每次更新后都要再运行。<br>用 `git` 时，先运行 `git checkout backend/.python-version`，再 `git pull`，然后马上固定 3.13，否则拉取可能会停下。 |
+| 自己装过 `homr`、Verovio、CairoSVG 或 PaddleOCR | 请重新安装，换了新文件夹或换了 Python，它们都会丢失。缺少 Verovio 或 CairoSVG 时，“扒谱”会改为截取原图，页面上不会提示。 |
+| 使用 `praise.sh` | 运行 `uv sync --project backend --inexact --extra all` 和 `npm ci --prefix frontend`。 |
+| 使用 Mac 服务 | 先停止它。运行你用到的 `uv sync` 命令（只做幻灯片时运行 `uv sync --project backend --inexact`）、`npm ci --prefix remotion` 和 `npm ci --prefix frontend`。换了新文件夹，要运行它的 `install`，用 `restart` 启动的仍是旧文件夹。用 `git pull` 更新的，运行 `restart`。 |
+| Windows 提示 “Access is denied” 或文件正被另一个进程使用 | 程序还开着。关掉它，再运行一次命令。 |
+| uv 提示版本不符 | 运行 `uv self update`，或用当初安装它的程序来更新。 |
+
+**从 0.4.0 以前的版本更新时，** 还要看这几条：
+
+- 如果你以前在 `localhost:5173` 使用，现在改用 `msp serve`，地址就是 `localhost:8000`，而浏览器按地址分别保存设置。**请在设置里重新选择模型和默认值。** 想看看旧设置，或以后继续用旧地址，请用 `uv run --project backend msp serve --port 5173` 启动。没做完的草稿只保存在当时的那个浏览器标签页里，请先做完再更新。继续使用 Mac 服务或 `praise.sh` 的话，地址不变。
+- 如果 `backend/.env` 里有 `DATABASE_URL`，程序要能读到诗歌库才会清理旧成品。请安装“诗歌库”组件；不用诗歌库的话，请[先保存文件](#数据库)，再删掉这一行。
+- **`backend/.env` 里没有填任何 API key 的话，可以跳过这一条**（旧示例文件里的 `your-gemini-key` 不算）。只填了 key，程序不会再因此把内容发给云端服务商：
+  - **翻译：** 在 API 模式下没有选文本 provider 时，程序会用 `backend/.env` 里 `LLM_TEXT_PROVIDER` 后面写的服务商，旧的示例文件写的是 `gemini`。没有这一行时，现在使用本地模型，不再使用 Gemini；有这一行但后面是空的，翻译现在会关闭。
+  - **图片：** 只有视觉 provider 是 Gemini 时，才会由它扩展背景、帮忙去掉 YouTube 画面上的文字。以前只要填了 Google key，图片就会发给它。
+  - **想用 Gemini，** 请在设置里选 API 模式，把文本 provider、视觉 provider 或两者都选为 Gemini，然后保存。**只想用本地模型，** 请选本地模式并保存。
+  - **模型名称：** 模型名称现在只和它的服务商一起生效。如果你在设置里填了模型名称，而 provider 还是“—”，请把 provider 也选上。`backend/.env` 里有 `LLM_TEXT_MODEL` 或 `LLM_VISION_MODEL` 的话，请也写上对应的服务商，或改在设置里选择模型。
+- **`backend/.env` 里 `OLLAMA_TEXT_MODEL` 和 `OLLAMA_VISION_MODEL` 后面都没有写模型的话，可以跳过这一条。** 旧的示例文件写的是 `gemma4:e4b` 和 `qwen3-vl:8b`，除非你在设置里选了模型，程序会一直使用它们。想让程序自动选择，请把设置里的模型选为“**自动选择**”，删掉 `=` 后面的名称，下载[适合你电脑的模型](#哪个模型适合你的电脑)，再重启程序。
+- **只有用自己的程序或 AI agent 调用本应用 API 时需要看：** 请求里没有指定服务商时，程序会用 `backend/.env` 里写的：翻译看 `LLM_TEXT_PROVIDER`，图片看 `LLM_VISION_PROVIDER`。没有这一行时使用本地模型（翻译以前会用 Gemini）；有这一行但后面是空的，对应的功能现在会关闭。
 
 ## 其他运行方式
 
 - **命令行：** 不用打开网页，运行 `uv run --project backend msp slides song.txt -o song.pptx`。`song.txt` 是 UTF-8 文本，各节之间空一行。加 `--help` 查看全部选项。
 - **在局域网使用：** 程序没有登录功能，所以默认只有本机能访问。要让其他设备使用，请在 `backend/.env` 里设置 `BACKEND_HOST=0.0.0.0`，并且只在你信任的网络里这样做。
 - **分开运行开发服务器（macOS 或 Linux）：** 按 [`CONTRIBUTING.md`](CONTRIBUTING.md) 准备好后，运行 `./praise.sh`。
-- **在 Mac 上作为服务运行：** 做好同样的准备后，运行 `./scripts/morning-star-service.sh install`，登录后会自动启动。这个脚本还支持 `status`、`restart`、`logs`、`stop`、`start` 和 `uninstall`。
+- **在 Mac 上作为服务运行：** 需要 Node.js 22.12 或更新版本。先运行 `uv sync --project backend --inexact`、`npm ci --prefix remotion` 和 `npm ci --prefix frontend`，再运行 `./scripts/morning-star-service.sh install`，登录后会自动启动。这个脚本还支持 `status`、`restart`、`logs`、`stop`、`start` 和 `uninstall`。
 - **更新以前用 pip 安装的版本：** 在 `backend/` 里启用原来的环境，再运行一次 `pip install -r requirements.txt`，仍然会安装全部功能。如果 `python --version` 显示的版本低于 3.13，请先安装 Python 3.14（Intel 处理器的 Mac 请装 3.13），并用它新建一个环境。
 
 ## 让你自己的 AI agent 来操作
@@ -222,7 +237,7 @@ Claude Code、Codex 等 agent 可以替你制作幻灯片，也可以按你们�
 | 截图 | 在本机找出五线谱，直接截取原图 | 需要保留原稿和印在上面的歌词 |
 | 截图（AI） | 由视觉模型找出乐谱区域 | 本机截图不够准确的复杂版面 |
 
-页面一开始选中的是扒谱，但它需要 `homr`、Verovio 和 CairoSVG，上面的命令都不会安装它们。没有它们时，程序会自动改为截取原图，不影响使用。`oemer` 属于可选的 `sheet-omr` 组件，用来帮助找出“截图”漏掉的五线谱。
+页面一开始选中的是扒谱，但它需要 `homr`、Verovio 和 CairoSVG，上面的命令都不会安装它们。没有它们时，程序会自动改为截取原图，页面上不会提示。`oemer` 属于可选的 `sheet-omr` 组件，用来帮助找出“截图”漏掉的五线谱。
 
 ### 视频时间
 

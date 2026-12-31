@@ -50,7 +50,7 @@ You can also paste lyrics, or extract them from YouTube, PowerPoint, images, and
 Works on Windows, macOS, and Linux ([what we tested](#what-we-tested)).
 
 1. Install [uv](https://docs.astral.sh/uv/getting-started/installation/) 0.9 or newer. It brings the right Python (3.14) with it: if you do not have it, uv downloads its own copy and leaves the Python you have alone.
-2. Open the [latest release](https://github.com/EquipWorks/morning-star-praise/releases/latest) and download `morning-star-praise-0.4.0.zip` (about 200 MB). Do not take "Source code (zip)": the web pages in it are not built yet.
+2. Open the [latest release](https://github.com/EquipWorks/morning-star-praise/releases/latest) and download `morning-star-praise-0.4.0.zip` (about 200 MB). Do not take "Source code (zip)" there, or **Code → Download ZIP** on the repository page: the web pages in those are not built yet.
 3. Unzip it. Open the folder `morning-star-praise-0.4.0`, the one that contains `backend` (it may be one level further in), and open a new terminal there. Run:
 
 ```bash
@@ -69,7 +69,7 @@ Some uses also need [Node.js](https://nodejs.org) 22.12 or newer:
 |---|---|
 | Make slides with the release ZIP | Not needed |
 | Make lyric videos | Needed |
-| Read lyrics from the picture of a YouTube video | Needed |
+| Read Chinese lyrics from the picture of a YouTube video | Needed |
 | Run the app from the source code (`git clone`, or **Code → Download ZIP** on GitHub), or change the web pages | Needed, to build the pages |
 | Use the Mac service or `praise.sh` | Needed |
 
@@ -92,7 +92,7 @@ If PowerShell says that running scripts is disabled, use `npm.cmd` in place of `
 - **Mac:** use macOS 14 or newer for the optional parts.
 - **Mac with an Intel processor, "Harder scans":** this needs Python 3.13. First run `uv python pin --project backend 3.13`, then the `uv sync` commands for all the parts you use.
 - **Mac with an Intel processor, AI and MCP:** both parts need `cryptography`, which has no ready-made version for these Macs. Your Mac has to build it, so first install Rust, OpenSSL, and Apple's command line tools, [as described here](https://cryptography.io/en/latest/installation/#building-cryptography-on-macos).
-- **Windows, sheet music:** put the app in a folder with only English letters in its path. With Chinese in the path, cropping cannot open the pictures and says "No staff systems detected". Slides work in any folder.
+- **Windows, sheet music:** the path of the app folder, including your user name, must have no Chinese or accented letters. Spaces are fine. Otherwise cropping cannot open the pictures and says "No staff systems detected". Slides work in any folder.
 
 To see which parts are ready on your computer and what the others still need, run:
 
@@ -165,32 +165,47 @@ So a computer sold with 24 GB gets the 9B model, and one with 32 GB gets Qwen3.8
 
 ## Updating
 
-1. Get the new version:
-   - **ZIP:** download the [release ZIP](#quick-start) and unzip it into a new folder, not over the old one. Over the old one, the app may not notice that the video part must be updated. If you only make slides, you no longer need Node.js.
-   - **Git:** run `git pull`. If you pinned Python 3.13, that changed a file in git and the pull can stop. So run `git checkout backend/.python-version` first, then `git pull`, then pin 3.13 again before any other `uv` command.
-2. A new ZIP gives you a new folder. Copy these from the old one if they exist: `backend/.env`, `backend/output`, `backend/agent_output`, `backend/uploads`, and your own backgrounds, the files starting with `custom_` in `backend/data/backgrounds/defaults`. They keep working, but the names and tags you gave them are not copied. When the new app starts, it deletes files in `backend/output` older than one hour, unless the Songs Library or a video draft uses them: **save the others somewhere else first.**
-3. Stop the app and update uv: run `uv self update`, or use the program you installed it with. Then run your `uv sync` commands [from the table](#add-what-you-need) again, including the one for MCP: without it, `msp mcp` stops at once. After a ZIP update, also change the folder in the MCP settings of your agent. If you make videos, also run `npm ci --prefix remotion` again. `msp serve` updates everything else itself; when you run the source code, it needs Node.js to build the pages.
-   - **The app now uses Python 3.14, and 3.13 is the oldest that works.** uv takes care of this: it downloads Python 3.14 if necessary and makes the folder `backend/.venv` anew. The optional parts were in that folder, so they are missing until you have run your `uv sync` commands. "Harder scans" also downloads its model files again. Your own files and settings are not touched.
-   - **Packages you added yourself are lost** in a new folder or when Python changes. No command here brings back `homr`, Verovio, CairoSVG, or PaddleOCR, so install them again. Without Verovio or CairoSVG, Rebuild crops the original scan and does not tell you.
-   - If Windows reports "Access is denied" or that a file is being used by another process, the app is still running. Close it and run the command again.
-   - If you use `praise.sh`, run `uv sync --project backend --inexact --extra all`. If you use the Mac service, stop it first, run your `uv sync` commands or, for slides only, `uv sync --project backend --inexact`, and then run its `restart`. In a new ZIP folder, both also need `npm ci --prefix remotion` and `npm ci --prefix frontend`, and the service needs `install` instead of `restart`: otherwise it keeps starting the old folder.
-   - To use Python 3.13 instead, run `uv python pin --project backend 3.13` before the `uv sync` commands. Do this if you use PaddleOCR, which does not install on 3.14, or if Python 3.14 cannot be downloaded. With `git`, your 3.13 environment is then kept. After each update from a ZIP, do this again.
-4. If you used the app at `localhost:5173` before and now start it with `msp serve`, it opens at `localhost:8000`, and the browser keeps your settings separately for each address. **Choose your models and defaults again in Settings.** To see the old ones, or use the old address from now on, start the app with `uv run --project backend msp serve --port 5173`. An unfinished draft is only in the browser tab where you made it, so finish it before you update. With the Mac service or `praise.sh`, the address stays the same.
-5. If `DATABASE_URL` is in your `backend/.env`, old results are cleaned up only when the app can read the Songs Library. Install the Songs Library part. If you do not use it, [save your files first](#database), then remove the line.
-6. **Skip this step if there is no API key in your `backend/.env`** (`your-gemini-key` from the old example file is not one). A key alone no longer sends anything to a cloud provider:
-   - **Translation:** in API mode without a chosen text provider, the app uses the one after `LLM_TEXT_PROVIDER` in `backend/.env`. The old example file named `gemini` there. If that line is missing, the app now uses a local model instead of Gemini; if it is empty, translation is now off.
-   - **Pictures:** Gemini widens backgrounds and helps to remove text from YouTube pictures only when it is your vision provider. Before, a Google key was enough to send them.
-   - **To use Gemini,** choose API mode in Settings, select Gemini as the text provider, the vision provider, or both, and save. **To use only local models,** choose Local mode and save.
-   - **Model names:** a model name now works only together with its provider. If you typed one in Settings and left the provider at —, choose the provider too. If `LLM_TEXT_MODEL` or `LLM_VISION_MODEL` is in `backend/.env`, name its provider there as well, or choose the model in Settings.
-7. **Skip this step if no model is named after `OLLAMA_TEXT_MODEL` or `OLLAMA_VISION_MODEL` in your `backend/.env`.** The old example file named `gemma4:e4b` and `qwen3-vl:8b`, and the app keeps using them unless you choose a model in Settings. To let the app choose, set the models in Settings to **Automatic**, delete the names after `=`, download the [model that fits your computer](#which-models-fit-your-computer), and restart the app.
-8. **Only if your own programs or an AI agent call the app's API:** a request that names no provider uses the one in `backend/.env`: `LLM_TEXT_PROVIDER` for translation, `LLM_VISION_PROVIDER` for pictures. If the line is missing, that is a local model (for translation, it used to be Gemini); if it is empty, the feature is now off.
+1. Download the new [release ZIP](#quick-start).
+2. Unzip it into a new folder, not over the old one. Otherwise the app may not notice that the video part must be updated.
+3. Stop the app. Copy these from the old folder to the same place in the new one, if they exist:
+   - `backend/.env`, `backend/agent_output`, and `backend/uploads`
+   - `backend/output`. The new app deletes files in it older than one hour when it starts, unless the Songs Library or a video draft uses them: **save the others somewhere else first.**
+   - your own backgrounds: the files starting with `custom_` in `backend/data/backgrounds/defaults`. The names and tags you gave them are not copied.
+4. Open a terminal in the new folder and start the app with the [same command](#quick-start) as before.
+
+**Keep the old folder until the new app opens and you have checked your files.** If you only make slides, you are done. Otherwise, look for your case and do this before step 4:
+
+| Your case | What to do |
+|---|---|
+| You use parts from the [table above](#add-what-you-need) | Run their `uv sync` commands again. The new folder does not have them yet. "Harder scans" also downloads its model files again. |
+| You make videos | Also run `npm ci --prefix remotion` again. |
+| Your AI agent uses MCP | Run its `uv sync` command too, or `msp mcp` stops at once. In the MCP settings of your agent, change the path to the new folder. |
+| You update with `git` | If you stay on Python 3.13, read the next line first. Instead of steps 1 to 3, stop the app and run `git pull`. Your own files and settings stay. Then run your `uv sync` commands again: when Python changes, uv makes `backend/.venv` anew, without the optional parts. |
+| You stay on Python 3.13: for PaddleOCR (it does not install on 3.14), for "Harder scans" on an Intel Mac, or because 3.14 cannot be downloaded | The app now uses 3.14, but 3.13 still works. Before any `uv sync` command, run `uv python pin --project backend 3.13`, again after each update.<br>With `git`, first run `git checkout backend/.python-version`, then `git pull`, then pin at once. Otherwise the pull can stop. |
+| You installed `homr`, Verovio, CairoSVG, or PaddleOCR yourself | Install them again: they are lost in a new folder or when Python changes. Without Verovio or CairoSVG, Rebuild crops the original scan and does not tell you. |
+| You use `praise.sh` | Run `uv sync --project backend --inexact --extra all` and `npm ci --prefix frontend`. |
+| You use the Mac service | Stop it first. Run your `uv sync` commands (for slides only, `uv sync --project backend --inexact`), `npm ci --prefix remotion`, and `npm ci --prefix frontend`. In a new folder, run its `install`: `restart` would start the old folder. After `git pull`, run `restart`. |
+| Windows reports "Access is denied" or that a file is being used by another process | The app is still running. Close it and run the command again. |
+| uv says that its version does not match | Run `uv self update`, or update it with the program you installed it with. |
+
+**From a version before 0.4.0,** also check these:
+
+- If you used the app at `localhost:5173` before and now start it with `msp serve`, it opens at `localhost:8000`, and the browser keeps your settings separately for each address. **Choose your models and defaults again in Settings.** To see the old ones, or use the old address from now on, start the app with `uv run --project backend msp serve --port 5173`. An unfinished draft is only in the browser tab where you made it, so finish it before you update. With the Mac service or `praise.sh`, the address stays the same.
+- If `DATABASE_URL` is in your `backend/.env`, old results are cleaned up only when the app can read the Songs Library. Install the Songs Library part. If you do not use it, [save your files first](#database), then remove the line.
+- **Skip this if there is no API key in your `backend/.env`** (`your-gemini-key` from the old example file is not one). A key alone no longer sends anything to a cloud provider:
+  - **Translation:** in API mode without a chosen text provider, the app uses the one after `LLM_TEXT_PROVIDER` in `backend/.env`. The old example file named `gemini` there. If that line is missing, the app now uses a local model instead of Gemini; if it is empty, translation is now off.
+  - **Pictures:** Gemini widens backgrounds and helps to remove text from YouTube pictures only when it is your vision provider. Before, a Google key was enough to send them.
+  - **To use Gemini,** choose API mode in Settings, select Gemini as the text provider, the vision provider, or both, and save. **To use only local models,** choose Local mode and save.
+  - **Model names:** a model name now works only together with its provider. If you typed one in Settings and left the provider at —, choose the provider too. If `LLM_TEXT_MODEL` or `LLM_VISION_MODEL` is in `backend/.env`, name its provider there as well, or choose the model in Settings.
+- **Skip this if no model is named after `OLLAMA_TEXT_MODEL` or `OLLAMA_VISION_MODEL` in your `backend/.env`.** The old example file named `gemma4:e4b` and `qwen3-vl:8b`, and the app keeps using them unless you choose a model in Settings. To let the app choose, set the models in Settings to **Automatic**, delete the names after `=`, download the [model that fits your computer](#which-models-fit-your-computer), and restart the app.
+- **Only if your own programs or an AI agent call the app's API:** a request that names no provider uses the one in `backend/.env`: `LLM_TEXT_PROVIDER` for translation, `LLM_VISION_PROVIDER` for pictures. If the line is missing, that is a local model (for translation, it used to be Gemini); if it is empty, the feature is now off.
 
 ## Other ways to run it
 
 - **From the command line,** without opening the web pages: `uv run --project backend msp slides song.txt -o song.pptx`. `song.txt` is UTF-8 text with a blank line between verses. Add `--help` for all options.
 - **On your network:** the app has no login, so it listens only on your own computer. To let other devices use it, set `BACKEND_HOST=0.0.0.0` in `backend/.env`, and do this only on a network you trust.
 - **With separate development servers** on macOS or Linux: see [`CONTRIBUTING.md`](CONTRIBUTING.md), then run `./praise.sh`.
-- **As a service on a Mac:** `./scripts/morning-star-service.sh install`, after the same setup. It starts again after login. The script also takes `status`, `restart`, `logs`, `stop`, `start`, and `uninstall`.
+- **As a service on a Mac:** this needs Node.js 22.12 or newer. Run `uv sync --project backend --inexact`, `npm ci --prefix remotion`, and `npm ci --prefix frontend`, then `./scripts/morning-star-service.sh install`. It starts again after login. The script also takes `status`, `restart`, `logs`, `stop`, `start`, and `uninstall`.
 - **Updating an older pip install:** activate your environment in `backend/` and run `pip install -r requirements.txt` again. It still installs everything. If `python --version` shows less than 3.13, install Python 3.14 (3.13 on a Mac with an Intel processor) and make a new environment with it first.
 
 ## Use it with your own AI agent
@@ -222,7 +237,7 @@ Presentations are 16:9 with editable text boxes. Chinese and English titles, col
 | Crop (截图) | Finds the staff lines on your computer and cuts out the original pixels | Keeping the exact scan, with its printed lyrics |
 | AI Crop (截图 (AI)) | A vision model finds the score regions | Complex pages where Crop is not enough |
 
-The buttons for these modes are in Chinese only. Rebuild is chosen at first, but it needs `homr`, Verovio, and CairoSVG, which no command above installs. Without them it crops the original scan instead, so nothing breaks. `oemer`, in the optional `sheet-omr` part, helps to find staff lines that Crop misses.
+The buttons for these modes are in Chinese only. Rebuild is chosen at first, but it needs `homr`, Verovio, and CairoSVG, which no command above installs. Without them it crops the original scan instead, and the page does not tell you. `oemer`, in the optional `sheet-omr` part, helps to find staff lines that Crop misses.
 
 ### Video timing
 
