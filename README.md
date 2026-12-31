@@ -92,7 +92,7 @@ If PowerShell says that running scripts is disabled, use `npm.cmd` in place of `
 - **Mac:** use macOS 14 or newer for the optional parts.
 - **Mac with an Intel processor, "Harder scans":** this needs Python 3.13. First run `uv python pin --project backend 3.13`, then the `uv sync` commands for all the parts you use.
 - **Mac with an Intel processor, AI and MCP:** both parts need `cryptography`, which has no ready-made version for these Macs. Your Mac has to build it, so first install Rust, OpenSSL, and Apple's command line tools, [as described here](https://cryptography.io/en/latest/installation/#building-cryptography-on-macos).
-- **Windows, sheet music:** the path of the app folder, including your user name, must have no Chinese or accented letters. Spaces are fine. Otherwise cropping cannot open the pictures and says "No staff systems detected". Slides work in any folder.
+- **Windows, sheet music:** the path of the app folder, including your user name, must have no Chinese, Korean, or accented letters. Spaces are fine. Otherwise cropping cannot open the pictures and says "No staff systems detected". Slides work in any folder.
 
 To see which parts are ready on your computer and what the others still need, run:
 
@@ -167,30 +167,30 @@ So a computer sold with 24 GB gets the 9B model, and one with 32 GB gets Qwen3.8
 
 1. Download the new [release ZIP](#quick-start).
 2. Unzip it into a new folder, not over the old one. Otherwise the app may not notice that the video part must be updated.
-3. Stop the app. Copy these from the old folder to the same place in the new one, if they exist:
+3. Finish any open draft: it is only in the browser tab where you made it. Stop the app. Copy these from the old folder to the same place in the new one, if they exist:
    - `backend/.env`, `backend/agent_output`, and `backend/uploads`
    - `backend/output`. The new app deletes files in it older than one hour when it starts, unless the Songs Library or a video draft uses them: **save the others somewhere else first.**
    - your own backgrounds: the files starting with `custom_` in `backend/data/backgrounds/defaults`. The names and tags you gave them are not copied.
 4. Open a terminal in the new folder and start the app with the [same command](#quick-start) as before.
 
-**Keep the old folder until the new app opens and you have checked your files.** If you only make slides, you are done. Otherwise, look for your case and do this before step 4:
+**Keep the old folder until the new app opens and you have checked your files.** If your old version is older than 0.4.0, also read the list below the table. If a line in the table fits you, do that before step 4:
 
 | Your case | What to do |
 |---|---|
+| You stay on Python 3.13: for PaddleOCR (it does not install on 3.14), for "Harder scans" on an Intel Mac, or because 3.14 cannot be downloaded | The app now uses 3.14, but 3.13 still works. Before any other `uv` command, run `uv python pin --project backend 3.13`, again after each update.<br>With `git`, first run `git checkout backend/.python-version`, then `git pull`, then pin at once. Otherwise the pull can stop. |
 | You use parts from the [table above](#add-what-you-need) | Run their `uv sync` commands again. The new folder does not have them yet. "Harder scans" also downloads its model files again. |
 | You make videos | Also run `npm ci --prefix remotion` again. |
-| Your AI agent uses MCP | Run its `uv sync` command too, or `msp mcp` stops at once. In the MCP settings of your agent, change the path to the new folder. |
-| You update with `git` | If you stay on Python 3.13, read the next line first. Instead of steps 1 to 3, stop the app and run `git pull`. Your own files and settings stay. Then run your `uv sync` commands again: when Python changes, uv makes `backend/.venv` anew, without the optional parts. |
-| You stay on Python 3.13: for PaddleOCR (it does not install on 3.14), for "Harder scans" on an Intel Mac, or because 3.14 cannot be downloaded | The app now uses 3.14, but 3.13 still works. Before any `uv sync` command, run `uv python pin --project backend 3.13`, again after each update.<br>With `git`, first run `git checkout backend/.python-version`, then `git pull`, then pin at once. Otherwise the pull can stop. |
-| You installed `homr`, Verovio, CairoSVG, or PaddleOCR yourself | Install them again: they are lost in a new folder or when Python changes. Without Verovio or CairoSVG, Rebuild crops the original scan and does not tell you. |
-| You use `praise.sh` | Run `uv sync --project backend --inexact --extra all` and `npm ci --prefix frontend`. |
-| You use the Mac service | Stop it first. Run your `uv sync` commands (for slides only, `uv sync --project backend --inexact`), `npm ci --prefix remotion`, and `npm ci --prefix frontend`. In a new folder, run its `install`: `restart` would start the old folder. After `git pull`, run `restart`. |
-| Windows reports "Access is denied" or that a file is being used by another process | The app is still running. Close it and run the command again. |
+| Your AI agent uses MCP | Run its `uv sync` command too, or `msp mcp` stops at once. In the MCP settings of your agent, change the path if the folder is new. |
+| You update with `git` | If you stay on Python 3.13, read the first line of this table first. Instead of steps 1 to 3, stop the app and run `git pull`. Your own files and settings stay. Then run your `uv sync` commands again: when Python changes, uv makes `backend/.venv` anew, without the optional parts. |
+| You installed `homr`, Verovio, CairoSVG, or PaddleOCR yourself | Install them again: all are lost in a new folder, and all but `homr` when Python changes. Without Verovio or CairoSVG, Rebuild crops the original scan and does not tell you. |
+| You use `praise.sh` | Run `uv sync --project backend --inexact --extra all` and `npm ci --prefix frontend`. Then start `./praise.sh` instead of step 4. |
+| You use the Mac service | Stop it first. Run your `uv sync` commands (for slides only, `uv sync --project backend --inexact`), `npm ci --prefix remotion`, and `npm ci --prefix frontend`. In a new folder, run its `install`: `restart` would start the old folder. After `git pull`, run `restart`. Skip step 4. |
+| Windows reports "Access is denied" or that a file is being used by another process | The app, or an AI agent that uses it, is still running. Close it and run the command again. |
 | uv says that its version does not match | Run `uv self update`, or update it with the program you installed it with. |
 
 **From a version before 0.4.0,** also check these:
 
-- If you used the app at `localhost:5173` before and now start it with `msp serve`, it opens at `localhost:8000`, and the browser keeps your settings separately for each address. **Choose your models and defaults again in Settings.** To see the old ones, or use the old address from now on, start the app with `uv run --project backend msp serve --port 5173`. An unfinished draft is only in the browser tab where you made it, so finish it before you update. With the Mac service or `praise.sh`, the address stays the same.
+- If you used the app at `localhost:5173` before and now start it with `msp serve`, it opens at `localhost:8000`, and the browser keeps your settings separately for each address. **Choose your models and defaults again in Settings.** To see the old ones, or use the old address from now on, start the app with `uv run --project backend msp serve --port 5173`. With the Mac service or `praise.sh`, the address stays the same.
 - If `DATABASE_URL` is in your `backend/.env`, old results are cleaned up only when the app can read the Songs Library. Install the Songs Library part. If you do not use it, [save your files first](#database), then remove the line.
 - **Skip this if there is no API key in your `backend/.env`** (`your-gemini-key` from the old example file is not one). A key alone no longer sends anything to a cloud provider:
   - **Translation:** in API mode without a chosen text provider, the app uses the one after `LLM_TEXT_PROVIDER` in `backend/.env`. The old example file named `gemini` there. If that line is missing, the app now uses a local model instead of Gemini; if it is empty, translation is now off.
@@ -202,7 +202,7 @@ So a computer sold with 24 GB gets the 9B model, and one with 32 GB gets Qwen3.8
 
 ## Other ways to run it
 
-- **From the command line,** without opening the web pages: `uv run --project backend msp slides song.txt -o song.pptx`. `song.txt` is UTF-8 text with a blank line between verses. Add `--help` for all options.
+- **From the command line,** without the web pages or Node.js: `uv run --project backend msp slides song.txt -o song.pptx`. `song.txt` is UTF-8 text with a blank line between verses. Add `--help` for all options.
 - **On your network:** the app has no login, so it listens only on your own computer. To let other devices use it, set `BACKEND_HOST=0.0.0.0` in `backend/.env`, and do this only on a network you trust.
 - **With separate development servers** on macOS or Linux: see [`CONTRIBUTING.md`](CONTRIBUTING.md), then run `./praise.sh`.
 - **As a service on a Mac:** this needs Node.js 22.12 or newer. Run `uv sync --project backend --inexact`, `npm ci --prefix remotion`, and `npm ci --prefix frontend`, then `./scripts/morning-star-service.sh install`. It starts again after login. The script also takes `status`, `restart`, `logs`, `stop`, `start`, and `uninstall`.

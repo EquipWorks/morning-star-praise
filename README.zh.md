@@ -92,7 +92,7 @@ uv run --project backend msp serve
 - **Mac：** 可选组件需要 macOS 14 或更新的版本。
 - **Intel 处理器的 Mac，“较难识别的扫描谱”：** 需要 Python 3.13。请先运行 `uv python pin --project backend 3.13`，再运行你用到的所有 `uv sync` 命令。
 - **Intel 处理器的 Mac，AI 和 MCP 两项：** 它们都要用 `cryptography`，而它没有现成的 Intel Mac 版本，只能在你的电脑上编译。请先装好 Rust、OpenSSL 和苹果的命令行工具，[方法见这里](https://cryptography.io/en/latest/installation/#building-cryptography-on-macos)。
-- **Windows，乐谱：** 程序所在的路径（包括用户名）不要带中文，也不要带 é、ü 这类字母，带空格可以。否则截图功能打不开图片，会提示“未检测到五线谱”。做幻灯片不受影响。
+- **Windows，乐谱：** 程序所在的路径（包括用户名）不要带中文、韩文，也不要带 é、ü 这类字母，带空格可以。否则截图功能打不开图片，会提示“未检测到五线谱”。做幻灯片不受影响。
 
 想知道这台电脑上哪些部分已经就绪、其他部分还缺什么，运行：
 
@@ -167,30 +167,30 @@ uv run --project backend msp doctor
 
 1. 下载新的[发布页 ZIP](#快速开始)。
 2. 解压到新文件夹，不要覆盖旧的，否则程序可能发现不了视频组件需要更新。
-3. 停止程序，把旧文件夹里的这些内容（如果有）复制到新文件夹的相同位置：
+3. 先做完还没完成的草稿，它只保存在当时的那个浏览器标签页里。然后停止程序，把旧文件夹里的这些内容（如果有）复制到新文件夹的相同位置：
    - `backend/.env`、`backend/agent_output` 和 `backend/uploads`
    - `backend/output`。新程序启动时，会删除里面一小时以前的成品，只留下诗歌库和视频草稿用到的，**其他请先另存到别处。**
    - 你自己上传的背景，也就是 `backend/data/backgrounds/defaults` 里以 `custom_` 开头的文件。你取的名称和标签不会一起复制。
 4. 在新文件夹里打开终端，用[同一条命令](#快速开始)启动。
 
-**先不要删旧文件夹，等新程序能打开、文件也核对过再删。** 只做幻灯片的话，到这里就完成了。其他情况请对照下表，在第 4 步之前做好：
+**先不要删旧文件夹，等新程序能打开、文件也核对过再删。** 旧版本早于 0.4.0 的话，还要看表格下面的几条。表里有符合你的情况时，请在第 4 步之前做好：
 
 | 你的情况 | 要做什么 |
 |---|---|
+| 留在 Python 3.13：要用 PaddleOCR（它在 3.14 上装不了）、在 Intel Mac 上用“较难识别的扫描谱”，或下载不到 3.14 | 程序现在使用 3.14，但 3.13 仍然可用。在其他所有 `uv` 命令之前，先运行 `uv python pin --project backend 3.13`，每次更新后都要再运行。<br>用 `git` 时，先运行 `git checkout backend/.python-version`，再 `git pull`，然后马上固定 3.13，否则拉取可能会停下。 |
 | 用到[上面表格](#按需添加功能)里的功能 | 把对应的 `uv sync` 命令再运行一次，新文件夹里还没有这些组件。“较难识别的扫描谱”还会重新下载模型文件。 |
 | 制作视频 | 再运行一次 `npm ci --prefix remotion`。 |
-| AI agent 使用 MCP | 它的 `uv sync` 命令也要运行，否则 `msp mcp` 会立即退出。在 agent 的 MCP 设置里，把路径改成新文件夹。 |
-| 用 `git` 更新 | 如果留在 Python 3.13，请先看下一行。不做第 1 到 3 步，改为停止程序，运行 `git pull`。你自己的文件和设置会保留。再运行一次你用到的 `uv sync` 命令：Python 版本变了，uv 会重新建立 `backend/.venv`，里面没有可选组件。 |
-| 留在 Python 3.13：要用 PaddleOCR（它在 3.14 上装不了）、在 Intel Mac 上用“较难识别的扫描谱”，或下载不到 3.14 | 程序现在使用 3.14，但 3.13 仍然可用。在所有 `uv sync` 命令之前，先运行 `uv python pin --project backend 3.13`，每次更新后都要再运行。<br>用 `git` 时，先运行 `git checkout backend/.python-version`，再 `git pull`，然后马上固定 3.13，否则拉取可能会停下。 |
-| 自己装过 `homr`、Verovio、CairoSVG 或 PaddleOCR | 请重新安装，换了新文件夹或换了 Python，它们都会丢失。缺少 Verovio 或 CairoSVG 时，“扒谱”会改为截取原图，页面上不会提示。 |
-| 使用 `praise.sh` | 运行 `uv sync --project backend --inexact --extra all` 和 `npm ci --prefix frontend`。 |
-| 使用 Mac 服务 | 先停止它。运行你用到的 `uv sync` 命令（只做幻灯片时运行 `uv sync --project backend --inexact`）、`npm ci --prefix remotion` 和 `npm ci --prefix frontend`。换了新文件夹，要运行它的 `install`，用 `restart` 启动的仍是旧文件夹。用 `git pull` 更新的，运行 `restart`。 |
-| Windows 提示 “Access is denied” 或文件正被另一个进程使用 | 程序还开着。关掉它，再运行一次命令。 |
+| AI agent 使用 MCP | 它的 `uv sync` 命令也要运行，否则 `msp mcp` 会立即退出。如果换了新文件夹，还要在 agent 的 MCP 设置里改路径。 |
+| 用 `git` 更新 | 如果留在 Python 3.13，请先看本表第一行。不做第 1 到 3 步，改为停止程序，运行 `git pull`。你自己的文件和设置会保留。再运行一次你用到的 `uv sync` 命令：Python 版本变了，uv 会重新建立 `backend/.venv`，里面没有可选组件。 |
+| 自己装过 `homr`、Verovio、CairoSVG 或 PaddleOCR | 请重新安装。换了新文件夹，它们都会丢失；换了 Python，除了 `homr` 也都会丢失。缺少 Verovio 或 CairoSVG 时，“扒谱”会改为截取原图，页面上不会提示。 |
+| 使用 `praise.sh` | 运行 `uv sync --project backend --inexact --extra all` 和 `npm ci --prefix frontend`。然后启动 `./praise.sh`，不用做第 4 步。 |
+| 使用 Mac 服务 | 先停止它。运行你用到的 `uv sync` 命令（只做幻灯片时运行 `uv sync --project backend --inexact`）、`npm ci --prefix remotion` 和 `npm ci --prefix frontend`。换了新文件夹，要运行它的 `install`，用 `restart` 启动的仍是旧文件夹。用 `git pull` 更新的，运行 `restart`。不用做第 4 步。 |
+| Windows 提示 “Access is denied” 或文件正被另一个进程使用 | 程序或使用它的 AI agent 还开着。关掉它，再运行一次命令。 |
 | uv 提示版本不符 | 运行 `uv self update`，或用当初安装它的程序来更新。 |
 
 **从 0.4.0 以前的版本更新时，** 还要看这几条：
 
-- 如果你以前在 `localhost:5173` 使用，现在改用 `msp serve`，地址就是 `localhost:8000`，而浏览器按地址分别保存设置。**请在设置里重新选择模型和默认值。** 想看看旧设置，或以后继续用旧地址，请用 `uv run --project backend msp serve --port 5173` 启动。没做完的草稿只保存在当时的那个浏览器标签页里，请先做完再更新。继续使用 Mac 服务或 `praise.sh` 的话，地址不变。
+- 如果你以前在 `localhost:5173` 使用，现在改用 `msp serve`，地址就是 `localhost:8000`，而浏览器按地址分别保存设置。**请在设置里重新选择模型和默认值。** 想看看旧设置，或以后继续用旧地址，请用 `uv run --project backend msp serve --port 5173` 启动。继续使用 Mac 服务或 `praise.sh` 的话，地址不变。
 - 如果 `backend/.env` 里有 `DATABASE_URL`，程序要能读到诗歌库才会清理旧成品。请安装“诗歌库”组件；不用诗歌库的话，请[先保存文件](#数据库)，再删掉这一行。
 - **`backend/.env` 里没有填任何 API key 的话，可以跳过这一条**（旧示例文件里的 `your-gemini-key` 不算）。只填了 key，程序不会再因此把内容发给云端服务商：
   - **翻译：** 在 API 模式下没有选文本 provider 时，程序会用 `backend/.env` 里 `LLM_TEXT_PROVIDER` 后面写的服务商，旧的示例文件写的是 `gemini`。没有这一行时，现在使用本地模型，不再使用 Gemini；有这一行但后面是空的，翻译现在会关闭。
@@ -202,7 +202,7 @@ uv run --project backend msp doctor
 
 ## 其他运行方式
 
-- **命令行：** 不用打开网页，运行 `uv run --project backend msp slides song.txt -o song.pptx`。`song.txt` 是 UTF-8 文本，各节之间空一行。加 `--help` 查看全部选项。
+- **命令行：** 不用打开网页，也不需要 Node.js，运行 `uv run --project backend msp slides song.txt -o song.pptx`。`song.txt` 是 UTF-8 文本，各节之间空一行。加 `--help` 查看全部选项。
 - **在局域网使用：** 程序没有登录功能，所以默认只有本机能访问。要让其他设备使用，请在 `backend/.env` 里设置 `BACKEND_HOST=0.0.0.0`，并且只在你信任的网络里这样做。
 - **分开运行开发服务器（macOS 或 Linux）：** 按 [`CONTRIBUTING.md`](CONTRIBUTING.md) 准备好后，运行 `./praise.sh`。
 - **在 Mac 上作为服务运行：** 需要 Node.js 22.12 或更新版本。先运行 `uv sync --project backend --inexact`、`npm ci --prefix remotion` 和 `npm ci --prefix frontend`，再运行 `./scripts/morning-star-service.sh install`，登录后会自动启动。这个脚本还支持 `status`、`restart`、`logs`、`stop`、`start` 和 `uninstall`。
