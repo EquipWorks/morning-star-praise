@@ -78,13 +78,16 @@ export default function SongsLibraryPage() {
     if (await wouldLoseWork(page) && !window.confirm(t.replaceConfirm)) return;
     // Grab fresh detail so Resume reflects the current file/analysis availability.
     let snapshot: Record<string, unknown> = item.input_snapshot || {};
-    let analysisExists = false;
+    // The list can be older than the last render, which moved the entry to another analysis.
+    let analysisId: string | null = null;
+    let filename = item.filename;
     let srtFilename: string | null = null;
     let createdAt: string | null = item.created_at;
     try {
       const detail = await getLibraryItem(item.id);
       snapshot = detail.input_snapshot || snapshot;
-      analysisExists = detail.analysis_exists;
+      analysisId = detail.analysis_exists ? detail.analysis_id : null;
+      filename = detail.filename;
       srtFilename = detail.srt_filename;
       createdAt = detail.created_at;
     } catch {
@@ -94,8 +97,8 @@ export default function SongsLibraryPage() {
       restorePageSnapshot(page, page === 'worship-video'
         ? videoPageFields({
             snapshot,
-            analysisId: analysisExists ? item.analysis_id : null,
-            filename: item.filename,
+            analysisId,
+            filename,
             srtFilename,
           })
         : snapshot, window.sessionStorage, item.id, createdAt);

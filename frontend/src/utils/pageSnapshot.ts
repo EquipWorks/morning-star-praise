@@ -223,8 +223,9 @@ function keepSaved(
       // Asked for while this result was being made: it is meant for the next one.
       ...(!asNew && previous?.asNew && { asNew: true }),
     }, storage);
-    // An update in place means the last save is no longer a second version.
-    if (previous && previous.id === id) clearEntryReplaced(page);
+    // After an update in place the last save is no longer a second version, and
+    // the notice about one song does not belong to the next.
+    if (previous && (previous.id === id || !isSameSong(previous, song))) clearEntryReplaced(page);
   } catch {
     // Too little storage. Do not update an entry that may belong to another song.
     storage.removeItem(openedKey(page));

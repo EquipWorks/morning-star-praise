@@ -869,6 +869,30 @@ test('changes made while a video is rendering stay on the page', async ({ page }
   expect((await renderedBackgrounds(page, title))[2]).toBe(chosen.filename);
 });
 
+test('a list of songs from before the render ended opens the video as it is now', async ({ page }) => {
+  acceptQuestions(page); // the page still holds what was sent
+  const title = 'E2E waiting in the list';
+  const { library_id: entry } = await plantVideo(page, title);
+  await resumeSong(page, title);
+  await openEditor(page);
+  await timingInputs(page).nth(0).fill('6');
+  await page.request.post('/e2e/hold-render', { form: { title } });
+  const { job } = await renderVideo(page);
+  await page.getByRole('link', { name: 'Songs', exact: true }).click();
+  await expect(page.getByRole('heading', { name: title, exact: true })).toBeVisible();
+  await page.request.post('/e2e/hold-render', { form: { title, on: 'false' } });
+  await doneJob(page, job.job_id);
+
+  await page.getByRole('heading', { name: title, exact: true })
+    .locator('xpath=ancestor::div[.//button][1]')
+    .getByRole('button', { name: t.songs.resume }).click();
+  await openEditor(page);
+  await expect(timingInputs(page).nth(0)).toHaveValue('6.00');
+  const { done } = await renderToEnd(page);
+  expect(done.library_id).toBe(entry);
+  expect(await sungStarts(page, done.analysis_id as string)).toEqual([6, 8]);
+});
+
 test('two versions, a failed render and a retry in a row keep everything apart', async ({ page }) => {
   const asked = acceptQuestions(page);
   const title = 'E2E in a row';

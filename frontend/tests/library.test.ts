@@ -156,6 +156,16 @@ test('opening a song ends the notice about another window', () => {
   clearEntryReplaced('worship-video');
 });
 
+test('the notice about another window is not shown for the next song', () => {
+  const storage = tab();
+  rememberSaved('worship-video', 7, GRACE, GRACE, storage);
+  rememberSaved('worship-video', 8, GRACE, GRACE, storage); // kept as a second entry
+  assert.equal(entryReplaced('worship-video'), true);
+  rememberSaved('worship-video', 9, NORMAL, NORMAL, storage); // typed over it, or from Word
+  assert.equal(entryReplaced('worship-video'), false);
+  clearEntryReplaced('worship-video');
+});
+
 test('a song keeps its backdrop until another one is chosen in Settings', () => {
   const storage = tab();
   restorePageSnapshot('lyrics', { ...GRACE, paddingStyle: 'none' }, storage, 7);
