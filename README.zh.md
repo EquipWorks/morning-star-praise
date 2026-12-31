@@ -57,7 +57,7 @@
 uv run --project backend msp serve
 ```
 
-有些 Windows 电脑会拦住 `msp.exe`，因为这个文件没有签名。这时请改用 `uv run --project backend python -m app.cli serve`。本文其他命令里的 `msp`，也同样换成 `python -m app.cli`。
+有些 Windows 电脑会拦住 `msp.exe`。这时请改用 `uv run --project backend python -m app.cli serve`。本文其他命令里的 `msp`，也同样换成 `python -m app.cli`。
 
 浏览器会打开 [localhost:8000](http://localhost:8000)。界面默认是中文，页面底部可以切换语言。第一次启动需要联网，会下载 Python 和约 60 MB 的组件，以后几秒就能启动，不需要联网。按 `Ctrl+C` 停止。以后启动，运行同一条命令。
 
@@ -110,7 +110,7 @@ uv run --project backend msp doctor
 2. 运行 `uv sync --project backend --inexact --extra video`。
 3. 安装 [Node.js](https://nodejs.org) 22.12 或更新版本，然后在项目文件夹里打开一个新的终端。
 4. Windows 上运行 `npm.cmd ci --prefix remotion`，Mac 和 Linux 上运行 `npm ci --prefix remotion`。
-5. 保持联网，重新启动程序：`uv run --project backend msp serve`。这次启动会把视频预览加到页面里，要多等一会儿。
+5. 保持联网，重新启动程序：`uv run --project backend msp serve`。这次启动会把视频预览加到页面里，要多等一会儿。如果 Windows 拦住 `msp.exe`，请照[快速开始](#快速开始)里的办法换命令。
 
 ### ffmpeg 和 poppler
 
@@ -180,10 +180,10 @@ uv run --project backend msp doctor
 1. 打开[最新版本的发布页](https://github.com/EquipWorks/morning-star-praise/releases/latest)，下载 `morning-star-praise-….zip` 这个文件。不要下载那里的 “Source code (zip)”，也不要用仓库页的 **Code → Download ZIP**，这两种里面的网页还没有做好。
 2. 解压到新文件夹，不要覆盖旧的，否则程序可能发现不了视频组件需要更新。**旧文件夹先留着，等文件复制完、新程序也能打开，再删。**
 3. 先做完浏览器里还没做完的内容，改过的视频也先生成：**没保存的修改会在更新时丢失。** 然后停止程序，把旧文件夹里的这些内容（如果有）复制到新文件夹的相同位置：
-   - `backend/.env`、`backend/agent_output` 和 `backend/uploads`
-   - `backend/output`。新程序启动时，会删除里面一小时以前的成品，只留下诗歌库和视频草稿用到的，**其他请先另存到别处。**
+   - `backend/.env` 和 `backend/agent_output`
+   - `backend/output` 和 `backend/uploads`。新程序启动时，会删除一小时以前的成品，以及一周以前上传的乐谱和图片，只留下诗歌库和视频草稿用到的，**其他请先另存到别处。**
    - 你自己上传的背景，也就是 `backend/data/backgrounds/defaults` 里以 `custom_` 开头的文件。你取的名称和标签不会一起复制。
-4. 在新文件夹里打开终端。**先看下表有没有你的情况，在这个终端里做完再启动。** 然后用[同一条命令](#快速开始)启动。
+4. 在新文件夹里打开终端。**先看下表，凡是符合你情况的行，都在这个终端里做完再启动，** 例如既用 `praise.sh` 又做视频，两行都要做。然后用[同一条命令](#快速开始)启动。新文件夹第一次启动需要联网。
 
 0.4.0 是第一个正式发布的版本。在它之前就用过本程序的话，还要看表格下面的几条。
 
@@ -193,7 +193,7 @@ uv run --project backend msp doctor
 | 用到[上面表格](#按需添加功能)里的功能 | 把对应的 `uv sync` 命令再运行一次，新文件夹里还没有这些组件。“较难识别的扫描谱”还会重新下载模型文件。 |
 | 制作视频 | 再做一遍[添加歌词视频](#添加歌词视频)的第 2 到 4 步，用 `git pull` 更新的也要做。启动程序时保持联网。 |
 | AI agent 使用 MCP | 它的 `uv sync` 命令也要运行，否则 `msp mcp` 会立即退出。如果换了新文件夹，还要在 agent 的 MCP 设置里改路径。 |
-| 用 `git` 更新 | 如果留在 Python 3.13，请先看本表第一行。不做第 1 到 3 步，改为：像第 3 步那样先做完没做完的内容，停止程序，再运行 `git pull`。不用复制文件。再运行一次你用到的 `uv sync` 命令：Python 版本变了，uv 会重新建立 `backend/.venv`，里面没有可选组件。 |
+| 用 `git` 更新 | 如果留在 Python 3.13，请先看本表第一行。不做第 1 到 3 步，改为：像第 3 步那样先做完没做完的内容，停止程序，再运行 `git pull`。不用复制文件。再运行一次你用到的 `uv sync` 命令：Python 版本变了，uv 会重新建立 `backend/.venv`，里面没有可选组件。最后用[同一条命令](#快速开始)启动。 |
 | 自己装过 `homr`、Verovio、CairoSVG 或 PaddleOCR | 请重新安装。换了新文件夹，它们都会丢失；换了 Python，除了 `homr` 也都会丢失。缺少 Verovio 或 CairoSVG 时，“扒谱”会改为截取原图，页面上不会提示。 |
 | 使用 `praise.sh` | 运行 `uv sync --project backend --inexact --extra all` 和 `npm ci --prefix frontend`。然后启动 `./praise.sh`，不用做第 4 步。 |
 | 使用 Mac 服务 | 先停止它。运行你用到的 `uv sync` 命令（只做幻灯片时运行 `uv sync --project backend --inexact`）、`npm ci --prefix remotion` 和 `npm ci --prefix frontend`。换了新文件夹，要运行它的 `install`，用 `restart` 启动的仍是旧文件夹。用 `git pull` 更新的，运行 `restart`。不用做第 4 步。 |

@@ -57,7 +57,7 @@ Works on Windows, macOS, and Linux ([what we tested](#what-we-tested)).
 uv run --project backend msp serve
 ```
 
-Some Windows computers block `msp.exe`, because the file is not signed. Then use `uv run --project backend python -m app.cli serve` instead. For the other commands here, also write `python -m app.cli` in place of `msp`.
+Some Windows computers block `msp.exe`. Then use `uv run --project backend python -m app.cli serve` instead. For the other commands here, also write `python -m app.cli` in place of `msp`.
 
 Your browser opens [localhost:8000](http://localhost:8000). The app opens in Chinese: choose **EN** at the bottom of the page. The first start needs the internet to get Python and about 60 MB of packages; later starts take a few seconds and work without the internet. Press `Ctrl+C` to stop. To start the app again, run the same command.
 
@@ -110,7 +110,7 @@ You do not need to download the app again. In a terminal in the project folder:
 2. Run `uv sync --project backend --inexact --extra video`.
 3. Install [Node.js](https://nodejs.org) 22.12 or newer, then open a new terminal in the project folder.
 4. On Windows, run `npm.cmd ci --prefix remotion`. On Mac and Linux, run `npm ci --prefix remotion`.
-5. Stay connected to the internet and start the app again: `uv run --project backend msp serve`. This start adds the video preview to the pages, so it takes longer.
+5. Stay connected to the internet and start the app again: `uv run --project backend msp serve`. This start adds the video preview to the pages, so it takes longer. If Windows blocks `msp.exe`, change the command [as in Quick start](#quick-start).
 
 ### ffmpeg and poppler
 
@@ -180,10 +180,10 @@ If you use `git`, see the `git` line in the table below.
 1. Open the [latest release](https://github.com/EquipWorks/morning-star-praise/releases/latest) and download the file `morning-star-praise-….zip`. Do not take "Source code (zip)" there, or **Code → Download ZIP** on the repository page: the web pages in those are not built yet.
 2. Unzip it into a new folder, not over the old one. Otherwise the app may not notice that the video part must be updated. **Keep the old folder until you have copied your files and the new app opens.**
 3. Finish what is still open in the browser, and create the videos you have changed: **changes that are not saved are lost in the update.** Then stop the app. Copy these from the old folder to the same place in the new one, if they exist:
-   - `backend/.env`, `backend/agent_output`, and `backend/uploads`
-   - `backend/output`. The new app deletes files in it older than one hour when it starts, unless the Songs Library or a video draft uses them: **save the others somewhere else first.**
+   - `backend/.env` and `backend/agent_output`
+   - `backend/output` and `backend/uploads`. When the new app starts, it deletes results older than one hour, and uploaded scores and pictures older than one week, unless the Songs Library or a video draft uses them: **save the others somewhere else first.**
    - your own backgrounds: the files starting with `custom_` in `backend/data/backgrounds/defaults`. The names and tags you gave them are not copied.
-4. Open a terminal in the new folder. **First look for your case in the table below, and do what it says in this terminal.** Then start the app with the [same command](#quick-start) as before.
+4. Open a terminal in the new folder. **First look at the table below, and do every line that fits you in this terminal,** for example both `praise.sh` and videos. Then start the app with the [same command](#quick-start) as before. The first start in a new folder needs the internet.
 
 0.4.0 is the first release. If you used the app before it, also read the list below the table.
 
@@ -193,7 +193,7 @@ If you use `git`, see the `git` line in the table below.
 | You use parts from the [table above](#add-what-you-need) | Run their `uv sync` commands again. The new folder does not have them yet. "Harder scans" also downloads its model files again. |
 | You make videos | Do steps 2 to 4 of [Add lyric videos](#add-lyric-videos) again, also after `git pull`. Stay connected to the internet when you start the app. |
 | Your AI agent uses MCP | Run its `uv sync` command too, or `msp mcp` stops at once. In the MCP settings of your agent, change the path if the folder is new. |
-| You update with `git` | If you stay on Python 3.13, read the first line of this table first. Instead of steps 1 to 3, finish your open work as in step 3, stop the app, and run `git pull`. You do not need to copy anything. Then run your `uv sync` commands again: when Python changes, uv makes `backend/.venv` anew, without the optional parts. |
+| You update with `git` | If you stay on Python 3.13, read the first line of this table first. Instead of steps 1 to 3, finish your open work as in step 3, stop the app, and run `git pull`. You do not need to copy anything. Then run your `uv sync` commands again: when Python changes, uv makes `backend/.venv` anew, without the optional parts. Then start the app with the [same command](#quick-start). |
 | You installed `homr`, Verovio, CairoSVG, or PaddleOCR yourself | Install them again: all are lost in a new folder, and all but `homr` when Python changes. Without Verovio or CairoSVG, Rebuild crops the original scan and does not tell you. |
 | You use `praise.sh` | Run `uv sync --project backend --inexact --extra all` and `npm ci --prefix frontend`. Then start `./praise.sh` instead of step 4. |
 | You use the Mac service | Stop it first. Run your `uv sync` commands (for slides only, `uv sync --project backend --inexact`), `npm ci --prefix remotion`, and `npm ci --prefix frontend`. In a new folder, run its `install`: `restart` would start the old folder. After `git pull`, run `restart`. Skip step 4. |
