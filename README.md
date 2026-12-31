@@ -92,7 +92,7 @@ If PowerShell says that running scripts is disabled, use `npm.cmd` in place of `
 - **Mac:** use macOS 14 or newer for the optional parts.
 - **Mac with an Intel processor, "Harder scans":** this needs Python 3.13. First run `uv python pin --project backend 3.13`, then the `uv sync` commands for all the parts you use.
 - **Mac with an Intel processor, AI and MCP:** both parts need `cryptography`, which has no ready-made version for these Macs. Your Mac has to build it, so first install Rust, OpenSSL, and Apple's command line tools, [as described here](https://cryptography.io/en/latest/installation/#building-cryptography-on-macos).
-- **Windows, sheet music:** the path of the app folder, including your user name, must have no Chinese, Korean, or accented letters. Spaces are fine. Otherwise cropping cannot open the pictures and says "No staff systems detected". Slides work in any folder.
+- **Windows, sheet music:** the path of the app folder, including your user name, must have no Chinese, Japanese, Korean, or other non-English letters (such as é or ü). Spaces are fine. Otherwise cropping cannot open the pictures and says "No staff systems detected". Slides work in any folder.
 
 To see which parts are ready on your computer and what the others still need, run:
 
@@ -165,15 +165,17 @@ So a computer sold with 24 GB gets the 9B model, and one with 32 GB gets Qwen3.8
 
 ## Updating
 
+If you use `git`, see the `git` line in the table below.
+
 1. Download the new [release ZIP](#quick-start).
-2. Unzip it into a new folder, not over the old one. Otherwise the app may not notice that the video part must be updated.
+2. Unzip it into a new folder, not over the old one. Otherwise the app may not notice that the video part must be updated. **Keep the old folder until you have copied your files and the new app opens.**
 3. Finish any open draft: it is only in the browser tab where you made it. Stop the app. Copy these from the old folder to the same place in the new one, if they exist:
    - `backend/.env`, `backend/agent_output`, and `backend/uploads`
    - `backend/output`. The new app deletes files in it older than one hour when it starts, unless the Songs Library or a video draft uses them: **save the others somewhere else first.**
    - your own backgrounds: the files starting with `custom_` in `backend/data/backgrounds/defaults`. The names and tags you gave them are not copied.
-4. Open a terminal in the new folder and start the app with the [same command](#quick-start) as before.
+4. **First look for your case in the table below, and do what it says.** Then open a terminal in the new folder and start the app with the [same command](#quick-start) as before.
 
-**Keep the old folder until the new app opens and you have checked your files.** If your old version is older than 0.4.0, also read the list below the table. If a line in the table fits you, do that before step 4:
+If your old version is older than 0.4.0, also read the list below the table.
 
 | Your case | What to do |
 |---|---|
