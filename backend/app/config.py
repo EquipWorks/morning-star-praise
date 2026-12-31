@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Leo Song
 import os
+import tomllib
 from functools import cached_property
 from pathlib import Path
 
@@ -38,6 +39,7 @@ def _provider(key: str, default: str) -> str:
 
 class Settings:
     APP_NAME = "晨星赞美 · Morning Star Praise"
+    VERSION = tomllib.loads((BASE_DIR / "pyproject.toml").read_text(encoding="utf-8"))["project"]["version"]
     # No login protects the API, so it only listens on this computer unless
     # the owner opts in to sharing it on the network.
     BACKEND_HOST = get_secret("BACKEND_HOST", "127.0.0.1")
