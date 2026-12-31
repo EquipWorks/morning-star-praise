@@ -349,7 +349,6 @@ export default function VideoEditor({
     if (!plan) return;
     setSubmitting(true);
     setLoadError('');
-    rememberRendering({ title, lyrics });
     try {
       const status = await rerenderWorshipVideo({
         analysisId,
@@ -389,6 +388,7 @@ export default function VideoEditor({
         inputSnapshot: { ...inputSnapshot, [`bgOverrides.${analysisId}`]: bgOverrides },
         libraryId: entryToUpdate('worship-video', { title, lyrics }),
       });
+      rememberRendering({ title, lyrics });
       setJob(status);
       onRendered(status);
       getWorshipPlan(analysisId)

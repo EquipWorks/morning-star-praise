@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
   entryToUpdate, forgetPagePadding, hasUnsavedWork, isSameSong, markUnsaved, readLibraryEntry,
-  rememberRendered, rememberRendering, rememberSaved, restorePageSnapshot, takePageSnapshot,
+  rememberConverted, rememberRendered, rememberRendering, rememberSaved, restorePageSnapshot, takePageSnapshot,
   wouldLoseWork, writeLibraryEntry,
 } from '../src/utils/pageSnapshot.ts';
 import { analyzedFromPlan } from '../src/utils/worshipPlan.ts';
@@ -44,9 +44,18 @@ test('the next song typed over the last one does not replace it in the library',
   assert.equal(entryToUpdate('lyrics', { title: 'Holy', lyrics: 'Holy, holy' }, storage), undefined);
 });
 
+test('a song stays the same one in the other Chinese script', () => {
+  const saved = { title: '奇异恩典', lyrics: '奇异恩典\n何等甘甜' };
+  const storage = tab();
+  restorePageSnapshot('lyrics', saved, storage, 7);
+  rememberConverted('lyrics', saved, '奇異恩典\n何等甘甜甜', storage);
+  assert.equal(entryToUpdate('lyrics', { title: '奇異恩典', lyrics: '奇異恩典\n何等甘甜甜' }, storage), 7);
+});
+
 test('does not ask about a song that was saved, until it is changed', async () => {
   const storage = tab({ 'lyrics.title': GRACE.title, 'lyrics.lyrics': GRACE.lyrics });
   assert.equal(await wouldLoseWork('lyrics', storage), true);
+  assert.equal(await wouldLoseWork('lyrics', tab({ 'lyrics.selectedBgIds': [1] })), false);
   rememberSaved('lyrics', 7, takePageSnapshot('lyrics', storage), GRACE, storage);
   assert.equal(await wouldLoseWork('lyrics', storage), false);
   storage.setItem('lyrics.composer', '"John Newton"');

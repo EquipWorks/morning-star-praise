@@ -265,15 +265,21 @@ export default function WordLyricsPage() {
       clearWordLyricsDraft();
       return;
     }
-    saveWordLyricsDraft({
-      title: result.title_zh,
-      titleEn: result.title_en,
-      collectionZh: result.collection_zh,
-      collectionEn: result.collection_en,
-      primaryLyrics: formatted.primary,
-      secondaryLyrics: formatted.secondary,
-      combinedLyrics: formatted.combined,
-    });
+    try {
+      saveWordLyricsDraft({
+        title: result.title_zh,
+        titleEn: result.title_en,
+        collectionZh: result.collection_zh,
+        collectionEn: result.collection_en,
+        primaryLyrics: formatted.primary,
+        secondaryLyrics: formatted.secondary,
+        combinedLyrics: formatted.combined,
+      });
+    } catch {
+      // The browser's storage is full. The song before must not fill the other
+      // pages; sending this one says what to do.
+      clearWordLyricsDraft();
+    }
   }, [result, formatted]);
 
   const handleClearCurrentContent = () => {

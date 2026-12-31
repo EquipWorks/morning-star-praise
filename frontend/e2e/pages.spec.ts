@@ -68,6 +68,27 @@ test('reads a score of two pages, each verse with music from its own page', asyn
   await page.getByPlaceholder('Song title...').fill('Score');
   await button(page, 'Generate PPT').click();
   await downloadSlides(page);
+
+  // The first verse again at the end, and new slides from that.
+  const words = page.locator('textarea').first();
+  await words.fill(`${await words.inputValue()}\n\nWords of the first page`);
+  await page.getByRole('button', { name: /^Re-parse/ }).click();
+  await expect(page.getByText(/^5\. /)).toHaveText('5. Words of the first page');
+  await expect.poll(() => music.last().evaluate((image) => (image as HTMLImageElement).naturalWidth))
+    .toBeLessThanOrEqual(1000);
+  await button(page, 'Generate PPT').click();
+  await downloadSlides(page);
+});
+
+test('a score that is added after the slides is part of the saved song', async ({ page }) => {
+  await makeSlides(page, 'Song with score', 'First line');
+  const made = page.waitForRequest('**/api/ppt/generate');
+  await page.locator('input[accept*=pdf]').setInputFiles({
+    name: 'score.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF'),
+  });
+  const sent = (await made).postDataJSON();
+  expect(sent.sheet_session_id).toBeTruthy();
+  expect(sent.input_snapshot.sheetSession).toBe(sent.sheet_session_id);
 });
 
 test('a reopened song is updated, or saved as a second one on request', async ({ page }) => {
@@ -75,8 +96,9 @@ test('a reopened song is updated, or saved as a second one on request', async ({
   const songs = page.getByRole('heading', { name: 'Library song' });
   const reopen = async () => {
     await page.goto('/songs');
-    await button(page, t.songs.resume).and(
-      page.locator('div', { has: songs }).getByRole('button')).first().click();
+    // Other tests add their songs to the same list.
+    await songs.first().locator('xpath=ancestor::div[.//button][1]')
+      .getByRole('button', { name: t.songs.resume }).click();
     await expect(button(page, t.lyrics.regenerateSlides).or(button(page, t.lyrics.generatePpt))
       .first()).toBeVisible();
   };

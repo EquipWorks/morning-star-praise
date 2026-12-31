@@ -71,7 +71,9 @@ function workIn(snapshot: Snapshot): string {
     if (typeof value === 'string') return value.trim() !== '';
     return Array.isArray(value) ? value.length > 0 : Boolean(value);
   });
-  return filled.length ? JSON.stringify(filled.map((name) => [name, snapshot[name]])) : '';
+  // Backgrounds alone are quickly chosen again.
+  return filled.some((name) => name !== 'selectedBgIds')
+    ? JSON.stringify(filled.map((name) => [name, snapshot[name]])) : '';
 }
 
 const workOf = (page: SourcePage, storage: Storage) => workIn(takePageSnapshot(page, storage));
@@ -145,6 +147,14 @@ export function entryToUpdate(
 ): number | undefined {
   const entry = readLibraryEntry(page, storage);
   return entry && !entry.asNew && isSameSong(entry, song) ? entry.id : undefined;
+}
+
+/** Traditional and Simplified lyrics have few lines in common, but are one song. */
+export function rememberConverted(
+  page: SourcePage, song: SongText, converted: string, storage: Storage = window.sessionStorage,
+): void {
+  const entry = readLibraryEntry(page, storage);
+  if (entry && isSameSong(entry, song)) writeLibraryEntry(page, { ...entry, lyrics: converted }, storage);
 }
 
 /** The library now has this snapshot of the page. */

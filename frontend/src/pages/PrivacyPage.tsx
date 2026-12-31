@@ -57,13 +57,13 @@ const PRIVACY_EN: PrivacyContent = {
           </p>
           <ul className="list-disc pl-6 space-y-2">
             <li>
-              <strong className="text-white">AI features</strong> — Translation, reading scores and pictures, and reading text from videos use a model in Ollama unless a cloud provider is chosen, in Settings or in the configuration file. Ollama normally runs on this computer too, but it can be set to another address, and models with “cloud” in their name run on Ollama’s servers. With a cloud provider, the lyrics or pictures of these features are sent to it: OpenAI, Anthropic, Google (Gemini), MiniMax, Alibaba (Qwen) or Zhipu (GLM). With Gemini for pictures, backgrounds you upload and pictures from YouTube videos can also be sent to be adjusted. The terms of that provider apply.
+              <strong className="text-white">AI features</strong> — Translation, reading scores and pictures, and reading text from videos use a model in Ollama unless a cloud provider is chosen, in Settings or in the configuration file. Ollama normally runs on this computer too, but it can be set to another address, and models with “cloud” in their name run on Ollama’s servers. With a cloud provider, the pictures or lyrics of these features, with the title and author for a translation, are sent to it: OpenAI, Anthropic, Google (Gemini), MiniMax, Alibaba (Qwen) or Zhipu (GLM). With Gemini for pictures, backgrounds you upload and pictures from YouTube videos can also be sent to be adjusted. The terms of that provider apply.
             </li>
             <li>
               <strong className="text-white">YouTube</strong> — When you enter an address, the app gets the title and the subtitles or the video from YouTube. It uses no YouTube account.
             </li>
             <li>
-              <strong className="text-white">Downloads</strong> — Videos use a font from Google Fonts. Speech recognition and music recognition download their models the first time. These downloads do not contain your content.
+              <strong className="text-white">Downloads</strong> — Videos use a font from Google Fonts. Speech recognition and music recognition download their models the first time, and making a video can download a browser for it. These downloads do not contain your content.
             </li>
           </ul>
         </>
@@ -81,7 +81,10 @@ const PRIVACY_EN: PrivacyContent = {
               <strong className="text-white">Finished slides and videos</strong> — Deleted when they are more than one hour old, unless they are in the Songs Library or belong to a video you have not cleared from the video page. Download what you want to keep.
             </li>
             <li>
-              <strong className="text-white">Uploaded scores and pictures</strong> — Deleted when they are more than one week old, unless a song in the Songs Library or an unfinished video needs them. Files left by an interrupted task are deleted after one hour.
+              <strong className="text-white">Uploaded scores and pictures</strong> — Deleted when they are more than one week old, unless a song in the Songs Library needs them. All of them are kept while there is a recording that was not cleared (see below). Files left by an interrupted task are deleted after one hour.
+            </li>
+            <li>
+              <strong className="text-white">Recordings</strong> — Analyzing a recording keeps a copy of it. “Clear current content” on the video page deletes that copy and the video made from it, unless the video is in the Songs Library. Copies from earlier analyses or from a closed tab stay until someone deletes the files on the computer.
             </li>
             <li>
               <strong className="text-white">Backgrounds you add, and slides made by an AI agent</strong> — Kept until someone deletes the files on the computer.
@@ -177,13 +180,13 @@ const PRIVACY_ZH: PrivacyContent = {
           </p>
           <ul className="list-disc pl-6 space-y-2">
             <li>
-              <strong className="text-white">AI 功能</strong> — 翻译、识别乐谱和图片、读取视频里的文字，默认使用 Ollama 里的模型，除非在设置页或配置文件里选择了云端服务商。Ollama 通常也在这台电脑上运行，但可以设为别的地址；名称里带有“cloud”的模型在 Ollama 的服务器上运行。选择云端服务商后，这些功能用到的歌词或图片会发送给它：OpenAI、Anthropic、Google（Gemini）、MiniMax、阿里巴巴（Qwen）或智谱（GLM）。如果用 Gemini 处理图片，您上传的背景图和 YouTube 视频里的画面也可能会发送过去作调整。此时适用该服务商的条款。
+              <strong className="text-white">AI 功能</strong> — 翻译、识别乐谱和图片、读取视频里的文字，默认使用 Ollama 里的模型，除非在设置页或配置文件里选择了云端服务商。Ollama 通常也在这台电脑上运行，但可以设为别的地址；名称里带有“cloud”的模型在 Ollama 的服务器上运行。选择云端服务商后，这些功能用到的图片或歌词（翻译时还有标题和作者）会发送给它：OpenAI、Anthropic、Google（Gemini）、MiniMax、阿里巴巴（Qwen）或智谱（GLM）。如果用 Gemini 处理图片，您上传的背景图和 YouTube 视频里的画面也可能会发送过去作调整。此时适用该服务商的条款。
             </li>
             <li>
               <strong className="text-white">YouTube</strong> — 您输入网址后，应用会从 YouTube 获取标题，以及字幕或视频。不会使用任何 YouTube 账户。
             </li>
             <li>
-              <strong className="text-white">下载</strong> — 视频使用 Google Fonts 的一种字体。语音识别和乐谱识别第一次使用时会下载模型。这些下载不包含您的内容。
+              <strong className="text-white">下载</strong> — 视频使用 Google Fonts 的一种字体。语音识别和乐谱识别第一次使用时会下载模型，制作视频时可能会下载所需的浏览器。这些下载不包含您的内容。
             </li>
           </ul>
         </>
@@ -201,7 +204,10 @@ const PRIVACY_ZH: PrivacyContent = {
               <strong className="text-white">做好的幻灯片和视频</strong> — 超过一小时就会删除，除非它们在诗歌库里，或属于视频页上还没有清除的视频。想保留的文件请先下载。
             </li>
             <li>
-              <strong className="text-white">上传的乐谱和图片</strong> — 超过一周就会删除，除非诗歌库里的诗歌或未完成的视频还需要它们。任务中断时留下的文件，超过一小时就会删除。
+              <strong className="text-white">上传的乐谱和图片</strong> — 超过一周就会删除，除非诗歌库里的诗歌还需要它们。只要还有没清除的录音（见下一条），这些文件就全部保留。任务中断时留下的文件，超过一小时就会删除。
+            </li>
+            <li>
+              <strong className="text-white">录音</strong> — 分析录音时会保存一份副本。在视频页点击“清除当前内容”，会删除这份副本和用它制作的视频，除非视频在诗歌库里。以前分析留下的副本，或关闭标签页后留下的副本，会一直保留，直到有人在电脑上删除这些文件。
             </li>
             <li>
               <strong className="text-white">您添加的背景，以及 AI 代理制作的幻灯片</strong> — 一直保留，直到有人在电脑上删除这些文件。

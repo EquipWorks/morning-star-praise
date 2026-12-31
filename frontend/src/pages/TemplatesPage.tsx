@@ -65,6 +65,7 @@ export default function TemplatesPage() {
   // One-shot draft seeding — re-syncing on reader updates would stomp the
   // user's in-progress edits every time a sibling tab fires a storage event.
   const [templateDraft, setTemplateDraft] = useState<TemplateDefaults>(() => template);
+  const [backdropChosen, setBackdropChosen] = useState(false);
   const [llmDraft, setLLMDraft] = useState<LLMSettings>(() => llmSettings);
   const [status, setStatus] = useState<LLMStatusResponse | null>(null);
   const [ollama, setOllama] = useState<OllamaModels | null>(null);
@@ -88,7 +89,7 @@ export default function TemplatesPage() {
 
   const handleResetAll = () => {
     if (!window.confirm(t.resetConfirm)) return;
-    if (template.paddingStyle !== FACTORY_TEMPLATE_DEFAULTS.paddingStyle) forgetPagePadding();
+    forgetPagePadding();
     resetTemplate();
     resetLLM();
     forgetCapabilities();
@@ -105,9 +106,14 @@ export default function TemplatesPage() {
 
       <TemplateDefaultsSection
         draft={templateDraft}
-        setField={setTpl}
+        setField={(key, value) => {
+          setTpl(key, value);
+          // Also when it is the one in use: a reopened song can have the other one.
+          if (key === 'paddingStyle') setBackdropChosen(true);
+        }}
         onSave={() => {
-          if (templateDraft.paddingStyle !== template.paddingStyle) forgetPagePadding();
+          if (backdropChosen) forgetPagePadding();
+          setBackdropChosen(false);
           saveTemplate(templateDraft);
         }}
         labels={t}

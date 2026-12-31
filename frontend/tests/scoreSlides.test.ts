@@ -48,8 +48,27 @@ test('edited text keeps the page and the pairs of its verse', () => {
 });
 
 test('text that was not sorted into verses keeps its pages too', () => {
-  const read = { verses: null, pageTexts: ['one\ntwo\n\nchorus', 'three\n\nchorus'] };
-  assert.deepEqual(scoreFromText('one\ntwo!\n\nchorus\n\nthree\n\nchorus', read).pageTexts,
-    ['one\ntwo!\n\nchorus', 'three\n\nchorus']);
-  assert.deepEqual(scoreFromText('new', { verses: null, pageTexts: [] }).pageTexts, ['new']);
+  const read = { verses: null, pageTexts: [{ page: 1, text: 'one\ntwo\n\nchorus' }, { page: 2, text: 'three\n\nchorus' }] };
+  const pages = (text: string) => scoreFromText(text, read).pageTexts.map(({ page, text }) => [page, text]);
+  assert.deepEqual(pages('one\ntwo!\n\nchorus\n\nthree\n\nchorus'), [[1, 'one\ntwo!\n\nchorus'], [2, 'three\n\nchorus']]);
+  assert.deepEqual(pages('one\n\nthree\n\none'), [[1, 'one'], [2, 'three'], [1, 'one']]);
+  assert.deepEqual(scoreFromText('new', { verses: null, pageTexts: [] }).pageTexts, [{ text: 'new' }]);
+});
+
+test('edited text keeps its order, and each part the music it had', () => {
+  const after = (text: string, music: ReturnType<typeof rows>, ...verses: ScoreVerse[]) =>
+    shown(scoreFromText(text, { pageTexts: [], verses }).verses!, music);
+  const [a, b] = [verse(1, 'a', 'b'), verse(2, 'c', 'd')];
+  // A verse sung again at the end.
+  assert.deepEqual(after('a\nb\n\nc\nd\n\na\nb', rows(2, 2), a, b),
+    ['a@p1r1', 'b@p1r2', 'c@p2r1', 'd@p2r2', 'a@p1r1', 'b@p1r2']);
+  // Two verses that changed places.
+  assert.deepEqual(after('c\nd\n\na\nb', rows(2, 2), a, b), ['c@p2r1', 'd@p2r2', 'a@p1r1', 'b@p1r2']);
+  // One verse deleted, the other one split.
+  assert.deepEqual(after('a\n\nb', rows(2, 2), a, b), ['a@p1r1', 'b@p1r2']);
+  // The chorus of a song that is written out over one page.
+  assert.deepEqual(after('a\nb\n\nx\n\na\nb\n\nx', rows(3), a, verse(1, 'x')),
+    ['a@p1r1', 'b@p1r2', 'x@p1r3', 'a@p1r1', 'b@p1r2', 'x@p1r3']);
+  // New words only: the place in the text decides.
+  assert.deepEqual(after('a\nb\n\nnew', rows(2, 1), a, verse(2, 'c')), ['a@p1r1', 'b@p1r2', 'new@p2r1']);
 });

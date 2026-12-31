@@ -23,7 +23,7 @@ import {
   type FrameInfo,
 } from '../api/client';
 import type { SlideData } from '../types';
-import { songLyrics, writeLibraryEntry } from '../utils/pageSnapshot';
+import { rememberConverted, songLyrics, writeLibraryEntry } from '../utils/pageSnapshot';
 
 type Mode = 'lyrics' | 'frames';
 
@@ -197,6 +197,7 @@ export default function YouTubePage() {
       const target = newLang === 'zh-hans' ? 'simplified' : 'traditional';
       try {
         const converted = await convertChinese(lyrics, target);
+        rememberConverted('youtube', { title, lyrics }, converted);
         setLyrics(converted);
         if (slides.length > 0) {
           const parsed = await parseLyrics(converted, newLang, maxLines, 0, maxWidth);

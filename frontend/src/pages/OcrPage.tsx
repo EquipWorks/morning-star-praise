@@ -177,6 +177,9 @@ export default function OcrPage() {
       if (layOutIdRef.current !== id) return;
       setSlides(next);
       setSheetCrops(crops);
+      // The last result does not show these slides. Without it, the page offers to make them.
+      setPreview([]);
+      setFilename('');
     };
     setSheetAnalyzing(session !== null);
     try {
@@ -193,12 +196,14 @@ export default function OcrPage() {
         commit(made.map((slide) => ({ text: slide.text })), crops.length ? made.map((slide) => slide.row) : []);
         return;
       }
-      const parsed = await Promise.all(text.pageTexts.map(async (page) =>
+      const parsed = await Promise.all(text.pageTexts.map(async ({ text: page }) =>
         (page.trim() ? (await parseLyrics(page, lang, maxLines, 0, maxWidth)).slides : [])));
-      const slidePages = parsed.flatMap((page, i) => page.map(() => i + 1));
+      const slidePages = parsed.flatMap((page, i) => page.map(() => text.pageTexts[i].page));
       commit(parsed.flat(), []);
       if (session && slidePages.length > 0) {
-        const found = await analyzeSheet(session, { slidePages }, mode).catch(() => null);
+        const known = slidePages.filter((page) => page !== undefined);
+        const wanted = known.length === slidePages.length ? { slidePages: known } : { count: slidePages.length };
+        const found = await analyzeSheet(session, wanted, mode).catch(() => null);
         commit(parsed.flat(), found?.crops.some(Boolean) ? found.crops : []);
       }
     } finally {
@@ -207,10 +212,14 @@ export default function OcrPage() {
   };
 
   /** What was read from the score, in the chosen language. */
-  const readScore = (filter: LangFilter): ScoreText => ({
-    verses: structuredVerses && filterVerses(structuredVerses, filter),
-    // Work saved by an earlier version has the whole text only.
-    pageTexts: (pageTexts.length ? pageTexts : [rawLyrics]).map((page) => applyLangFilter(page, filter)),
+  const readScore = (
+    filter: LangFilter, verses = structuredVerses, texts = pageTexts, whole = rawLyrics,
+  ): ScoreText => ({
+    verses: verses && filterVerses(verses, filter),
+    // A single picture, and work saved by an earlier version, have the whole text only.
+    pageTexts: texts.length
+      ? texts.map((text, i) => ({ text: applyLangFilter(text, filter), page: i + 1 }))
+      : [{ text: applyLangFilter(whole, filter) }],
   });
 
   /** The words in the text box, with the pages they came from. */
@@ -272,11 +281,9 @@ export default function OcrPage() {
       setPageTexts(data.page_lyrics);
       const session = sheetUploadResult?.session_id ?? null;
       setSheetSession(session);
-      await layOut({
-        verses: allVerses && filterVerses(allVerses, langFilter),
-        pageTexts: (data.page_lyrics.length ? data.page_lyrics : [data.lyrics])
-          .map((page) => applyLangFilter(page, langFilter)),
-      }, data.language, session, sheetMode, null);
+      await layOut(
+        readScore(langFilter, allVerses, data.page_lyrics, data.lyrics),
+        data.language, session, sheetMode, null);
     } catch (err: unknown) {
       setError(getApiErrorDetail(err) || 'OCR extraction failed');
     } finally {
@@ -324,7 +331,7 @@ export default function OcrPage() {
   const handleReparse = async () => {
     if (!lyrics.trim()) return;
     // Without the score, the page splits the text by the limits chosen below.
-    await layOut(sheetSession ? currentScore() : { verses: null, pageTexts: [withoutLabels(lyrics)] }, language)
+    await layOut(sheetSession ? currentScore() : { verses: null, pageTexts: [{ text: withoutLabels(lyrics) }] }, language)
       .catch(() => setError('Failed to parse lyrics'));
   };
 

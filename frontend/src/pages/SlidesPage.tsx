@@ -27,7 +27,7 @@ import { usePersistedState } from '../hooks/usePersistedState';
 import { useTemplateDefaults } from '../hooks/useTemplateDefaults';
 import { useUsageTracker } from '../hooks/useUsageTracker';
 import type { SlideData } from '../types';
-import { writeLibraryEntry } from '../utils/pageSnapshot';
+import { rememberConverted, writeLibraryEntry } from '../utils/pageSnapshot';
 import {
   consumeSlidesHandoff,
   currentWordDraftSignature,
@@ -50,6 +50,8 @@ The hour I first believed`;
 // it splits verses, expands Chinese clauses progressively at middle punctuation
 // to match the secondary line count, then interleaves/stacks and chunks in one
 // pass — guaranteeing max_lines is respected and pairing stays aligned.
+
+interface Score { session: string | null; filename: string; crops: SheetCrop[] }
 
 export default function SlidesPage() {
   const [uiLanguage] = useUILanguage();
@@ -210,12 +212,13 @@ export default function SlidesPage() {
       setSheetAnalyzing(true);
       try {
         const result = await analyzeSheet(uploaded.session_id, { count: chunkCount });
-        setSheetCrops(result.crops.filter((crop) => crop !== null));
+        const crops = result.crops.filter((crop) => crop !== null);
+        setSheetCrops(crops);
         // If a PPT was already generated, re-run generation so the new PPT
         // includes the sheet crops — otherwise users stare at an outdated
         // preview and have to hunt for "Re-parse" themselves.
         if (result.crops.length > 0 && preview.length > 0 && title.trim()) {
-          setTimeout(() => void handleRegenerate(), 0);
+          void handleRegenerate({ session: uploaded.session_id, filename: uploaded.filename, crops });
         }
       } finally {
         setSheetAnalyzing(false);
@@ -264,6 +267,11 @@ export default function SlidesPage() {
     return parsed;
   };
 
+  const showConverted = (converted: string) => {
+    rememberConverted('lyrics', { title, lyrics }, converted);
+    setLyrics(converted);
+  };
+
   /** Lyrics in the chosen script. If the user pasted 繁體 but selected 简体 (or
    *  vice versa), convert first so the slides render in it. opencc is a no-op
    *  when the input is already in the target variant. */
@@ -271,7 +279,7 @@ export default function SlidesPage() {
     const converted = isInputChinese()
       ? await convertChinese(lyrics, language === 'zh-hans' ? 'simplified' : 'traditional')
       : lyrics;
-    if (converted !== lyrics) setLyrics(converted);
+    if (converted !== lyrics) showConverted(converted);
     return converted;
   };
 
@@ -285,8 +293,11 @@ export default function SlidesPage() {
     }
   };
 
-  /** `lyricsNow` and `slidesNow`: the page may not show them yet. */
-  const makeSlides = async (lyricsNow: string, slidesNow: SlideData[]) => {
+  /** The page may not show what it is given here yet. */
+  const makeSlides = async (
+    lyricsNow: string, slidesNow: SlideData[],
+    sheet: Score = { session: sheetSession, filename: sheetFilename, crops: sheetCrops },
+  ) => {
     const result = await generatePPT(
       title,
       slidesNow,
@@ -298,10 +309,10 @@ export default function SlidesPage() {
       secondaryFontSize ?? undefined,
       lineSpacing ?? undefined,
       paddingStyle,
-      sheetSession && sheetCrops.length > 0
+      sheet.session && sheet.crops.length > 0
         ? {
-            sessionId: sheetSession,
-            cropNames: sheetCrops.map((c) => c.filename),
+            sessionId: sheet.session,
+            cropNames: sheet.crops.map((c) => c.filename),
           }
         : undefined,
       { titleEn, collectionZh, collectionEn },
@@ -310,7 +321,8 @@ export default function SlidesPage() {
         fields: {
           titleEn, collectionZh, collectionEn, composer, lyrics: lyricsNow, slides: slidesNow,
           addTranslation, translatedLyrics, bilingualMode, maxLines, maxSlides, maxWidth,
-          showPageNumbers, selectedBgIds, sheetSession, sheetFilename, sheetCrops,
+          showPageNumbers, selectedBgIds,
+          sheetSession: sheet.session, sheetFilename: sheet.filename, sheetCrops: sheet.crops,
         },
       },
     );
@@ -339,12 +351,12 @@ export default function SlidesPage() {
     }
   };
 
-  const handleRegenerate = async () => {
+  const handleRegenerate = async (sheet?: Score) => {
     setLoading(true);
     setError('');
     try {
       const primaryText = await lyricsInScript();
-      await makeSlides(primaryText, await parse(primaryText));
+      await makeSlides(primaryText, await parse(primaryText), sheet);
     } catch {
       setError(tl.errorRegenerate);
     } finally {
@@ -378,7 +390,7 @@ export default function SlidesPage() {
     const target = newLang === 'zh-hans' ? 'simplified' : 'traditional';
     try {
       const converted = await convertChinese(lyrics, target);
-      setLyrics(converted);
+      showConverted(converted);
       if (slides.length > 0) await parse(converted, newLang);
     } catch {
       setError(tl.errorConvert);
@@ -643,7 +655,7 @@ export default function SlidesPage() {
             </button>
           ) : (
             <button
-              onClick={handleRegenerate}
+              onClick={() => handleRegenerate()}
               disabled={!lyrics.trim() || loading}
               className="bg-amber-600 hover:bg-amber-700 disabled:opacity-50 text-white px-4 py-1.5 rounded-lg text-sm font-medium transition-colors"
             >
