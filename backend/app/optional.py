@@ -15,6 +15,7 @@ import shutil
 import subprocess
 import sys
 from collections.abc import Iterable
+from contextlib import suppress
 from functools import lru_cache
 from importlib.util import find_spec
 from pathlib import Path
@@ -104,6 +105,13 @@ def npm_packages_current(folder: Path) -> bool:
     installed = folder / "node_modules" / ".package-lock.json"
     lock = folder / "package-lock.json"
     return installed.is_file() and installed.stat().st_mtime >= lock.stat().st_mtime
+
+
+def forget_npm_packages(folder: Path) -> None:
+    """Have them installed again: npm can leave its list behind without all of them,
+    for example when two of it ran at the same time."""
+    with suppress(OSError):
+        (folder / "node_modules" / ".package-lock.json").unlink()
 
 
 def video_installed(remotion: Path) -> bool:

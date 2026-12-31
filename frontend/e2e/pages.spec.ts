@@ -1090,6 +1090,9 @@ test.describe('pages without the video part', () => {
       await button(page, name).click();
       await expect(page.getByText(UI_TEXT[language].featureNotice.noPreview)).toBeVisible();
       await expect(page.getByText(UI_TEXT[language].featureNotice.noPreviewHere)).toBeVisible();
+      await expect(page.getByText(UI_TEXT[language].featureNotice.noPreviewAgain)).toBeVisible();
+      await expect(page.getByText('npm.cmd ci --prefix frontend', { exact: true })).toBeVisible();
+      await expect(page.getByText('npm ci --prefix frontend', { exact: true })).toBeVisible();
     }
     // The other pages work, so they say nothing.
     await page.goto('/slides');
