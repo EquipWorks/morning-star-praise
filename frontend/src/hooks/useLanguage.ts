@@ -586,7 +586,7 @@ export const UI_TEXT: Record<UILanguage, TextDict> = {
       analyzedHint: (n) => `✓ 已分析 — ${n} 张 slide（按音频顺序）。可重新分析`,
       analyzedDoubtfulHint: (n) => `已分析 — ${n} 张 slide，请先核对下方提示。可重新分析`,
       doubts: {
-        title: '请核对：这次分析有不确定的地方',
+        title: '请核对：上次分析有不确定的地方',
         missing: (stanza, firstLine) => `第 ${stanza} 段“${firstLine}”没有出现在任何一张 slide 上。如果录音里没有唱这一段，就不用处理。`,
         weak: (slides) => `第 ${slides} 张 slide 的歌词与录音只有少部分吻合。请听一听，那里唱的是不是这些歌词。`,
         allWeak: '所有 slide 的歌词与录音都只有少部分吻合。请逐张听一听，那里唱的是不是这些歌词。',
@@ -920,7 +920,7 @@ export const UI_TEXT: Record<UILanguage, TextDict> = {
         `✓ Analyzed — ${n} slides in audio order. Re-run to update`,
       analyzedDoubtfulHint: (n) => `Analyzed — ${n} slides. Please check the notes below. Re-run to update`,
       doubts: {
-        title: 'Please check: this analysis is not certain',
+        title: 'Please check: the last analysis is not certain',
         missing: (stanza, firstLine) => `Stanza ${stanza}, “${firstLine}”, is on no slide. If the recording does not sing it, there is nothing to do.`,
         weak: (slides) => `The lyrics on these slides match the recording only weakly: ${slides}. Please listen whether these words are sung there.`,
         allWeak: 'The lyrics on all slides match the recording only weakly. Please listen to each one and check whether these words are sung there.',

@@ -1192,6 +1192,29 @@ def _found(wanted: list[str] | str, heard: list[str] | str) -> list[bool]:
     return found
 
 
+def _found_in_order(wanted: list[str], heard: list[str]) -> list[bool]:
+    """Like _found, but marks as many words as possible in the order they are
+    sung (the longest common subsequence). _found starts with the longest run,
+    so when a slide has the same lines twice and one word of the first time was
+    misheard, it pairs the second time with the first and misses half."""
+    most = [[0] * (len(heard) + 1) for _ in range(len(wanted) + 1)]
+    for i in range(len(wanted) - 1, -1, -1):
+        for j in range(len(heard) - 1, -1, -1):
+            most[i][j] = (most[i + 1][j + 1] + 1 if wanted[i] == heard[j]
+                          else max(most[i + 1][j], most[i][j + 1]))
+    found = [False] * len(wanted)
+    i = j = 0
+    while i < len(wanted) and j < len(heard):
+        if wanted[i] == heard[j]:
+            found[i] = True
+            i, j = i + 1, j + 1
+        elif most[i + 1][j] >= most[i][j + 1]:
+            i += 1
+        else:
+            j += 1
+    return found
+
+
 def _compare_with_heard(texts: list[str], heard: str) -> tuple[bool, list[tuple[int, bool]]]:
     """Whether the texts fit what was heard, and for each of their words the
     index of its text and whether it was heard.
@@ -1212,6 +1235,9 @@ def _compare_with_heard(texts: list[str], heard: str) -> tuple[bool, list[tuple[
         found = _found(units, heard_units)
         share = sum(found) / len(units)
         fits = share >= _WEAK_WORDS
+        # Only for the words in a row. In the share, it brings lyrics of another
+        # song up to 0.29, and a higher limit reports slides that are right.
+        found = _found_in_order(units, heard_units)
         if not fits and k == 1:
             letters = _found("".join(words), "".join(heard_words))
             if sum(letters) / len(letters) >= _WEAK_LETTERS:

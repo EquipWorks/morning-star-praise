@@ -97,6 +97,30 @@ VERSE_4 = "When we have been there ten thousand years\nbright shining as the sun
 LONG_1 = VERSE_1 + "\nI once was lost but now am found\nwas blind but now I see"
 
 
+STORY = "This is my story this is my song\nPraising my Savior all the day long"
+ZH_STORY = "這是我信息或講或唱\n讚美我救主晝夜歡暢"
+
+
+@pytest.mark.parametrize("verses, half, misheard", [
+    ((LONG_1, VERSE_2), STORY, STORY.replace("long", "wrong")),
+    ((ZH_VERSE, "奇異恩典何等甘甜，我罪已得赦免，\n前我失喪今被尋回，瞎眼今得看見。"),
+     ZH_STORY, ZH_STORY.replace("暢", "場")),
+], ids=["english", "chinese"])
+def test_a_chorus_with_the_same_lines_twice_may_have_a_misheard_word(
+        monkeypatch, verses, half, misheard):
+    chorus = f"{half}\n{half}"
+    plan = _analyze(monkeypatch, _song(verses[0], chorus, verses[1]),
+                    _heard(verses[0], misheard, half, verses[1]))
+    assert plan.chunk_stanza_idx == [0, 1, 2]
+    assert plan.weak_slides == []
+    # The second half is still reported when something else is sung there.
+    at = plan.timed[1].sung_start + len(_heard(half)) / 2
+    plan.whisper_words = [
+        WhisperWord("noise", w.start, w.end) if at <= w.start < plan.timed[2].sung_start else w
+        for w in plan.whisper_words]
+    assert video_service.find_weak_slides(plan) == [1]
+
+
 @pytest.mark.parametrize("lines, weak", [(4, [1]), (6, [0, 1])])
 def test_a_song_in_one_block_still_names_the_verse_that_is_not_sung(monkeypatch, lines, weak):
     # The notice itself advises to remove the blank lines.
