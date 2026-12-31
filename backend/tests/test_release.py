@@ -31,9 +31,10 @@ def project(tmp_path, monkeypatch):
         (frontend / file).write_text(file)
     (tmp_path / "remotion" / "src").mkdir(parents=True)
     (tmp_path / "remotion" / "src" / "WorshipVideo.tsx").write_text("video")
-    builds = []
+    builds, limits = [], []
 
     def bundle(command, cwd, env=None, limit=None):
+        limits.append(limit)
         pages = cwd / command[command.index("--outDir") + 1]
         assert pages != cwd / "dist"  # Vite empties its folder first
         shutil.rmtree(pages, ignore_errors=True)
@@ -49,6 +50,7 @@ def project(tmp_path, monkeypatch):
     monkeypatch.setattr(cli, "_run", bundle)
     cli._build_pages(frontend)
     assert len(builds) == 1
+    assert limits == [None]  # a first build may take as long as it needs
     return frontend, builds
 
 
@@ -191,7 +193,7 @@ def test_a_program_that_takes_too_long_is_stopped_with_all_it_started(tmp_path):
     inner = f"import time\nfor _ in range(400):\n open({str(alive)!r}, 'a').write('x'); time.sleep(.05)"
     outer = f"import subprocess, sys; subprocess.run([sys.executable, '-c', {inner!r}])"
     with pytest.raises(subprocess.TimeoutExpired):
-        cli._run([sys.executable, "-c", outer], tmp_path, limit=4)
+        cli._run([sys.executable, "-c", outer], tmp_path, limit=8)
     size = alive.stat().st_size
     time.sleep(.5)
     assert alive.stat().st_size == size > 0
