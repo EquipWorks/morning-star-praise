@@ -348,19 +348,18 @@ export default function SlidesPage() {
   };
 
   const handleGenerate = async () => {
+    // Generate works on the lyrics that are on the screen now, even when the
+    // page has not parsed them yet: opening a song from the library, editing
+    // a line and pressing Generate at once must not be refused.
     if (!title.trim()) {
       setError(tl.errorNeedTitle);
       return;
     }
-    if (slides.length === 0) {
-      setError(tl.errorNeedParse);
-      return;
-    }
-
     setLoading(true);
     setError('');
     try {
-      await makeSlides(lyrics, slides);
+      const primaryText = await lyricsInScript();
+      await makeSlides(primaryText, await parse(primaryText));
     } catch {
       setError(tl.errorGenerate);
     } finally {

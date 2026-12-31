@@ -392,14 +392,9 @@ export default function VideoEditor({
       rememberRendering({ title, lyrics });
       setJob(status);
       onRendered(status);
-      getWorshipPlan(analysisId)
-        .then((refreshedPlan) => {
-          setPlan(refreshedPlan);
-          setTimingEdits({});
-        })
-        .catch(() => {
-          // Rendering already started; a transient refresh failure is harmless.
-        });
+      // The timing edits stay on screen: a failed render must not throw them
+      // away. A successful render renders on a copy of its own, and the page
+      // then goes on with that analysis, which remounts this editor.
     } catch (err: unknown) {
       setSubmitting(false);
       const detail = (err as ApiError).response?.data?.detail;

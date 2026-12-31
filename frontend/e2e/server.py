@@ -131,6 +131,36 @@ def _silent_wav(seconds: float = 2.0, rate: int = 8000) -> bytes:
     return buf.getvalue()
 
 
+# Titles whose render must fail, fed by /e2e/fail-render: the browser tests
+# check what a failed render leaves behind.
+_FAIL_TITLES: set[str] = set()
+
+
+def _standin_render(**kwargs):
+    """Stands in for the video renderer, which needs FFmpeg and Remotion: a
+    tiny MP4 and the real subtitles, named the way the renderer names them, so
+    the browser tests exercise the timing pipeline — job, stored plan, second
+    version — without rendering anything."""
+    from app.services import video_service
+
+    title = kwargs.get("title") or ""
+    if title in _FAIL_TITLES:
+        raise RuntimeError(f"the render of {title} was asked to fail")
+    output_dir = kwargs["output_dir"]
+    video_path, srt_path = video_service._unique_output_paths(
+        output_dir, video_service._sanitize_stem(kwargs.get("output_stem") or ""))
+    video_path.write_bytes(b"\x00\x00\x00\x18ftypisomiso2mp41")
+    plan = kwargs.get("plan")
+    if plan is not None:
+        video_service.write_srt(plan.timed, srt_path)
+    else:
+        srt_path.write_text("", encoding="utf-8")
+    on_progress = kwargs.get("on_progress")
+    if on_progress:
+        on_progress("Done", 100)
+    return video_path, srt_path
+
+
 class Library:
     """Runs the app's PostgreSQL statements in SQLite."""
 
@@ -198,8 +228,16 @@ def main() -> None:
         database.get_db = Library().get_db
         llm_service._OPENAI_COMPAT_BASE_URLS["openai"] = address
         video_service.transcribe_audio = _fake_transcribe
+        video_service.build_video_from_plan = _standin_render
 
         from app.main import app
+
+        @app.post("/e2e/fail-render")
+        async def fail_render(title: str = Form(...)):
+            """Test-only: renders of this title fail, so the browser tests can
+            check that a failed render keeps the timing the person corrected."""
+            _FAIL_TITLES.add(title)
+            return {"ok": True}
 
         @app.post("/e2e/plant-video")
         async def plant_video(title: str = Form(...), lyrics: str = Form(...)):

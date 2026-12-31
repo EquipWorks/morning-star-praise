@@ -134,7 +134,7 @@ export function entryReplaced(page: SourcePage): boolean {
   return replacedPages.has(page);
 }
 
-function clearEntryReplaced(page: SourcePage): void {
+export function clearEntryReplaced(page: SourcePage): void {
   if (replacedPages.delete(page) && typeof window !== 'undefined') {
     window.dispatchEvent(new Event(REPLACED_EVENT));
   }
@@ -274,6 +274,8 @@ export function restorePageSnapshot(
       id, title: String(snapshot.title ?? ''), lyrics: songLyrics(snapshot),
       createdAt: createdAt ?? null,
     }, storage);
+    // Opening a song starts fresh: the last save is no longer a second version.
+    clearEntryReplaced(page);
   } catch (error) {
     for (const key of [...pageKeys(page, storage), ...libraryKeys(page)]) storage.removeItem(key);
     for (const [key, value] of before) if (value !== null) storage.setItem(key, value);

@@ -41,7 +41,7 @@ import {
   readWordLyricsDraft,
   wordLyricsDraftSignature,
 } from '../utils/wordLyricsHandoff';
-import { markUnsaved, rememberRendered, writeLibraryEntry } from '../utils/pageSnapshot';
+import { clearEntryReplaced, markUnsaved, rememberRendered, writeLibraryEntry } from '../utils/pageSnapshot';
 import { pagesToCheckText } from '../utils/pagesToCheck';
 import { analyzedFromPlan } from '../utils/worshipPlan';
 
@@ -218,6 +218,15 @@ export default function WorshipVideoPage() {
       rememberRendered(job.library_id, undefined, job.library_created_at);
     }
   }, [job]);
+
+  // A render with corrected timing works on a copy of its own: go on with
+  // the analysis the job rendered from, so the next change times against it
+  // and the editor shows the timing that is now stored.
+  useEffect(() => {
+    if (job?.status === 'done' && job.analysis_id && job.analysis_id !== analysisId) {
+      setAnalysisId(job.analysis_id);
+    }
+  }, [job, analysisId, setAnalysisId]);
 
   useEffect(() => {
     const payload = consumeVideoHandoff();
@@ -469,6 +478,7 @@ export default function WorshipVideoPage() {
     setPagesToCheck(null);
     resetPadding();
     writeLibraryEntry('worship-video', null);
+    clearEntryReplaced('worship-video');
     setSelectedBgIds([]);
     setLyricsSource('paste');
     setYoutubeUrl('');

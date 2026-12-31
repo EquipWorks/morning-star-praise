@@ -490,6 +490,9 @@ export interface VideoJobStatus {
   library_id?: number | null;
   /** The version of that entry, so the page can update it again later. */
   library_created_at?: string | null;
+  /** The analysis the job renders from: a render with corrected timing works
+   *  on a copy of its own, and the page goes on with it afterwards. */
+  analysis_id?: string | null;
 }
 
 /** Return the previous status object when every displayed field is
@@ -508,6 +511,7 @@ export function mergeVideoJobStatus(
     prev.srt_filename === latest.srt_filename &&
     prev.library_id === latest.library_id &&
     prev.library_created_at === latest.library_created_at &&
+    prev.analysis_id === latest.analysis_id &&
     prev.error === latest.error
   ) {
     return prev;

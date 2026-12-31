@@ -21,7 +21,9 @@ _jobs: dict[str, dict[str, Any]] = {}
 _lock = threading.Lock()
 
 
-def create_job(job_id: str, title: str, language: str) -> None:
+def create_job(
+    job_id: str, title: str, language: str, analysis_id: str | None = None,
+) -> None:
     with _lock:
         _jobs[job_id] = {
             "id": job_id,
@@ -35,6 +37,9 @@ def create_job(job_id: str, title: str, language: str) -> None:
             "error": None,
             "library_id": None,
             "library_created_at": None,
+            # The analysis this job renders from: a render with corrected
+            # timing works on a copy of its own, and the page goes on with it.
+            "analysis_id": analysis_id,
         }
 
 

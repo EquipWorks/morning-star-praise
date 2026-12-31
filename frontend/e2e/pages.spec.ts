@@ -425,6 +425,307 @@ test('a saved video reopens for editing', async ({ page }) => {
   await expect(page.getByText('渲染前歌词校准')).toBeVisible();
 });
 
+// --- Video timing: what a corrected timing leaves behind ---------------------
+
+/** The video lyrics every timing test plants. With the stand-in transcribe
+ *  (one word per second) the two verses start at 0 s and 8 s. */
+const videoLyrics = 'First verse line here\nSecond verse line here\n\nOther verse line here';
+
+/** Opens a saved video the way a person does: Songs Library, then Resume. */
+async function resumeSong(page: Page, title: string) {
+  await page.goto('/songs');
+  await page.getByRole('heading', { name: title }).locator('xpath=ancestor::div[.//button][1]')
+    .getByRole('button', { name: t.songs.resume }).click();
+}
+
+/** Opens the timing editor of the resumed video. */
+async function openEditor(page: Page) {
+  await button(page, t.worshipVideo.editVideo).click();
+  await expect(page.getByText('渲染前歌词校准')).toBeVisible();
+}
+
+/** One timing input per lyric chunk, in order. */
+const timingInputs = (page: Page) =>
+  page.locator('div[class*="max-h-[32rem]"] input[type="number"]');
+
+/** The sung_start values stored for one analysis, in order. */
+async function sungStarts(page: Page, analysisId: string): Promise<number[]> {
+  const resp = await page.request.get(`/api/videos/analyses/${analysisId}/plan`);
+  expect(resp.ok()).toBeTruthy();
+  const body = (await resp.json()) as { plan: { timed: { sung_start: number }[] } };
+  return body.plan.timed.map((tc) => tc.sung_start);
+}
+
+/** The Songs Library rows of one video title, newest first. */
+async function libraryRows(page: Page, title: string) {
+  const resp = await page.request.get(`/api/library?search=${encodeURIComponent(title)}&item_type=video`);
+  expect(resp.ok()).toBeTruthy();
+  return (await resp.json()) as { id: number; analysis_id: string | null; created_at: string | null }[];
+}
+
+/** Clicks the editor's Generate button; returns the request payload and the job. */
+async function renderVideo(page: Page) {
+  const req = page.waitForRequest('**/api/videos/rerender');
+  const res = page.waitForResponse('**/api/videos/rerender');
+  await button(page, '按当前校准生成视频').click();
+  const payload = JSON.parse((await req).postData() ?? '') as Record<string, unknown>;
+  const job = (await (await res).json()) as { job_id: string; analysis_id: string };
+  return { payload, job };
+}
+
+/** Waits until the render job is done and returns its final status. */
+async function doneJob(page: Page, jobId: string) {
+  await expect
+    .poll(async () => {
+      const resp = await page.request.get(`/api/videos/job/${jobId}`);
+      expect(resp.ok()).toBeTruthy();
+      return ((await resp.json()) as { status: string }).status;
+    }, { timeout: 20_000 })
+    .toBe('done');
+  const resp = await page.request.get(`/api/videos/job/${jobId}`);
+  return (await resp.json()) as {
+    status: string; analysis_id: string | null; library_id: number | null;
+  };
+}
+
+/** Waits until the render job failed and returns its final status. */
+async function failedJob(page: Page, jobId: string) {
+  await expect
+    .poll(async () => {
+      const resp = await page.request.get(`/api/videos/job/${jobId}`);
+      expect(resp.ok()).toBeTruthy();
+      return ((await resp.json()) as { status: string }).status;
+    }, { timeout: 20_000 })
+    .toBe('failed');
+  const resp = await page.request.get(`/api/videos/job/${jobId}`);
+  return (await resp.json()) as {
+    status: string; error: string | null; analysis_id: string | null;
+  };
+}
+
+test('a corrected timing is stored and waits when the video is reopened', async ({ page }) => {
+  const title = 'E2E timing stored';
+  const planted = await page.request.post('/e2e/plant-video', { form: { title, lyrics: videoLyrics } });
+  expect(planted.ok()).toBeTruthy();
+  const { analysis_id: original, library_id: first } =
+    (await planted.json()) as { analysis_id: string; library_id: number };
+
+  // The analysis starts with the timing the words were given at.
+  expect(await sungStarts(page, original)).toEqual([0, 8]);
+
+  await resumeSong(page, title);
+  await expect(page.locator('textarea').first()).toHaveValue(videoLyrics);
+  await openEditor(page);
+  await expect(timingInputs(page)).toHaveCount(2);
+  await expect(timingInputs(page).nth(0)).toHaveValue('0.00');
+  await expect(timingInputs(page).nth(1)).toHaveValue('8.00');
+
+  // Correct the first chunk's start and generate: the correction is stored.
+  await timingInputs(page).nth(0).fill('9.5');
+  const { job } = await renderVideo(page);
+  await doneJob(page, job.job_id);
+
+  // The corrected timing is stored on the analysis the entry now owns, and
+  // the page goes on with it: the editor shows the stored timing.
+  expect(await sungStarts(page, job.analysis_id)).toEqual([9.5, 8]);
+  await expect(timingInputs(page).nth(0)).toHaveValue('9.50');
+  // The original analysis keeps its timing.
+  expect(await sungStarts(page, original)).toEqual([0, 8]);
+  // The entry points at the analysis that now holds the correction.
+  const rows = await libraryRows(page, title);
+  expect(rows).toHaveLength(1);
+  expect(rows[0].id).toBe(first);
+  expect(rows[0].analysis_id).toBe(job.analysis_id);
+
+  // Reopening the video in a fresh session still has the correction.
+  const browser = page.context().browser();
+  if (!browser) throw new Error('no browser to open a fresh session with');
+  const fresh = await browser.newContext();
+  try {
+    await fresh.addInitScript(() => { window.sessionStorage.setItem('app.uiLanguage', '"en"'); });
+    const freshPage = await fresh.newPage();
+    await resumeSong(freshPage, title);
+    await button(freshPage, t.worshipVideo.editVideo).click();
+    await expect(freshPage.locator('div[class*="max-h-[32rem]"] input[type="number"]').nth(0))
+      .toHaveValue('9.50');
+  } finally {
+    await fresh.close();
+  }
+});
+
+test('a video saved as a second version keeps both timings', async ({ page }) => {
+  const title = 'E2E two versions';
+  const planted = await page.request.post('/e2e/plant-video', { form: { title, lyrics: videoLyrics } });
+  expect(planted.ok()).toBeTruthy();
+  const { analysis_id: original, library_id: first } =
+    (await planted.json()) as { analysis_id: string; library_id: number };
+
+  await resumeSong(page, title);
+  await openEditor(page);
+  const asNew = page.getByLabel(t.songs.saveAsNew(title));
+  await asNew.check();
+
+  // First change, saved as a new song: a second entry appears.
+  await timingInputs(page).nth(0).fill('9.5');
+  const firstRender = await renderVideo(page);
+  await doneJob(page, firstRender.job.job_id);
+
+  // Two entries: the first keeps its timing, the second has the change.
+  let rows = await libraryRows(page, title);
+  expect(rows).toHaveLength(2);
+  const [newest, oldest] = rows;
+  expect(oldest.id).toBe(first);
+  expect(newest.id).not.toBe(first);
+  expect(await sungStarts(page, original)).toEqual([0, 8]);
+  expect(await sungStarts(page, newest.analysis_id as string)).toEqual([9.5, 8]);
+
+  // The checkbox cleared itself after the successful render, and the page
+  // goes on with the new entry's analysis.
+  await expect(asNew).not.toBeChecked();
+  await expect(timingInputs(page).nth(0)).toHaveValue('9.50');
+  await expect(timingInputs(page).nth(1)).toHaveValue('8.00');
+
+  // Second change: updates the new entry in place — still two entries.
+  await timingInputs(page).nth(1).fill('11');
+  const secondRender = await renderVideo(page);
+  const secondDone = await doneJob(page, secondRender.job.job_id);
+  expect(secondDone.library_id).toBe(newest.id);
+
+  rows = await libraryRows(page, title);
+  expect(rows).toHaveLength(2);
+  expect(await sungStarts(page, original)).toEqual([0, 8]);
+  expect(await sungStarts(page, secondDone.analysis_id as string)).toEqual([9.5, 11]);
+});
+
+test('two tabs on one video keep their own timings', async ({ page }) => {
+  const title = 'E2E two tabs';
+  const planted = await page.request.post('/e2e/plant-video', { form: { title, lyrics: videoLyrics } });
+  expect(planted.ok()).toBeTruthy();
+  const { analysis_id: original, library_id: first } =
+    (await planted.json()) as { analysis_id: string; library_id: number };
+  expect(original).toBeTruthy();
+
+  // Tab A opens the saved video.
+  await resumeSong(page, title);
+  await expect(page.locator('textarea').first()).toHaveValue(videoLyrics);
+
+  // Tab B opens the same video in another tab: its own session storage.
+  const pageB = await page.context().newPage();
+  const errorsB: Error[] = [];
+  pageB.on('pageerror', (error) => errorsB.push(error));
+  await pageB.addInitScript(() => { window.sessionStorage.setItem('app.uiLanguage', '"en"'); });
+  await resumeSong(pageB, title);
+  await expect(pageB.locator('textarea').first()).toHaveValue(videoLyrics);
+
+  // The version both tabs opened with.
+  const rows = await libraryRows(page, title);
+  expect(rows).toHaveLength(1);
+  const t1 = rows[0].created_at;
+  expect(t1).toBeTruthy();
+
+  // A whole second passes, so tab A's update changes the version.
+  await page.waitForTimeout(1400);
+
+  // Tab A corrects the first chunk and renders: its entry updates in place.
+  await openEditor(page);
+  await timingInputs(page).nth(0).fill('9.5');
+  const a = await renderVideo(page);
+  expect(a.payload.expected_updated_at).toBe(t1);
+  await doneJob(page, a.job.job_id);
+
+  // Tab B still holds the old version: its render is kept as a second entry.
+  await openEditor(pageB);
+  await timingInputs(pageB).nth(0).fill('11');
+  const b = await renderVideo(pageB);
+  expect(b.payload.expected_updated_at).toBe(t1);
+  await doneJob(pageB, b.job.job_id);
+
+  // Tab A's correction updates the entry it opened in place; tab B still
+  // holds the old version, so its render is kept as a second entry. Each
+  // entry keeps its own timing (the list order of the two can vary within
+  // the same second, so find them by id).
+  const rowsAfter = await libraryRows(page, title);
+  expect(rowsAfter).toHaveLength(2);
+  const updatedRow = rowsAfter.find((row) => row.id !== first);
+  const originalRow = rowsAfter.find((row) => row.id === first);
+  expect(updatedRow?.id).toBeTruthy();
+  expect(originalRow?.id).toBe(first);
+  expect(await sungStarts(page, originalRow?.analysis_id as string)).toEqual([9.5, 8]);
+  expect(await sungStarts(page, updatedRow?.analysis_id as string)).toEqual([11, 8]);
+
+  // Only tab B saw the notice; opening a new video clears it there.
+  await expect(pageB.getByText(t.songs.replacedNotice)).toBeVisible();
+  await expect(page.getByText(t.songs.replacedNotice)).toHaveCount(0);
+  await button(pageB, t.worshipVideo.newVideo).click();
+  await expect(pageB.getByText(t.songs.replacedNotice)).toHaveCount(0);
+  expect(errorsB).toEqual([]);
+});
+
+test('a failed render keeps the corrected timing on the page', async ({ page }) => {
+  const title = 'E2E failed render';
+  const fail = await page.request.post('/e2e/fail-render', { form: { title } });
+  expect(fail.ok()).toBeTruthy();
+  const planted = await page.request.post('/e2e/plant-video', { form: { title, lyrics: videoLyrics } });
+  expect(planted.ok()).toBeTruthy();
+  const { analysis_id: original, library_id: first } =
+    (await planted.json()) as { analysis_id: string; library_id: number };
+
+  await resumeSong(page, title);
+  await openEditor(page);
+  await timingInputs(page).nth(0).fill('9.5');
+  const { job } = await renderVideo(page);
+  const failed = await failedJob(page, job.job_id);
+  expect(failed.status).toBe('failed');
+  expect(failed.error).toContain('asked to fail');
+
+  // The failure is shown, and the correction stays on the page.
+  await expect(page.getByText('the render of E2E failed render was asked to fail')).toBeVisible();
+  await expect(timingInputs(page).nth(0)).toHaveValue('9.50');
+
+  // No stored timing changed: the entry still owns the original analysis.
+  expect(await sungStarts(page, original)).toEqual([0, 8]);
+  const rows = await libraryRows(page, title);
+  expect(rows).toHaveLength(1);
+  expect(rows[0].id).toBe(first);
+  expect(rows[0].analysis_id).toBe(original);
+
+  // The failed job still names the analysis it worked on; the copy it made
+  // kept the timing the words were given at, because nothing was persisted.
+  expect(failed.analysis_id).toBeTruthy();
+  expect(await sungStarts(page, failed.analysis_id as string)).toEqual([0, 8]);
+});
+
+test('generating without a preview uses the lyrics on the screen', async ({ page }) => {
+  const title = 'E2E generate on screen';
+  await makeSlides(page, title, 'Old first line\nSecond line\n\nThird verse line');
+
+  // A fresh session opens the saved song: the slides come back, the preview
+  // does not, so the page offers Generate.
+  const browser = page.context().browser();
+  if (!browser) throw new Error('no browser to open a fresh session with');
+  const fresh = await browser.newContext();
+  try {
+    await fresh.addInitScript(() => { window.sessionStorage.setItem('app.uiLanguage', '"en"'); });
+    const freshPage = await fresh.newPage();
+    await resumeSong(freshPage, title);
+
+    const generate = button(freshPage, t.lyrics.generatePpt);
+    await expect(generate).toBeVisible();
+    await freshPage.getByPlaceholder(t.lyrics.lyricsPlaceholder).fill('New first line\nSecond line\n\nThird verse line');
+
+    // Generate works on the lyrics on the screen now, not the slides of the
+    // last run: the request carries the edited first line.
+    const req = freshPage.waitForRequest('**/api/ppt/generate');
+    await generate.click();
+    const payload = JSON.parse((await req).postData() ?? '') as { slides: { text: string }[] };
+    expect(payload.slides.length).toBeGreaterThan(0);
+    expect(payload.slides[0].text).toContain('New first line');
+    expect(payload.slides.some((slide) => slide.text.includes('Old first line'))).toBe(false);
+  } finally {
+    await fresh.close();
+  }
+});
+
 test('using a model saves the other unsaved choices too', async ({ page }) => {
   // Nothing chosen automatically, so Settings offers what is installed.
   await page.route('**/api/llm/ollama-models', (route) => route.fulfill({

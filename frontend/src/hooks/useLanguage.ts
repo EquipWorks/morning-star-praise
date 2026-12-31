@@ -86,7 +86,6 @@ type TextDict = {
     generatePpt: string;
     errorParse: string;
     errorNeedTitle: string;
-    errorNeedParse: string;
     errorGenerate: string;
     errorRegenerate: string;
     errorConvert: string;
@@ -460,7 +459,6 @@ export const UI_TEXT: Record<UILanguage, TextDict> = {
       generatePpt: '生成 PPT',
       errorParse: '解析歌词失败',
       errorNeedTitle: '请先填写歌曲标题',
-      errorNeedParse: '请先解析歌词',
       errorGenerate: '生成 PPT 失败',
       errorRegenerate: '重新生成失败',
       errorConvert: '繁简转换失败',
@@ -776,7 +774,6 @@ export const UI_TEXT: Record<UILanguage, TextDict> = {
       generatePpt: 'Generate PPT',
       errorParse: 'Failed to parse lyrics',
       errorNeedTitle: 'Please enter a song title',
-      errorNeedParse: 'Please parse lyrics first',
       errorGenerate: 'Failed to generate PPT',
       errorRegenerate: 'Regeneration failed',
       errorConvert: 'Conversion failed',
