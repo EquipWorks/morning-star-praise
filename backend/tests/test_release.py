@@ -188,7 +188,7 @@ def test_the_app_starts_with_the_pages_it_has_if_the_video_part_cannot_be_added(
 def test_a_program_that_takes_too_long_is_stopped_with_all_it_started(tmp_path):
     """npm waits minutes for a server that never answers, in a program of its own."""
     alive = tmp_path / "alive"
-    inner = f"import time\nwhile True:\n open({str(alive)!r}, 'a').write('x'); time.sleep(.05)"
+    inner = f"import time\nfor _ in range(400):\n open({str(alive)!r}, 'a').write('x'); time.sleep(.05)"
     outer = f"import subprocess, sys; subprocess.run([sys.executable, '-c', {inner!r}])"
     with pytest.raises(subprocess.TimeoutExpired):
         cli._run([sys.executable, "-c", outer], tmp_path, limit=4)
