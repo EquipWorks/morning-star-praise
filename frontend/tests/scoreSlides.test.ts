@@ -69,6 +69,15 @@ test('edited text keeps its order, and each part the music it had', () => {
   // The chorus of a song that is written out over one page.
   assert.deepEqual(after('a\nb\n\nx\n\na\nb\n\nx', rows(3), a, verse(1, 'x')),
     ['a@p1r1', 'b@p1r2', 'x@p1r3', 'a@p1r1', 'b@p1r2', 'x@p1r3']);
+  // Corrected, deleted and repeated lines do not move the others.
+  const long = verse(1, 'a', 'b', 'c', 'd');
+  assert.deepEqual(after('A\nb\nc\nd', rows(4), long), ['A@p1r1', 'b@p1r2', 'c@p1r3', 'd@p1r4']);
+  assert.deepEqual(after('a\nc\nd', rows(4), long), ['a@p1r1', 'c@p1r3', 'd@p1r4']);
+  assert.deepEqual(after('a\nb\n\nC\nd', rows(4), long), ['a@p1r1', 'b@p1r2', 'C@p1r3', 'd@p1r4']);
+  assert.deepEqual(after('Holy\na\n\nHoly\nb', rows(4), verse(1, 'Holy', 'a', 'Holy', 'b')),
+    ['Holy@p1r1', 'a@p1r2', 'Holy@p1r3', 'b@p1r4']);
+  assert.deepEqual(after('x\ny\n\nZ\nw', rows(2), verse(1, 'x', 'y'), verse(1, 'z', 'w')),
+    ['x@p1r1', 'y@p1r2', 'Z@p1r1', 'w@p1r2']);
   // New words only: the place in the text decides.
   assert.deepEqual(after('a\nb\n\nnew', rows(2, 1), a, verse(2, 'c')), ['a@p1r1', 'b@p1r2', 'new@p2r1']);
 });

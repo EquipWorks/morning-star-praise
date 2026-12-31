@@ -41,7 +41,7 @@ import {
   readWordLyricsDraft,
   wordLyricsDraftSignature,
 } from '../utils/wordLyricsHandoff';
-import { isSameSong, markUnsaved, rememberRendered, writeLibraryEntry } from '../utils/pageSnapshot';
+import { markUnsaved, rememberRendered, writeLibraryEntry } from '../utils/pageSnapshot';
 import { pagesToCheckText } from '../utils/pagesToCheck';
 import { analyzedFromPlan } from '../utils/worshipPlan';
 
@@ -779,7 +779,8 @@ export default function WorshipVideoPage() {
           value={lyrics}
           onChange={(e) => {
             setLyrics(e.target.value);
-            if (!isSameSong({ title: '', lyrics }, { title: '', lyrics: e.target.value })) setPagesToCheck(null);
+            const kept = lyrics.split('\n').some((line) => line.trim() && e.target.value.includes(line.trim()));
+            if (!kept) setPagesToCheck(null);
           }}
           placeholder={
             lyricsSource === 'paste'

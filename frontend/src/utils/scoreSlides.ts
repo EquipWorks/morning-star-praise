@@ -12,9 +12,9 @@ export interface ScoreVerse {
   place?: Place;
 }
 
-/** Counted in lines: `before` the verse on its page, `inside` the verse before
- *  this part of it, and all on the page. */
-interface Place { before: number; inside: number; onPage: number }
+/** Counted in entries of `lines`: `before` the verse on its page, all `onPage`,
+ *  and where in its verse each entry was. */
+interface Place { before: number; onPage: number; at: number[] }
 
 export interface PageText {
   text: string;
@@ -51,7 +51,7 @@ export function withoutLabels(text: string): string {
 function placeOf(verses: ScoreVerse[], index: number): Place {
   const count = (some: ScoreVerse[]) =>
     some.reduce((sum, verse) => sum + (verse.page === verses[index].page ? verse.lines.length : 0), 0);
-  return { before: count(verses.slice(0, index)), inside: 0, onPage: count(verses) };
+  return { before: count(verses.slice(0, index)), onPage: count(verses), at: verses[index].lines.map((_, i) => i) };
 }
 
 /** One slide per row of music and verse, with music from the verse's own page.
@@ -63,13 +63,13 @@ export function slidesFromVerses<Row extends { page: number }>(
 ): ScoreSlide<Row>[] {
   return verses.flatMap(({ lines, page, place }, index) => {
     const own = page === undefined ? rows : rows.filter((row) => row.page === page);
-    const { before, inside, onPage } = place ?? placeOf(verses, index);
+    const { before, onPage, at } = place ?? placeOf(verses, index);
     // Every row has its own line: a song written out from start to end.
     const writtenOut = onPage === own.length;
-    const start = inside + (writtenOut ? before : 0);
+    const start = writtenOut ? before : 0;
     const last = own.length - 1;
     const slides = own.length === 0 || writtenOut || lines.length <= own.length
-      ? lines.map((line, i) => ({ lines: [line], row: own[Math.min(start + i, last)] ?? null }))
+      ? lines.map((line, i) => ({ lines: [line], row: own[Math.min(start + at[i], last)] ?? null }))
       : own.map((row, i) => ({
           lines: lines.slice(
             Math.ceil((i * lines.length) / own.length), Math.ceil(((i + 1) * lines.length) / own.length)),
@@ -113,23 +113,44 @@ function regroup(lines: string[], entries: string[]): string[] {
   return grouped;
 }
 
+/** Where each entry was in its verse. Changed and new ones follow the one before. */
+function placesFrom(entries: string[], source: string[], start: number) {
+  const at: number[] = [];
+  let found = 0;
+  let last = start - 1;
+  for (const entry of entries) {
+    const lines = linesOf(entry);
+    const same = source.findIndex((other, i) => {
+      const parts = linesOf(other);
+      // The two languages of one entry can have come apart.
+      return (parts.length > 1 ? i >= last : i > last) && parts.some((line) => lines.includes(line));
+    });
+    if (same >= 0) found += 1;
+    last = same >= 0 ? same : last + 1;
+    at.push(last);
+  }
+  return { at, found };
+}
+
 /** The text a person edited, sorted again like the score it came from. */
 export function scoreFromText(text: string, read: ScoreText): ScoreText {
   const blocks = blocksOf(text);
   const { verses, pageTexts } = read;
   if (verses?.length) {
     const from = matchBlocks(blocks, verses.map((verse) => verse.lines.flatMap(linesOf)));
+    let next = 0; // the entry after the last block, when that is from the same verse
     return {
       pageTexts,
-      verses: blocks.map((lines, i) => {
+      verses: blocks.map((block, i) => {
         const source = verses[from[i]];
-        const inside = source.lines.findIndex((entry) => linesOf(entry).some((line) => lines.includes(line)));
-        return {
-          number: i + 1,
-          lines: regroup(lines, source.lines),
-          page: source.page,
-          place: { ...placeOf(verses, from[i]), inside: Math.max(0, inside) },
-        };
+        const lines = regroup(block, source.lines);
+        if (from[i] !== from[i - 1] || next >= source.lines.length) next = 0;
+        // The rest of a verse that was split, or the verse once more.
+        const rest = placesFrom(lines, source.lines, next);
+        const again = placesFrom(lines, source.lines, 0);
+        const { at } = again.found > rest.found ? again : rest;
+        next = at[at.length - 1] + 1;
+        return { number: i + 1, lines, page: source.page, place: { ...placeOf(verses, from[i]), at } };
       }),
     };
   }

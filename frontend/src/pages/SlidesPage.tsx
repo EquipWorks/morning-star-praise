@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Leo Song
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import BackgroundPicker from '../components/ppt/BackgroundPicker';
 import FontSettings from '../components/ppt/FontSettings';
 import SlideDeck from '../components/ppt/SlideDeck';
@@ -218,7 +218,7 @@ export default function SlidesPage() {
         // includes the sheet crops — otherwise users stare at an outdated
         // preview and have to hunt for "Re-parse" themselves.
         if (result.crops.length > 0 && preview.length > 0 && title.trim()) {
-          void handleRegenerate({ session: uploaded.session_id, filename: uploaded.filename, crops });
+          void regenerate.current({ session: uploaded.session_id, filename: uploaded.filename, crops });
         }
       } finally {
         setSheetAnalyzing(false);
@@ -363,6 +363,10 @@ export default function SlidesPage() {
       setLoading(false);
     }
   };
+
+  // Reading a score takes a while, and the lyrics can be corrected meanwhile.
+  const regenerate = useRef(handleRegenerate);
+  useEffect(() => { regenerate.current = handleRegenerate; });
 
   const handleDownload = async () => {
     if (!filename) return;

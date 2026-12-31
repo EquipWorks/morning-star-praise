@@ -81,14 +81,22 @@ test('reads a score of two pages, each verse with music from its own page', asyn
 });
 
 test('a score that is added after the slides is part of the saved song', async ({ page }) => {
-  await makeSlides(page, 'Song with score', 'First line');
-  const made = page.waitForRequest('**/api/ppt/generate');
+  await makeSlides(page, 'Song with score', 'Frist line');
+  let read = () => {};
+  const waiting = new Promise<void>((resolve) => { read = resolve; });
+  await page.route('**/api/sheet/analyze', async (route) => { await waiting; await route.continue(); });
+  const reading = page.waitForRequest('**/api/sheet/analyze');
   await page.locator('input[accept*=pdf]').setInputFiles({
     name: 'score.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF'),
   });
+  await reading;
+  await page.getByPlaceholder(t.lyrics.lyricsPlaceholder).fill('First line'); // corrected meanwhile
+  const made = page.waitForRequest('**/api/ppt/generate');
+  read();
   const sent = (await made).postDataJSON();
   expect(sent.sheet_session_id).toBeTruthy();
   expect(sent.input_snapshot.sheetSession).toBe(sent.sheet_session_id);
+  expect(sent.slides).toMatchObject([{ text: 'First line' }]);
 });
 
 test('a reopened song is updated, or saved as a second one on request', async ({ page }) => {
@@ -139,4 +147,52 @@ test('another provider in Settings does not get the model name of the last one',
   await button(page, t.lyrics.addTranslation).click();
   // The stand-in answers with the name of the model it was asked for.
   await expect(page.getByPlaceholder(t.lyrics.translationPlaceholder)).toHaveValue(/^Answer of gpt-/);
+});
+
+test('a Word song that does not fit into the storage of the browser is not lost silently', async ({ page }) => {
+  const song = {
+    song_number: '1', title_zh: '奇异恩典', title_en: 'Amazing Grace', collection_zh: '', collection_en: '',
+    sections: [{ id: 'verse-1', kind: 'verse', number: 1, zh_lines: ['奇异恩典'], en_lines: ['Amazing grace'] }],
+    sequence: [], warnings: [], candidate_layouts: [], unresolved_fragments: [], ignored_fragment_ids: [],
+    layout_kind: 'language_blocks', confidence: 1, has_blocking_errors: false, requires_confirmation: false,
+  };
+  await page.route('**/api/lyrics/import-docx', (route) => route.fulfill({ json: song }));
+  await page.goto('/lyrics');
+  await page.evaluate(() => {
+    for (let size = 4_000_000, i = 0; size >= 1; i += 1) {
+      try { sessionStorage.setItem(`full${i}`, 'x'.repeat(size)); } catch { size = Math.floor(size / 2); }
+    }
+  });
+  await page.locator('input[type=file]').setInputFiles({
+    name: 'song.docx', mimeType: 'application/octet-stream', buffer: Buffer.from('PK'),
+  });
+  await page.getByRole('button', { name: 'Send to Slides' }).click();
+  await expect(page.getByText(/too little storage left, so this song was not sent/)).toBeVisible();
+});
+
+test('a reopened song takes the backdrop that is chosen in Settings', async ({ page }) => {
+  await page.goto('/templates');
+  await page.evaluate(() => sessionStorage.setItem('lyrics.paddingStyle', '"light"'));
+  const own = () => page.evaluate(() => sessionStorage.getItem('lyrics.paddingStyle'));
+  await button(page, t.templates.save).first().click();
+  expect(await own()).toBe('"light"'); // another setting was saved
+  await page.getByRole('button', { name: t.templates.paddingStyleDark }).click();
+  await button(page, t.templates.save).first().click();
+  expect(await own()).toBeNull();
+});
+
+test('the pages to check are named beside the lyrics until these are replaced', async ({ page }) => {
+  await page.goto('/about');
+  await page.evaluate(() => {
+    sessionStorage.setItem('worshipVideo.lyrics', JSON.stringify('One\nTwo'));
+    sessionStorage.setItem('worshipVideo.pagesToCheck',
+      JSON.stringify({ plain_pages: [2], empty_pages: [], count: 3 }));
+  });
+  await page.goto('/worship-video');
+  const lyrics = page.locator('textarea').first();
+  const notice = page.getByText(t.ocr.checkPages.replace('{pages}', '2'));
+  await lyrics.fill('One\nTwo\nThree\nFour\nFive');
+  await expect(notice).toBeVisible();
+  await lyrics.fill('Another song');
+  await expect(notice).toHaveCount(0);
 });
