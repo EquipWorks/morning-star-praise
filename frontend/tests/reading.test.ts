@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { DEFAULT_LLM_SETTINGS, resolveLLMHeaders } from '../src/hooks/useLLMSettings.ts';
+import { installedModel } from '../src/utils/modelNames.ts';
 import { pagesToCheckText } from '../src/utils/pagesToCheck.ts';
 
 test('a cloud model name is sent only together with its provider', () => {
@@ -16,20 +17,21 @@ test('a cloud model name is sent only together with its provider', () => {
 });
 
 test('pages of a score to check are named', () => {
-  const text = { checkPages: 'sort {pages}.', emptyPages: 'none {pages}.' };
-  assert.equal(pagesToCheckText({ plain_pages: [], empty_pages: [] }, text), '');
-  assert.equal(pagesToCheckText({ plain_pages: [1, 3], empty_pages: [2] }, text), 'sort 1, 3. none 2.');
+  const text = { checkPages: 'sort {pages}.', emptyPages: 'none {pages}.', checkPicture: 'this picture' };
+  assert.equal(pagesToCheckText({ plain_pages: [], empty_pages: [] }, 3, text), '');
+  assert.equal(pagesToCheckText({ plain_pages: [1, 3], empty_pages: [2] }, 3, text), 'sort 1, 3. none 2.');
+  assert.equal(pagesToCheckText({ plain_pages: [1], empty_pages: [] }, 1, text), 'this picture');
+});
+
+test('an installed model is found with and without ":latest"', () => {
+  const installed = ['qwen3.5:latest', 'llava:13b'];
+  assert.equal(installedModel(installed, 'qwen3.5'), 'qwen3.5:latest');
+  assert.equal(installedModel(['qwen3.5'], 'qwen3.5:latest'), 'qwen3.5');
+  assert.equal(installedModel(installed, 'llava:13b'), 'llava:13b');
+  assert.equal(installedModel(installed, 'llava'), undefined); // another size
 });
 
 // Only the source is looked at here: these tests run without a browser.
-for (const page of ['OcrPage', 'WorshipVideoPage']) {
-  test(`${page} puts the pages to check into its message`, () => {
-    const source = readFileSync(new URL(`../src/pages/${page}.tsx`, import.meta.url), 'utf8');
-    assert.match(source, /setError\([^;]*pagesToCheckText\(/);
-    assert.match(source, /\{error && [\s\S]{0,300}\{error\}/);
-  });
-}
-
 test('a model name cannot be typed before its provider is chosen', () => {
   const source = readFileSync(new URL('../src/pages/TemplatesPage.tsx', import.meta.url), 'utf8');
   for (const kind of ['text', 'vision']) {

@@ -22,6 +22,19 @@ import urllib.request
 import zipfile
 from pathlib import Path
 
+from remotion_check import refuse_remotion_code
+
+INSTALL_NODE = "Install Node.js 22.12 or newer"
+
+
+def check_pages(package: Path) -> None:
+    """The finished ZIP carries no Remotion code in its built pages."""
+    with zipfile.ZipFile(package) as z:
+        names = {name.partition("/")[2]: name for name in z.namelist() if not name.endswith("/")}
+        refuse_remotion_code(
+            ((name, z.read(entry)) for name, entry in names.items() if name.startswith("frontend/dist/")),
+            z.read(names["THIRD-PARTY-LICENSES.md"]).decode())
+
 
 def without_node() -> dict[str, str]:
     """This environment, with every folder that has Node.js taken off the PATH."""
@@ -69,7 +82,7 @@ def use_the_app(url: str) -> None:
 
     features = {f["feature"]: f for f in json.loads(fetch(f"{url}/api/capabilities"))["features"]}
     assert features["slides"]["ready"], features["slides"]
-    assert "Install Node.js 22.12 or newer" in features["video"]["to_fix"], features["video"]
+    assert any(step.startswith(INSTALL_NODE) for step in features["video"]["to_fix"]), features["video"]
 
     slides = [{"text": "奇异恩典 何等甘甜\nAmazing grace, how sweet the sound"}]
     made = json.loads(fetch(f"{url}/api/ppt/generate", {"title": "奇异恩典", "slides": slides}))
@@ -83,6 +96,7 @@ def main() -> None:
     package = Path(sys.argv[1]).resolve()
     if package.is_dir():
         package, = package.glob("*.zip")
+    check_pages(package)
     env = without_node()
     uv = shutil.which("uv", path=env["PATH"]) or shutil.which("uv")
     assert uv, "uv is not installed"
@@ -111,7 +125,7 @@ def main() -> None:
 
         doctor = subprocess.run([*command, "doctor"], cwd=folder, env=env, check=True,
                                 capture_output=True, encoding="utf-8").stdout
-        assert "Install Node.js 22.12 or newer" in doctor, doctor
+        assert INSTALL_NODE in doctor, doctor
 
         # Someone who changes the pages must not keep seeing the old ones.
         with open(folder / "frontend" / "src" / "App.tsx", "a", encoding="utf-8") as source:

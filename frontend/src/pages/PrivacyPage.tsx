@@ -16,138 +16,109 @@ type PrivacyContent = {
 
 const PRIVACY_EN: PrivacyContent = {
   title: 'Privacy Policy',
-  lastUpdated: 'Last updated: April 12, 2026',
+  lastUpdated: 'Last updated: December 31, 2026',
   sections: [
     {
-      heading: '1. Information We Collect',
+      heading: '1. Where Your Content Is',
       body: (
         <>
-          <h3 className="text-base font-medium text-slate-200">Account Information</h3>
           <p>
-            When you sign in via Google OAuth, we receive your name, email address, and profile
-            picture from Google. This is used solely for authentication and identifying your
-            saved songs and templates.
+            Morning Star Praise runs on the computer it was installed on. It has no accounts and no
+            sign-in, and it sends nothing to its developers. The lyrics, titles, scores, recordings
+            and pictures you give it stay on that computer, except as described in section 3.
           </p>
-          <h3 className="text-base font-medium text-slate-200">User-Provided Content</h3>
           <p>
-            Lyrics, song titles, composer names, and uploaded images that you provide while using
-            the Service. This content is processed to generate presentation files and is not
-            shared with third parties except as described below.
-          </p>
-          <h3 className="text-base font-medium text-slate-200">Automatically Collected</h3>
-          <p>
-            Basic server logs (IP address, request timestamps) for operational purposes.
-            We do not use tracking cookies or analytics services.
+            Pages open in your browser. The browser keeps what you type and the files you choose, so
+            that they are still there when you change pages, and it keeps your settings. The app sets
+            no cookies and contains no analytics.
           </p>
         </>
       ),
     },
     {
-      heading: '2. How We Use Your Information',
+      heading: '2. What the App Does With It',
       body: (
         <ul className="list-disc pl-6 space-y-2">
           <li>
-            <strong className="text-white">Authentication</strong> — To verify your identity and
-            manage your account.
+            <strong className="text-white">Making slides and videos</strong> — Your content is used to make PowerPoint files and videos, to translate lyrics, and to read scores and pictures.
           </li>
           <li>
-            <strong className="text-white">Service delivery</strong> — To generate PPT files,
-            translate lyrics, and process uploaded images.
-          </li>
-          <li>
-            <strong className="text-white">Song library</strong> — To save and retrieve your songs
-            and templates for future use.
+            <strong className="text-white">Songs Library</strong> — If the person who set up the app connected a PostgreSQL database, every finished file is listed there with the lyrics and settings it was made from, so that you can reopen it. Without a database there is no Songs Library. That database can be on another computer: the entries, and the lyrics and settings recorded in them, then live on that computer rather than this one.
           </li>
         </ul>
       ),
     },
     {
-      heading: '3. Third-Party Services',
+      heading: '3. When Something Leaves This Computer',
       body: (
         <>
-          <p>The Service uses the following third-party services to process your content:</p>
+          <p>
+            These features can use the internet:
+          </p>
           <ul className="list-disc pl-6 space-y-2">
             <li>
-              <strong className="text-white">Google Gemini API</strong> — Used for lyrics
-              translation and sheet music OCR. Text and images you submit for these features are
-              sent to Google's API. See{' '}
-              <a
-                href="https://ai.google.dev/terms"
-                className="text-gold-400 hover:text-gold-300"
-                target="_blank"
-                rel="noopener noreferrer"
-              >
-                Google's AI Terms
-              </a>
-              .
+              <strong className="text-white">AI features</strong> — Translation, reading scores and pictures, and reading text from videos use a model in Ollama unless a cloud provider is chosen, in Settings or in the configuration file. Ollama normally runs on this computer too, but it can be set to another address, and models with “cloud” in their name run on Ollama’s servers. With a cloud provider, the pictures or lyrics of these features, with the title and author for a translation, are sent to it: OpenAI, Anthropic, Google (Gemini), MiniMax, Alibaba (Qwen) or Zhipu (GLM). With Gemini for pictures, backgrounds you upload and pictures from YouTube videos can also be sent to be adjusted. The terms of that provider apply.
             </li>
             <li>
-              <strong className="text-white">YouTube (via youtube-transcript-api)</strong> — Used
-              to retrieve publicly available subtitle tracks. No YouTube account data is accessed.
+              <strong className="text-white">YouTube</strong> — When you enter an address, the app gets the title and the subtitles or the video from YouTube. It uses no YouTube account.
             </li>
             <li>
-              <strong className="text-white">Google Cloud Platform</strong> — Hosting, database,
-              and secret management in production. See{' '}
-              <a
-                href="https://cloud.google.com/terms"
-                className="text-gold-400 hover:text-gold-300"
-                target="_blank"
-                rel="noopener noreferrer"
-              >
-                Google Cloud Terms
-              </a>
-              .
+              <strong className="text-white">Downloads</strong> — Videos use a font from Google Fonts. Speech recognition and music recognition download their models the first time, and making a video can download a browser for it. These downloads do not contain your content.
             </li>
           </ul>
         </>
       ),
     },
     {
-      heading: '4. Data Retention',
+      heading: '4. How Long Files Are Kept',
       body: (
-        <ul className="list-disc pl-6 space-y-2">
-          <li>
-            <strong className="text-white">Generated PPT files</strong> — Automatically deleted
-            after 1 hour.
-          </li>
-          <li>
-            <strong className="text-white">Uploaded images (sheet music, backgrounds)</strong> —
-            When the app starts, it deletes temporary uploads older than one week, and videos and other working files left by an interrupted task after one hour. Custom backgrounds you add to your library
-            are retained until you delete them.
-          </li>
-          <li>
-            <strong className="text-white">Saved songs and templates</strong> — Retained until you
-            delete them or request account deletion.
-          </li>
-          <li>
-            <strong className="text-white">Account data</strong> — Retained as long as your
-            account exists. Contact us to request deletion.
-          </li>
-        </ul>
+        <>
+          <p>
+            The app deletes old files when it starts, not while it is running:
+          </p>
+          <ul className="list-disc pl-6 space-y-2">
+            <li>
+              <strong className="text-white">Finished slides and videos</strong> — Deleted when they are more than one hour old, unless they are in the Songs Library or belong to a video you have not cleared from the video page. Download what you want to keep.
+            </li>
+            <li>
+              <strong className="text-white">Uploaded scores and pictures</strong> — Deleted when they are more than one week old, unless a song in the Songs Library needs them. All of them are kept while there is a recording that was not cleared (see below). Files left by an interrupted task are deleted after one hour.
+            </li>
+            <li>
+              <strong className="text-white">Recordings</strong> — Analyzing a recording keeps a copy of it. “Clear current content” on the video page deletes that copy and the video made from it, unless the video is in the Songs Library. Copies from earlier analyses or from a closed tab stay until someone deletes the files on the computer: analyzing again without clearing first keeps the previous recording.
+            </li>
+            <li>
+              <strong className="text-white">Backgrounds you add, and slides made by an AI agent</strong> — Kept until someone deletes the files on the computer.
+            </li>
+            <li>
+              <strong className="text-white">Songs Library</strong> — Kept until you delete the entry. Its files are then treated like the others. If the library cannot be read when the app starts, nothing is deleted.
+            </li>
+            <li>
+              <strong className="text-white">In the browser</strong> — “Clear current content” empties a page. What you typed is gone when you close the tab. Files you chose and your settings stay until you clear them or the data of this site in your browser.
+            </li>
+          </ul>
+          <p>
+            After you update an entry in the Songs Library, its previous files are no longer listed there and may be cleaned up at a later start.
+          </p>
+        </>
       ),
     },
     {
-      heading: '5. Data Security',
+      heading: '5. Who Can Open the App',
       body: (
         <p>
-          We use industry-standard security measures including HTTPS encryption, secure
-          authentication tokens, and Google Cloud's security infrastructure. However, no system
-          is 100% secure, and we cannot guarantee absolute security.
+          The app has no password. As installed, it can be opened only from the same computer. The
+          person who set it up can share it on the network. Then everyone who can reach that address
+          can use it and see the Songs Library.
         </p>
       ),
     },
     {
-      heading: '6. Your Rights',
+      heading: '6. Getting and Deleting Your Data',
       body: (
-        <>
-          <p>You have the right to:</p>
-          <ul className="list-disc pl-6 space-y-2">
-            <li>Access your stored data (songs, templates, account info).</li>
-            <li>Delete your songs, templates, and uploaded backgrounds at any time.</li>
-            <li>Request complete account deletion by contacting us.</li>
-            <li>Export your data in standard formats (.pptx files).</li>
-          </ul>
-        </>
+        <p>
+          Your songs can be downloaded as .pptx or .mp4 files. You can delete entries in the Songs
+          Library, clear each page, and delete the files in the app’s folder yourself.
+        </p>
       ),
     },
     {
@@ -173,132 +144,106 @@ const PRIVACY_EN: PrivacyContent = {
 
 const PRIVACY_ZH: PrivacyContent = {
   title: '隐私政策',
-  lastUpdated: '最后更新：2026 年 4 月 12 日',
+  lastUpdated: '最后更新：2026 年 12 月 31 日',
   sections: [
     {
-      heading: '1. 我们收集的信息',
+      heading: '1. 您的内容在哪里',
       body: (
         <>
-          <h3 className="text-base font-medium text-slate-200">账户信息</h3>
           <p>
-            当您通过 Google OAuth 登录时，我们会收到您的姓名、电子邮件地址及头像。
-            这些信息仅用于身份验证，以及识别您保存的歌曲与模板。
+            晨星赞美在安装它的那台电脑上运行，没有账户，不需要登录，也不会向开发者发送任何内容。
+            您提供的歌词、标题、乐谱、录音和图片都留在那台电脑上，第 3 节所说的情形除外。
           </p>
-          <h3 className="text-base font-medium text-slate-200">用户提供的内容</h3>
           <p>
-            您在使用本服务时提供的歌词、歌曲名称、作曲人信息与上传的图片。
-            这些内容仅用于生成演示文件，除下文所述情形外，不会与第三方共享。
-          </p>
-          <h3 className="text-base font-medium text-slate-200">自动收集的数据</h3>
-          <p>
-            用于运维目的的基础服务器日志（IP 地址、请求时间戳等）。
-            本服务不使用追踪 Cookie 或分析服务。
+            页面在您的浏览器里打开。浏览器会保存您输入的文字和选择的文件，换页后它们还在，
+            也会保存您的设置。本应用不使用 Cookie，也没有任何分析统计工具。
           </p>
         </>
       ),
     },
     {
-      heading: '2. 我们如何使用您的信息',
+      heading: '2. 应用怎样使用这些内容',
       body: (
         <ul className="list-disc pl-6 space-y-2">
           <li>
-            <strong className="text-white">身份验证</strong> — 用于核实身份并管理您的账户。
+            <strong className="text-white">制作幻灯片和视频</strong> — 用您的内容生成 PowerPoint 文件和视频、翻译歌词、识别乐谱和图片。
           </li>
           <li>
-            <strong className="text-white">服务交付</strong> — 用于生成 PPT 文件、翻译歌词、
-            处理上传图片。
-          </li>
-          <li>
-            <strong className="text-white">诗歌库</strong> — 保存与检索您的歌曲与模板供以后使用。
+            <strong className="text-white">诗歌库</strong> — 如果安装者连接了 PostgreSQL 数据库，每个做好的文件都会连同所用的歌词和设置记录在里面，方便您重新打开。没有数据库就没有诗歌库。这个数据库可以放在另一台电脑上：那时记录（以及其中保存的歌词和设置）就在那台电脑上，而不在这台电脑上。
           </li>
         </ul>
       ),
     },
     {
-      heading: '3. 第三方服务',
+      heading: '3. 哪些情况下内容会离开这台电脑',
       body: (
         <>
-          <p>本服务在处理您的内容时使用以下第三方服务：</p>
+          <p>
+            以下功能可能会使用网络：
+          </p>
           <ul className="list-disc pl-6 space-y-2">
             <li>
-              <strong className="text-white">Google Gemini API</strong> — 用于歌词翻译与乐谱 OCR。
-              您为此类功能提交的文字与图片会发送至 Google API。详见{' '}
-              <a
-                href="https://ai.google.dev/terms"
-                className="text-gold-400 hover:text-gold-300"
-                target="_blank"
-                rel="noopener noreferrer"
-              >
-                Google AI 条款
-              </a>
-              。
+              <strong className="text-white">AI 功能</strong> — 翻译、识别乐谱和图片、读取视频里的文字，默认使用 Ollama 里的模型，除非在设置页或配置文件里选择了云端服务商。Ollama 通常也在这台电脑上运行，但可以设为别的地址；名称里带有“cloud”的模型在 Ollama 的服务器上运行。选择云端服务商后，这些功能用到的图片或歌词（翻译时还有标题和作者）会发送给它：OpenAI、Anthropic、Google（Gemini）、MiniMax、阿里巴巴（Qwen）或智谱（GLM）。如果用 Gemini 处理图片，您上传的背景图和 YouTube 视频里的画面也可能会发送过去作调整。此时适用该服务商的条款。
             </li>
             <li>
-              <strong className="text-white">YouTube（通过 youtube-transcript-api）</strong> —
-              用于抓取公开的字幕轨道，不会访问任何 YouTube 账户数据。
+              <strong className="text-white">YouTube</strong> — 您输入网址后，应用会从 YouTube 获取标题，以及字幕或视频。不会使用任何 YouTube 账户。
             </li>
             <li>
-              <strong className="text-white">Google Cloud Platform</strong> — 生产环境的托管、
-              数据库及密钥管理。详见{' '}
-              <a
-                href="https://cloud.google.com/terms"
-                className="text-gold-400 hover:text-gold-300"
-                target="_blank"
-                rel="noopener noreferrer"
-              >
-                Google Cloud 条款
-              </a>
-              。
+              <strong className="text-white">下载</strong> — 视频使用 Google Fonts 的一种字体。语音识别和乐谱识别第一次使用时会下载模型，制作视频时可能会下载所需的浏览器。这些下载不包含您的内容。
             </li>
           </ul>
         </>
       ),
     },
     {
-      heading: '4. 数据保留',
+      heading: '4. 文件保留多久',
       body: (
-        <ul className="list-disc pl-6 space-y-2">
-          <li>
-            <strong className="text-white">生成的 PPT 文件</strong> —
-            在 1 小时后自动删除。
-          </li>
-          <li>
-            <strong className="text-white">上传的图片（乐谱、背景图）</strong> —
-            程序启动时，会删除超过一周的临时上传；任务中断时留下的视频等临时文件，超过一小时就会删除。您添加到个人库的自定义背景会保留至您主动删除为止。
-          </li>
-          <li>
-            <strong className="text-white">保存的歌曲与模板</strong> —
-            保留至您主动删除或请求注销账户为止。
-          </li>
-          <li>
-            <strong className="text-white">账户数据</strong> —
-            在您的账户存续期间持续保留；如需删除，请联系我们。
-          </li>
-        </ul>
+        <>
+          <p>
+            应用在启动时删除旧文件，运行期间不会删除：
+          </p>
+          <ul className="list-disc pl-6 space-y-2">
+            <li>
+              <strong className="text-white">做好的幻灯片和视频</strong> — 超过一小时就会删除，除非它们在诗歌库里，或属于视频页上还没有清除的视频。想保留的文件请先下载。
+            </li>
+            <li>
+              <strong className="text-white">上传的乐谱和图片</strong> — 超过一周就会删除，除非诗歌库里的诗歌还需要它们。只要还有没清除的录音（见下一条），这些文件就全部保留。任务中断时留下的文件，超过一小时就会删除。
+            </li>
+            <li>
+              <strong className="text-white">录音</strong> — 分析录音时会保存一份副本。在视频页点击“清除当前内容”，会删除这份副本和用它制作的视频，除非视频在诗歌库里。以前分析留下的副本，或关闭标签页后留下的副本，会一直保留，直到有人在电脑上删除这些文件：没有点击“清除当前内容”就重新分析，之前的录音会保留。
+            </li>
+            <li>
+              <strong className="text-white">您添加的背景，以及 AI 代理制作的幻灯片</strong> — 一直保留，直到有人在电脑上删除这些文件。
+            </li>
+            <li>
+              <strong className="text-white">诗歌库</strong> — 保留到您删除那条记录为止，之后它的文件按上面的规则处理。如果应用启动时读不到诗歌库，就什么都不删除。
+            </li>
+            <li>
+              <strong className="text-white">浏览器里的内容</strong> — “清除当前内容”会清空一个页面。关闭标签页后，您输入的文字就没有了。选择的文件和设置会一直保留，直到您清除它们，或在浏览器里清除本网站的数据。
+            </li>
+          </ul>
+          <p>
+            您更新诗歌库里的一条记录后，它之前的文件不再列在诗歌库里，并可能在以后启动时被清理。
+          </p>
+        </>
       ),
     },
     {
-      heading: '5. 数据安全',
+      heading: '5. 谁可以打开本应用',
       body: (
         <p>
-          我们采用行业标准的安全措施，包括 HTTPS 加密、安全身份认证令牌，
-          以及 Google Cloud 的安全基础设施。但没有任何系统可以做到 100% 安全，
-          我们无法保证绝对的安全性。
+          本应用没有密码。安装后默认只能在同一台电脑上打开。安装者可以把它共享到网络上，
+          这时能访问那个地址的人都可以使用它，也能看到诗歌库。
         </p>
       ),
     },
     {
-      heading: '6. 您的权利',
+      heading: '6. 取得和删除您的数据',
       body: (
-        <>
-          <p>您有权：</p>
-          <ul className="list-disc pl-6 space-y-2">
-            <li>访问您已存储的数据（歌曲、模板、账户信息）。</li>
-            <li>随时删除您的歌曲、模板和上传的背景图。</li>
-            <li>联系我们请求完整注销账户。</li>
-            <li>以标准格式（.pptx）导出数据。</li>
-          </ul>
-        </>
+        <p>
+          您的诗歌可以下载为 .pptx 或 .mp4 文件。您可以删除诗歌库里的记录、清除各个页面的内容，
+          也可以自己删除应用文件夹里的文件。
+        </p>
       ),
     },
     {

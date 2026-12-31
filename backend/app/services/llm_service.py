@@ -362,15 +362,17 @@ def _automatic_order(kind: ModelKind) -> list[str]:
     return [recommended, *others[:small], _EARLIER_OLLAMA_DEFAULT[kind], *others[small:]]
 
 
+def installed_tag(name: str, installed: set[str]) -> str:
+    """The name a model is installed under: its own or ":latest". "" if it is not."""
+    return next((tag for tag in (name, _OLLAMA_LATEST.get(name)) if tag in installed), "")
+
+
 def automatic_ollama_model(kind: ModelKind, installed: set[str]) -> str:
     """The model from ``.env``, else the best installed one that fits, else ""."""
     if configured := _configured_ollama_model(kind):
         return configured
-    for name in _automatic_order(kind):
-        for tag in (name, _OLLAMA_LATEST.get(name)):
-            if tag in installed:
-                return tag
-    return ""
+    tags = (installed_tag(name, installed) for name in _automatic_order(kind))
+    return next((tag for tag in tags if tag), "")
 
 
 def ollama_model_notes(installed: set[str]) -> list[dict]:

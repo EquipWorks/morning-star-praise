@@ -21,7 +21,9 @@ _jobs: dict[str, dict[str, Any]] = {}
 _lock = threading.Lock()
 
 
-def create_job(job_id: str, title: str, language: str) -> None:
+def create_job(
+    job_id: str, title: str, language: str, analysis_id: str | None = None,
+) -> None:
     with _lock:
         _jobs[job_id] = {
             "id": job_id,
@@ -33,6 +35,11 @@ def create_job(job_id: str, title: str, language: str) -> None:
             "video_filename": None,
             "srt_filename": None,
             "error": None,
+            "library_id": None,
+            "library_created_at": None,
+            # The analysis this job renders from: a render with corrected
+            # timing works on a copy of its own, and the page goes on with it.
+            "analysis_id": analysis_id,
         }
 
 
@@ -44,6 +51,8 @@ def update_job(
     video_filename: str | None = None,
     srt_filename: str | None = None,
     error: str | None = None,
+    library_id: int | None = None,
+    library_created_at: str | None = None,
 ) -> None:
     with _lock:
         row = _jobs.get(job_id)
@@ -62,6 +71,10 @@ def update_job(
             row["srt_filename"] = srt_filename
         if error is not None:
             row["error"] = error
+        if library_id is not None:
+            row["library_id"] = library_id
+        if library_created_at is not None:
+            row["library_created_at"] = library_created_at
 
 
 def get_job(job_id: str) -> dict[str, Any] | None:

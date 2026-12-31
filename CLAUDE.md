@@ -76,6 +76,7 @@ The hardest logic in the codebase. Flow:
 
 - **`useUILanguage`** (`frontend/src/hooks/useLanguage.ts`) — persisted state, default `'zh'`, paired with a `UI_TEXT: Record<UILanguage, TextDict>` dict. All user-facing strings live in `UI_TEXT` with `zh` and `en` keys; pages do `UI_TEXT[uiLanguage].section.key`. When adding UI text, add the `en` translation in the same commit — there's no fallback.
 - **`usePersistedState`** — sessionStorage-backed state for form inputs that should survive tab switches within a session but not across reloads.
+- **Changes in the video editor** (`worshipVideo.timingEdits`, `worshipVideo.bgOverrides`) belong to the page, not to an analysis id: a render with corrected timing works on a copy of the analysis, and the page moves to that id. When it is done, `rememberRendered` returns the timing that was sent, and only later corrections stay.
 - **`getBackgrounds`** (`frontend/src/api/client.ts`) — module-level promise cache shared by `WorshipVideoPage`, `BackgroundPicker`, and `SlideDeck`. Call `invalidateBackgroundsCache()` after uploads.
 
 ### Background picker tile performance

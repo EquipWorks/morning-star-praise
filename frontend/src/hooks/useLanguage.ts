@@ -86,13 +86,10 @@ type TextDict = {
     generatePpt: string;
     errorParse: string;
     errorNeedTitle: string;
-    errorNeedParse: string;
     errorGenerate: string;
     errorRegenerate: string;
     errorConvert: string;
     errorTranslate: string;
-    savedToast: string;
-    saveToLibrary: string;
   };
   ocr: {
     title: string;
@@ -101,6 +98,7 @@ type TextDict = {
     noLyrics: string;
     checkPages: string;
     emptyPages: string;
+    checkPicture: string;
   };
   youtube: {
     title: string;
@@ -192,6 +190,8 @@ type TextDict = {
     downloadMp4: string;
     downloadSrt: string;
     editVideo: string;
+    editNeedsAnalysis: string;
+    editLoadFailed: string;
     closeEditor: string;
     newVideo: string;
   };
@@ -217,9 +217,16 @@ type TextDict = {
     delete: string;
     deleteConfirm: string;
     replaceConfirm: string;
+    saveAsNew: (title: string) => string;
+    replacedNotice: string;
     storageFull: string;
     fileExpired: string;
     analysisExpired: string;
+    legacyTitle: string;
+    legacyNote: string;
+    legacyShow: string;
+    legacyHide: string;
+    legacyDeleteConfirm: string;
   };
   templates: {
     title: string;
@@ -277,6 +284,14 @@ type TextDict = {
     intro: string;
     /** Steps from backend/app/optional.py that are not commands. */
     steps: Record<string, string>;
+    /** The Video page: everything is done in this order. */
+    videoIntro: string;
+    stop: string;
+    start: string;
+    startAndAddPreview: string;
+    /** The video part is installed, but these pages do not have it yet. */
+    noPreview: string;
+    noPreviewHere: string;
   };
   slideDeck: {
     preview: (n: number) => string;
@@ -452,13 +467,10 @@ export const UI_TEXT: Record<UILanguage, TextDict> = {
       generatePpt: '生成 PPT',
       errorParse: '解析歌词失败',
       errorNeedTitle: '请先填写歌曲标题',
-      errorNeedParse: '请先解析歌词',
       errorGenerate: '生成 PPT 失败',
       errorRegenerate: '重新生成失败',
       errorConvert: '繁简转换失败',
       errorTranslate: '翻译失败',
-      savedToast: '已保存到诗歌库！',
-      saveToLibrary: '保存到诗歌库',
     },
     ocr: {
       title: '乐谱识别',
@@ -467,6 +479,7 @@ export const UI_TEXT: Record<UILanguage, TextDict> = {
       noLyrics: '没有找到歌词。请换一张更清楚的图片，或在设置里选择其他模型。',
       checkPages: '第 {pages} 页的部分歌词没有分好节，可能有遗漏或位置不对，请对照原谱检查。',
       emptyPages: '第 {pages} 页没有找到歌词，请对照原谱检查。',
+      checkPicture: '这份乐谱的部分歌词没有分好节，可能有遗漏或位置不对，请对照原谱检查。',
     },
     youtube: {
       title: 'YouTube 歌词提取',
@@ -583,6 +596,8 @@ export const UI_TEXT: Record<UILanguage, TextDict> = {
       downloadMp4: '下载 MP4',
       downloadSrt: '下载 SRT',
       editVideo: '编辑视频',
+      editNeedsAnalysis: '这个视频的编辑资料已经不在了。要修改它，请先选择录音，再重新分析音频。',
+      editLoadFailed: '无法载入这个视频的编辑资料。请刷新页面再试一次，或选择录音重新分析。',
       closeEditor: '关闭编辑器',
       newVideo: '重新制作',
     },
@@ -607,10 +622,17 @@ export const UI_TEXT: Record<UILanguage, TextDict> = {
       resume: '恢复会话',
       delete: '删除',
       deleteConfirm: '确认删除这条记录？（原文件不会被删除）',
-      replaceConfirm: '那个页面里已经有内容。打开这首诗歌会替换它，未保存的内容将会丢失。要继续吗？',
+      replaceConfirm: '那个页面里已经有内容（例如标题、歌词、作者、乐谱或录音）。打开这首诗歌会全部替换，未保存的内容将会丢失。要继续吗？',
+      saveAsNew: (title) => `另存为新的一首，不更新诗歌库里的《${title}》`,
+      replacedNotice: '这首诗歌在另一个窗口里被改过：这次生成已另存为新的条目，没有覆盖那一条。',
       storageFull: '浏览器的存储空间不够，没能打开这首诗歌。那个页面原来的内容还在。请先清除其他页面的内容，再试一次。',
       fileExpired: '文件已过期',
       analysisExpired: '分析缓存已过期，部分编辑功能不可用',
+      legacyTitle: '旧版本保存的歌词副本',
+      legacyNote: '这些副本是旧版本「保存到诗歌库」按钮保存的，只有文字，没有文件。现在新版不再往那里保存；你可以查看并删除它们。',
+      legacyShow: '查看歌词',
+      legacyHide: '收起歌词',
+      legacyDeleteConfirm: '确认删除这份歌词副本？',
     },
     templates: {
       title: '设置',
@@ -669,7 +691,7 @@ export const UI_TEXT: Record<UILanguage, TextDict> = {
     featureNotice: {
       intro: '这个页面的部分功能还需要下面的可选组件。请在项目文件夹里完成这些步骤，然后重新启动：',
       steps: {
-        'Install Node.js 22.12 or newer': '安装 Node.js 22.12 或更新版本',
+        'Install Node.js 22.12 or newer, then open a new terminal in the project folder': '安装 Node.js 22.12 或更新版本，然后在项目文件夹里打开一个新的终端窗口',
         'Install ffmpeg': '安装 ffmpeg',
         'Install poppler to open PDF scores': '安装 poppler，用于打开 PDF 乐谱',
         'Install Ollama and download a model, or add an API key to backend/.env': '安装 Ollama 并下载一个模型，或在 backend/.env 里填写 API key',
@@ -681,6 +703,12 @@ export const UI_TEXT: Record<UILanguage, TextDict> = {
         'Start the database that DATABASE_URL in backend/.env points to': '启动 backend/.env 里 DATABASE_URL 指向的数据库',
         'Old results are kept until the Songs Library can be read. If you do not use it, first copy the files you want to keep from backend/output to another folder, then remove DATABASE_URL from backend/.env': '在能读取诗歌库之前，旧结果会一直保留，不会自动清理。如果你不用诗歌库，请先把 backend/output 里想留的文件复制到别的文件夹，再从 backend/.env 里删掉 DATABASE_URL',
       },
+      videoIntro: '制作视频还需要下面的可选组件。请在项目文件夹的终端里，按顺序完成这些步骤：',
+      stop: '先停止本程序：在运行它的窗口里按 Ctrl+C',
+      start: '重新启动本程序：',
+      startAndAddPreview: '保持联网，重新启动本程序。这次启动会把视频预览加到页面里，需要多等一会儿：',
+      noPreview: '视频组件已经安装，但页面里还没有视频预览：可能是安装后还没有重新启动本程序，也可能是启动时没能加上，通常是因为没有联网。幻灯片等其他功能不受影响。请连接网络，在运行本程序的窗口里按 Ctrl+C 停止它，再重新启动。如果还是不行，那个窗口里会显示原因。',
+      noPreviewHere: '页面里还没有视频预览。请看本页顶部的说明。',
     },
     slideDeck: {
       preview: (n) => `预览（${n} 张 slide）`,
@@ -760,13 +788,10 @@ export const UI_TEXT: Record<UILanguage, TextDict> = {
       generatePpt: 'Generate PPT',
       errorParse: 'Failed to parse lyrics',
       errorNeedTitle: 'Please enter a song title',
-      errorNeedParse: 'Please parse lyrics first',
       errorGenerate: 'Failed to generate PPT',
       errorRegenerate: 'Regeneration failed',
       errorConvert: 'Conversion failed',
       errorTranslate: 'Translation failed',
-      savedToast: 'Song saved to library!',
-      saveToLibrary: 'Save to Songs Library',
     },
     ocr: {
       title: 'Sheet Music OCR',
@@ -775,6 +800,7 @@ export const UI_TEXT: Record<UILanguage, TextDict> = {
       noLyrics: 'No lyrics were found. Try a clearer picture, or another model in Settings.',
       checkPages: 'Some lyrics on page {pages} could not be sorted into verses. Words may be missing or in the wrong place, so please check them against the score.',
       emptyPages: 'No lyrics were found on page {pages}. Please check the score.',
+      checkPicture: 'Some lyrics of this score could not be sorted into verses. Words may be missing or in the wrong place, so please check them against the score.',
     },
     youtube: {
       title: 'YouTube Lyrics',
@@ -894,6 +920,8 @@ export const UI_TEXT: Record<UILanguage, TextDict> = {
       downloadMp4: 'Download MP4',
       downloadSrt: 'Download SRT',
       editVideo: 'Edit Video',
+      editNeedsAnalysis: 'The files for editing this video are gone. To change it, choose the recording and analyze the audio again.',
+      editLoadFailed: 'The files for editing this video could not be loaded. Reload the page to try again, or choose the recording and analyze it again.',
       closeEditor: 'Close editor',
       newVideo: 'New video',
     },
@@ -918,10 +946,17 @@ export const UI_TEXT: Record<UILanguage, TextDict> = {
       resume: 'Resume',
       delete: 'Delete',
       deleteConfirm: 'Delete this library entry? (The output file is not removed.)',
-      replaceConfirm: 'That page already has content. Opening this song replaces it, and anything you have not saved is lost. Continue?',
+      replaceConfirm: 'That page already has content, such as a title, lyrics, an author, a score or a recording. Opening this song replaces all of it, and anything you have not saved is lost. Continue?',
+      saveAsNew: (title) => `Save as a new song instead of updating “${title}” in the Songs Library`,
+      replacedNotice: 'This song was changed in another window: this result was kept as a new entry instead of updating that one.',
       storageFull: 'The browser has too little storage left to open this song. That page still has its earlier content. Clear the content of another page, then try again.',
       fileExpired: 'File expired',
       analysisExpired: 'Analysis cache expired — editor features limited',
+      legacyTitle: 'Lyrics copies from older versions',
+      legacyNote: 'These copies were saved by the “Save to library” button of an older version. They hold the text only, no files. The current version no longer saves there; you can view and delete them.',
+      legacyShow: 'View lyrics',
+      legacyHide: 'Hide lyrics',
+      legacyDeleteConfirm: 'Delete this lyrics copy?',
     },
     templates: {
       title: 'Settings',
@@ -980,7 +1015,7 @@ export const UI_TEXT: Record<UILanguage, TextDict> = {
     featureNotice: {
       intro: 'Some features on this page still need the optional parts below. Do these steps in the project folder, then restart:',
       steps: {
-        'Install Node.js 22.12 or newer': 'Install Node.js 22.12 or newer',
+        'Install Node.js 22.12 or newer, then open a new terminal in the project folder': 'Install Node.js 22.12 or newer, then open a new terminal in the project folder',
         'Install ffmpeg': 'Install ffmpeg',
         'Install poppler to open PDF scores': 'Install poppler to open PDF scores',
         'Install Ollama and download a model, or add an API key to backend/.env': 'Install Ollama and download a model, or add an API key to backend/.env',
@@ -992,6 +1027,12 @@ export const UI_TEXT: Record<UILanguage, TextDict> = {
         'Start the database that DATABASE_URL in backend/.env points to': 'Start the database that DATABASE_URL in backend/.env points to',
         'Old results are kept until the Songs Library can be read. If you do not use it, first copy the files you want to keep from backend/output to another folder, then remove DATABASE_URL from backend/.env': 'Old results are kept until the Songs Library can be read. If you do not use it, first copy the files you want to keep from backend/output to another folder, then remove DATABASE_URL from backend/.env',
       },
+      videoIntro: 'Making videos still needs the optional parts below. Do these steps in this order, in a terminal in the project folder:',
+      stop: 'First stop the program: press Ctrl+C in the window where it runs',
+      start: 'Start the program again:',
+      startAndAddPreview: 'Stay connected to the internet and start the program again. This start adds the video preview to the pages, so it takes longer:',
+      noPreview: 'The video part is installed, but these pages do not have the video preview yet. Either the program was not restarted after the installation, or the preview could not be added at the start, usually because there was no internet. Slides and everything else work. Connect to the internet, stop the program with Ctrl+C in the window where it runs, and start it again. If that does not help, that window shows the reason.',
+      noPreviewHere: 'These pages do not have the video preview yet. See the note at the top of this page.',
     },
     slideDeck: {
       preview: (n) => `Preview (${n} slides)`,

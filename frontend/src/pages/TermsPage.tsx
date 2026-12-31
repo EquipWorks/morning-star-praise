@@ -16,7 +16,7 @@ type TermsContent = {
 
 const TERMS_EN: TermsContent = {
   title: 'Terms of Use',
-  lastUpdated: 'Last updated: April 12, 2026',
+  lastUpdated: 'Last updated: December 30, 2026',
   sections: [
     {
       heading: '1. Service Description',
@@ -66,9 +66,9 @@ const TERMS_EN: TermsContent = {
       body: (
         <ul className="list-disc pl-6 space-y-2">
           <li>
-            The Service does <strong className="text-white">not</strong> store, host, or distribute
-            any copyrighted song lyrics in its database or servers beyond the immediate session
-            processing.
+            The Service runs on the computer it was installed on. The lyrics you enter stay there,
+            unless you use a feature that sends them to a cloud provider (see the Privacy Policy).
+            If a database was connected, the Songs Library stores them until you delete the entry.
           </li>
           <li>
             Lyrics are provided entirely by the user (typed, pasted, or extracted from
@@ -84,8 +84,9 @@ const TERMS_EN: TermsContent = {
             the rights holder.
           </li>
           <li>
-            Generated .pptx files are created on-demand and automatically deleted after 1 hour.
-            The Service does not retain copies.
+            Generated files are kept on that computer. When the app starts, it deletes those more
+            than one hour old, unless they are in the Songs Library or belong to a video that was
+            not cleared from the video page.
           </li>
         </ul>
       ),
@@ -170,7 +171,7 @@ const TERMS_EN: TermsContent = {
 
 const TERMS_ZH: TermsContent = {
   title: '服务条款',
-  lastUpdated: '最后更新：2026 年 4 月 12 日',
+  lastUpdated: '最后更新：2026 年 12 月 30 日',
   sections: [
     {
       heading: '1. 服务描述',
@@ -216,8 +217,8 @@ const TERMS_ZH: TermsContent = {
       body: (
         <ul className="list-disc pl-6 space-y-2">
           <li>
-            除会话处理所需的即时操作外，本服务<strong className="text-white">不</strong>
-            在数据库或服务器上存储、托管或分发任何受版权保护的歌曲歌词。
+            本服务在安装它的那台电脑上运行。您输入的歌词留在那台电脑上，除非您使用的功能会把它们
+            发送给云端服务商（见隐私政策）。如果连接了数据库，诗歌库会保存歌词，直到您删除那条记录。
           </li>
           <li>
             歌词内容完全由用户提供（输入、粘贴或从用户提供的来源中提取），
@@ -231,7 +232,8 @@ const TERMS_ZH: TermsContent = {
             请与版权方核实。
           </li>
           <li>
-            生成的 .pptx 文件按需创建，并在 1 小时后自动删除，本服务不保留副本。
+            生成的文件保存在那台电脑上。应用启动时会删除其中超过一小时的文件，
+            除非它们在诗歌库里，或属于视频页上还没有清除的视频。
           </li>
         </ul>
       ),

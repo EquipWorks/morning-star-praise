@@ -91,6 +91,12 @@ class VideoJobResponse(BaseModel):
     video_filename: str | None = None
     srt_filename: str | None = None
     error: str | None = None
+    library_id: int | None = None
+    # The version of that entry, so the page can update it again later.
+    library_created_at: str | None = None
+    # The analysis the job renders from. A render with corrected timing works
+    # on a copy of its own; the page goes on with this analysis afterwards.
+    analysis_id: str | None = None
 
 
 class AnalyzedSlide(BaseModel):
@@ -202,6 +208,17 @@ class JobSpec:
     analysis_id: str | None = None
     library_language: str | None = None
     library_snapshot: dict | None = None
+    library_id: int | None = None  # the entry to update
+    # The version of that entry when the page opened it: when the row was
+    # changed meanwhile the update does not apply, a new entry is added.
+    expected_updated_at: str | None = None
+    # Editor timing overrides live in this job's plan. They go to disk only
+    # once the render succeeded, so a failed render keeps the old timing.
+    persist_timing: bool = False
+    # The analysis this render copied from, when it made a copy: once the
+    # entry points at the new copy, the old one is only kept while something
+    # still references it.
+    superseded_analysis: str | None = None
 
 
 def _analysis_dir(analysis_id: str) -> Path:
@@ -350,21 +367,19 @@ def _run_job_sync(job_id: str, cached: CachedAnalysis, spec: JobSpec) -> None:
             show_end_slide=spec.show_end_slide,
         )
 
-        video_job_service.update_job(
-            job_id,
-            status="done",
-            stage="Complete",
-            progress=100,
-            video_filename=video_path.name,
-            srt_filename=srt_path.name,
-        )
         draft_outputs = _read_draft_outputs(cached.work_dir)
         draft_outputs.update({video_path.name, srt_path.name})
         _write_draft_outputs(cached.work_dir, draft_outputs)
 
+        if spec.persist_timing:
+            # The render succeeded: the editor's timing is worth keeping now.
+            _save_cached_plan(cached)
+
+        library_id = None
+        library_created_at = None
         if spec.library_snapshot is not None:
             from app.services import library_service
-            library_service.record_item(
+            library_id = library_service.record_item(
                 item_type="video",
                 source_page="worship-video",
                 title=spec.title or "(untitled)",
@@ -372,9 +387,36 @@ def _run_job_sync(job_id: str, cached: CachedAnalysis, spec: JobSpec) -> None:
                 filename=video_path.name,
                 analysis_id=spec.analysis_id,
                 input_snapshot=spec.library_snapshot,
+                item_id=spec.library_id,
+                expected_updated_at=spec.expected_updated_at,
             )
+            if library_id is not None:
+                item = library_service.get_item(library_id)
+                if item:
+                    library_created_at = item.get("created_at")
+        if spec.superseded_analysis and spec.superseded_analysis != spec.analysis_id:
+            # The entry this render saved now points at the new analysis; the
+            # one it copied from may no longer be needed.
+            _discard_superseded_marker(spec.superseded_analysis)
+        video_job_service.update_job(
+            job_id,
+            status="done",
+            stage="Complete",
+            progress=100,
+            video_filename=video_path.name,
+            srt_filename=srt_path.name,
+            library_id=library_id,
+            library_created_at=library_created_at,
+        )
     except Exception as exc:
         logger.exception("Video job %s failed", job_id)
+        if spec.superseded_analysis and spec.superseded_analysis != spec.analysis_id:
+            # The render failed, so nothing references the copy of the person's
+            # analysis this job worked on: drop its draft marker so a later
+            # start can clean the orphan up. When the database cannot be read,
+            # _discard_superseded_marker keeps the marker rather than risk
+            # losing files.
+            _discard_superseded_marker(spec.analysis_id)
         try:
             video_job_service.update_job(
                 job_id, status="failed", stage="Error", error=str(exc)[:500]
@@ -578,6 +620,7 @@ async def create_video(
     show_end_slide: bool = Form(False),
     padding_style: str = Form("dark"),
     input_snapshot: str = Form(""),
+    library_id: int | None = Form(None),
     sheet_session_id: str = Form(""),
     sheet_crop_filenames: str = Form(""),
 ):
@@ -653,6 +696,7 @@ async def create_video(
         analysis_id=analysis_id,
         library_language=cached.plan.language,
         library_snapshot=snapshot_payload,
+        library_id=library_id,
     )
     task = asyncio.create_task(_run_job_async(job_id, cached, spec))
     _running_tasks.add(task)
@@ -755,6 +799,9 @@ def get_video_job(job_id: str):
         video_filename=job.get("video_filename"),
         srt_filename=job.get("srt_filename"),
         error=job.get("error"),
+        library_id=job.get("library_id"),
+        library_created_at=job.get("library_created_at"),
+        analysis_id=job.get("analysis_id"),
     )
 
 
@@ -842,13 +889,55 @@ class RerenderRequest(BaseModel):
     sheet_session_id: str | None = None
     sheet_crop_filenames: list[str] | None = None
     input_snapshot: dict | None = None
+    library_id: int | None = None
+    # The version of the entry when the page opened it: when the row was
+    # changed meanwhile the update does not apply, a new entry is added.
+    expected_updated_at: str | None = None
+
+
+def _copy_analysis(analysis_id: str) -> str:
+    """A copy of a cached analysis that one render can work on alone."""
+    copy_id = uuid.uuid4().hex
+    ANALYSIS_ROOT.mkdir(parents=True, exist_ok=True)
+    shutil.copytree(_analysis_dir(analysis_id), ANALYSIS_ROOT / copy_id)
+    return copy_id
+
+
+def _discard_superseded_marker(analysis_id: str) -> None:
+    """A render moved the entry onto a copy of its own, so the analysis it
+    copied from is only kept while something still references it. Drop its
+    draft marker when nothing does, so a later start can clean the copy up.
+    When the database cannot be read, keep the marker rather than risk
+    losing files."""
+    try:
+        from app.services import library_service
+
+        saved = library_service.analysis_is_saved(analysis_id)
+    except Exception:
+        logger.warning("Could not check whether analysis %s is saved", analysis_id)
+        return
+    if saved:
+        return
+    try:
+        _draft_marker_path(_analysis_dir(analysis_id)).unlink(missing_ok=True)
+    except OSError:
+        logger.warning("Could not remove the draft marker of analysis %s", analysis_id)
 
 
 @router.post("/rerender", response_model=VideoJobResponse)
 async def rerender_video(req: RerenderRequest):
-    cached = _load_cached_plan(req.analysis_id)
+    analysis_id = req.analysis_id
+    cached = _load_cached_plan(analysis_id)
+    superseded_analysis: str | None = None
 
     if req.timing_overrides:
+        # Corrected timing always gets an analysis of its own: the page goes
+        # on with this copy, so a second change made without leaving the
+        # page, or a render from another window, cannot change this
+        # version's timing again.
+        superseded_analysis = req.analysis_id
+        analysis_id = _copy_analysis(analysis_id)
+        cached = _load_cached_plan(analysis_id)
         sung_overrides: dict[int, float] = {}
         for ov in req.timing_overrides:
             requested = ov.sung_start_sec
@@ -861,7 +950,21 @@ async def rerender_video(req: RerenderRequest):
             sung_overrides,
             lead_sec=req.lyric_lead_seconds,
         )
-        _save_cached_plan(cached)
+    elif req.library_id is None and req.input_snapshot:
+        # Saving a second version of a saved video must not overwrite the first
+        # version's analysis: give this version a copy of its own, so each version
+        # keeps its own timing.
+        from app.services import library_service
+
+        try:
+            saved = library_service.analysis_is_saved(analysis_id)
+        except Exception:
+            logger.warning("Could not check whether analysis %s is saved", analysis_id)
+            saved = False
+        if saved:
+            superseded_analysis = req.analysis_id
+            analysis_id = _copy_analysis(analysis_id)
+            cached = _load_cached_plan(analysis_id)
 
     extracted_bg_paths: list[Path] | None = None
     if req.extracted_background_paths:
@@ -894,7 +997,10 @@ async def rerender_video(req: RerenderRequest):
 
     audio_stem = Path(cached.audio_filename).stem or "worship_video"
     job_id = uuid.uuid4().hex
-    video_job_service.create_job(job_id, title=req.title, language=cached.plan.language)
+    video_job_service.create_job(
+        job_id, title=req.title, language=cached.plan.language,
+        analysis_id=analysis_id,
+    )
 
     spec = JobSpec(
         title=req.title,
@@ -926,15 +1032,25 @@ async def rerender_video(req: RerenderRequest):
         padding_style=req.padding_style,
         sheet_crop_paths=sheet_crop_paths,
         bg_path_overrides=bg_path_overrides,
-        analysis_id=req.analysis_id,
+        # The copy, when this render made one: the entry then owns its own
+        # analysis, so its timing stays separate from the first version's.
+        analysis_id=analysis_id,
         library_language=cached.plan.language,
         library_snapshot=req.input_snapshot,
+        library_id=req.library_id,
+        expected_updated_at=req.expected_updated_at,
+        # The editor's timing goes to disk once this render succeeded.
+        persist_timing=bool(req.timing_overrides),
+        superseded_analysis=superseded_analysis,
     )
     task = asyncio.create_task(_run_job_async(job_id, cached, spec))
     _running_tasks.add(task)
     task.add_done_callback(_running_tasks.discard)
 
-    return VideoJobResponse(job_id=job_id, status="pending", stage="Queued", progress=0)
+    return VideoJobResponse(
+        job_id=job_id, status="pending", stage="Queued", progress=0,
+        analysis_id=analysis_id,
+    )
 
 
 @router.get("/download/{filename}")

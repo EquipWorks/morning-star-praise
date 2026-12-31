@@ -18,10 +18,21 @@ import {
 } from '../../api/client';
 import type { BackgroundInfo } from '../../types';
 import { LazyVideoTile } from '../ppt/BackgroundPicker';
-import { usePersistedState } from '../../hooks/usePersistedState';
+import {
+  entryToUpdate, readLibraryEntry, rememberRendering, renderingStarted, type TimingEdits,
+} from '../../utils/pageSnapshot';
 
 interface Props {
+  /** Changes when a render has stored corrected timing. */
   analysisId: string;
+  timingEdits: TimingEdits;
+  onTimingEditsChange: React.Dispatch<React.SetStateAction<TimingEdits>>;
+  /** Corrections that renders have stored since this editor was opened. */
+  storedTiming: TimingEdits;
+  bgOverrides: Record<number, number>;
+  onBgOverridesChange: React.Dispatch<React.SetStateAction<Record<number, number>>>;
+  /** The page has a render running, maybe started before this editor opened. */
+  rendering: boolean;
   title: string;
   titleEn: string;
   collectionZh: string;
@@ -47,14 +58,14 @@ interface Props {
   selectedBgIds: number[];
   extractedBgFilenames?: string[];
   sheet?: { sessionId: string; cropFilenames: string[]; cropUrls: string[] };
-  inputSnapshot?: Record<string, unknown>;
+  lyrics: string;
+  inputSnapshot: Record<string, unknown>;
   onRendered: (job: VideoJobStatus) => void;
   onClose: () => void;
 }
 
 const FPS = 30;
 
-type TimingEdit = { sungStart: number };
 type BackgroundMediaFilter = 'all' | 'image' | 'video';
 type PlanTimed = WorshipPlanResponse['plan']['timed'][number];
 type ApiError = { response?: { data?: { detail?: string } } };
@@ -68,7 +79,7 @@ type PreviewTiming = PlanTimed & {
 
 function derivePreviewTimings(
   timed: PlanTimed[],
-  edits: Record<number, TimingEdit>,
+  edits: TimingEdits,
   audioDuration: number,
   leadSeconds: number,
 ): PreviewTiming[] {
@@ -127,6 +138,12 @@ function shiftedUnits(
 
 export default function VideoEditor({
   analysisId,
+  timingEdits,
+  onTimingEditsChange: setTimingEdits,
+  storedTiming,
+  bgOverrides,
+  onBgOverridesChange: setBgOverrides,
+  rendering,
   title,
   titleEn,
   collectionZh,
@@ -152,35 +169,38 @@ export default function VideoEditor({
   selectedBgIds,
   extractedBgFilenames,
   sheet,
+  lyrics,
   inputSnapshot,
   onRendered,
   onClose,
 }: Props) {
   const [plan, setPlan] = useState<WorshipPlanResponse | null>(null);
   const [loadError, setLoadError] = useState('');
-  const [timingEdits, setTimingEdits] = usePersistedState<Record<number, TimingEdit>>(
-    `worshipVideo.timingEdits.${analysisId}`,
-    {},
-  );
-  const [bgOverrides, setBgOverrides] = usePersistedState<Record<number, number>>(
-    `worshipVideo.bgOverrides.${analysisId}`,
-    {},
-  );
   const [bgPickerOpen, setBgPickerOpen] = useState<number | null>(null);
   const [bgMediaFilter, setBgMediaFilter] = useState<BackgroundMediaFilter>('all');
   const [bgSearch, setBgSearch] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [job, setJob] = useState<VideoJobStatus | null>(null);
   const playerRef = useRef<PlayerRef>(null);
+  const hasPlanRef = useRef(false);
+  // An answer about a render must not reach a page that has another analysis now.
+  const mountedRef = useRef(false);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => { mountedRef.current = false; };
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
     getWorshipPlan(analysisId)
       .then((data) => {
-        if (!cancelled) setPlan(data);
+        if (cancelled) return;
+        hasPlanRef.current = true;
+        setPlan(data);
       })
       .catch((err) => {
-        if (!cancelled) {
+        // The plan of the analysis before stays usable, see shownEdits.
+        if (!cancelled && !hasPlanRef.current) {
           setLoadError(err?.response?.data?.detail || '无法载入分析结果');
         }
       });
@@ -197,6 +217,7 @@ export default function VideoEditor({
     const id = window.setInterval(async () => {
       try {
         const latest = await getVideoJob(jobId);
+        if (!mountedRef.current) return;
         setJob((prev) => mergeVideoJobStatus(prev, latest));
         onRendered(latest);
         if (latest.status === 'done') {
@@ -211,15 +232,22 @@ export default function VideoEditor({
     return () => window.clearInterval(id);
   }, [shouldPoll, jobId, onRendered]);
 
+  // Until the plan of a new analysis is here, the one before it is shown with
+  // the corrections that made the difference.
+  const shownEdits = useMemo(
+    () => (plan?.analysis_id === analysisId ? timingEdits : { ...storedTiming, ...timingEdits }),
+    [plan, analysisId, storedTiming, timingEdits],
+  );
+
   const previewTimings = useMemo(() => {
     if (!plan) return [];
     return derivePreviewTimings(
       plan.plan.timed,
-      timingEdits,
+      shownEdits,
       plan.plan.audio_duration,
       lyricLeadSeconds,
     );
-  }, [plan, timingEdits, lyricLeadSeconds]);
+  }, [plan, shownEdits, lyricLeadSeconds]);
 
   const backgroundUrlForSlide = useMemo(() => {
     return (i: number): string | null => {
@@ -346,6 +374,7 @@ export default function VideoEditor({
     if (!plan) return;
     setSubmitting(true);
     setLoadError('');
+    rememberRendering({ title, lyrics }, timingEdits);
     try {
       const status = await rerenderWorshipVideo({
         analysisId,
@@ -381,19 +410,18 @@ export default function VideoEditor({
                 cropFilenames: sheet.cropFilenames,
               }
             : undefined,
-        inputSnapshot,
+        // The timing is kept with the analysis, the chosen backgrounds are not.
+        inputSnapshot: { ...inputSnapshot, bgOverrides },
+        libraryId: entryToUpdate('worship-video', { title, lyrics }),
+        expectedUpdatedAt: readLibraryEntry('worship-video')?.createdAt ?? null,
       });
+      renderingStarted(status.job_id);
       setJob(status);
       onRendered(status);
-      getWorshipPlan(analysisId)
-        .then((refreshedPlan) => {
-          setPlan(refreshedPlan);
-          setTimingEdits({});
-        })
-        .catch(() => {
-          // Rendering already started; a transient refresh failure is harmless.
-        });
+      // The timing edits stay on screen: a failed render must not throw them
+      // away. After a successful one the page removes those it stored.
     } catch (err: unknown) {
+      renderingStarted(null);
       setSubmitting(false);
       const detail = (err as ApiError).response?.data?.detail;
       setLoadError(detail || '视频生成失败');
@@ -417,7 +445,7 @@ export default function VideoEditor({
   }
 
   const isRendering = Boolean(
-    submitting || (job && (job.status === 'pending' || job.status === 'processing')),
+    rendering || submitting || (job && (job.status === 'pending' || job.status === 'processing')),
   );
 
   return (

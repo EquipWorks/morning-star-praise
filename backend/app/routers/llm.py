@@ -129,6 +129,7 @@ async def ollama_models():
         # Unknown means "may write text": safer than hiding the model.
         "text": [n for n, can in found.items() if not can or {"completion", "vision"} & set(can)],
         "vision": [n for n, can in found.items() if "vision" in can],
+        "recommended": llm_service.installed_tag(answer["recommended"], set(names)) or answer["recommended"],
         "installed": llm_service.ollama_model_notes(set(names)),
         "automatic": {
             kind: llm_service.automatic_ollama_model(kind, set(names)) for kind in ("text", "vision")

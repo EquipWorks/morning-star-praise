@@ -77,6 +77,7 @@ cd backend && uv run pytest -q -m "not network"   # add --extra all to test ever
 cd frontend && npm ci && npm run lint && npm test
 cd remotion && npm ci && npm run lint
 cd frontend && npm run build                      # needs remotion's packages too
+cd frontend && npx playwright install chromium && npm run test:e2e   # the pages in a browser; no account needed
 ```
 
 Passing checks are not enough: try the changed feature with realistic input and record a `Smoke test:` line in the commit, as [REVIEW.md](REVIEW.md) asks. Commit messages are in English. New source files start with the SPDX header.

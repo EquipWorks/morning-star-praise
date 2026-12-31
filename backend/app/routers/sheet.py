@@ -3,9 +3,10 @@
 """Sheet music upload + analysis.
 
 POST /api/sheet/upload   — accept image/PDF, return a session_id
-POST /api/sheet/analyze  — given session_id + lyric chunk count, run OMR,
-                           return per-chunk crop-region descriptors + preview
-                           thumbnail URLs the frontend can show to the user
+POST /api/sheet/analyze  — given session_id, run OMR and return the crops with
+                           preview thumbnail URLs the frontend can show: one
+                           per staff system, or per slide if the request names
+                           the slides' pages or their number
 
 Crop PNGs are written to ``uploads/sheet/<session_id>/`` and served back
 via ``GET /api/sheet/preview/{session_id}/{name}``. PPT generation reads the
@@ -75,19 +76,24 @@ async def upload_sheet(file: UploadFile = File(...)):
 @router.post("/analyze")
 async def analyze_sheet(
     session_id: str = Form(...),
-    num_chunks: int = Form(...),
+    num_chunks: int | None = Form(None),
+    slide_pages: str = Form("", description="Page of the score for each slide, from 1, such as 1,1,2"),
     mode: Literal["rebuild", "crop", "crop_llm"] = Form("rebuild"),
 ):
     d = _session_dir(session_id)
     uploads = list(d.glob("upload.*"))
     if not uploads:
         raise HTTPException(status_code=404, detail="Session not found or expired")
-    if num_chunks <= 0:
+    if num_chunks is not None and num_chunks <= 0:
         raise HTTPException(status_code=400, detail="num_chunks must be positive")
+    try:
+        from_pages = [int(page) - 1 for page in slide_pages.split(",")] if slide_pages else None
+    except ValueError:
+        raise HTTPException(status_code=400, detail="slide_pages must be page numbers such as 1,1,2")
 
     try:
-        pages, regions, system_count = sheet_music_service.analyze(
-            uploads[0], num_chunks, mode=mode,
+        found = sheet_music_service.analyze(
+            uploads[0], num_chunks, slide_pages=from_pages, mode=mode,
         )
     except (MissingExtraError, LLMError):
         raise
@@ -101,15 +107,18 @@ async def analyze_sheet(
     # generation can slot it straight in. Filenames encode the chunk index.
     # A song saved after an earlier analysis still shows the pictures of that one.
     analysis = uuid.uuid4().hex[:8]
-    crops: list[dict] = []
-    for i, region in enumerate(regions):
+    crops: list[dict | None] = []
+    for i, region in enumerate(found.regions):
+        if region is None:
+            crops.append(None)
+            continue
         out = d / f"crop_{analysis}_{i:02d}.png"
-        sheet_music_service.crop_region(pages[region.page], region, out)
+        sheet_music_service.crop_region(found.pages[region.page], region, out)
         crops.append({
             "chunk_idx": i,
             "filename": out.name,
             "url": f"/api/sheet/preview/{session_id}/{out.name}",
-            "page": region.page,
+            "page": found.sources[region.page] + 1,
             "region": {
                 "y_top": region.y_top,
                 "y_bottom": region.y_bottom,
@@ -120,12 +129,12 @@ async def analyze_sheet(
 
     return {
         "session_id": session_id,
-        "pages": len(pages),
+        "pages": len(set(found.sources)),
         # Distinct visual staff systems detected on the sheet (before cycling
         # across chunks). ``len(crops)`` can be larger than this when we cycle
         # the same system across many slides.
-        "system_count": system_count,
-        "detected_staffs": len(regions),  # kept for back-compat
+        "system_count": found.system_count,
+        "detected_staffs": len(found.regions),  # kept for back-compat
         "crops": crops,
     }
 

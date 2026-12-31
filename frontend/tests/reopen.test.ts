@@ -4,11 +4,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
-  hasUnsavedWork, restorePageSnapshot, takePageSnapshot, videoPageFields,
+  hasUnsavedWork, restorePageSnapshot, takePageSnapshot, videoPageFields, wouldLoseWork,
 } from '../src/utils/pageSnapshot.ts';
 import {
   currentWordDraftSignature, fieldsFromWordDraft, sendToSlides, sendToVideo,
-  slidesDraftExists, VIDEO_SCORE_FILE, videoDraftExists,
+  VIDEO_WORDS_FILES,
 } from '../src/utils/wordLyricsHandoff.ts';
 
 const WORD = {
@@ -74,8 +74,11 @@ test('YouTube and score pages ask too', () => {
   assert.equal(hasUnsavedWork('ocr', tab({ 'youtube.lyrics': 'a', 'ocr.slides': [] })), false);
 });
 
-test('a saved video brings its own files, spacing and edits', () => {
-  const storage = tab({ 'worshipVideo.timingEdits.a1': { 0: { start: 1 } } });
+test('a saved video brings its own files and spacing, and no edits of the page before', () => {
+  const storage = tab({
+    'worshipVideo.timingEdits': { 0: { sungStart: 1 } }, 'worshipVideo.bgOverrides': { 0: 3 },
+    'worshipVideo.timingEdits.a1': { 0: { sungStart: 1 } }, // by an earlier version
+  });
   restorePageSnapshot('worship-video', video(
     { title: 'A', lineSpacing: 1.2, primaryFontSize: null },
     { analysisId: 'a1', filename: 'a.mp4', srtFilename: 'a.srt' },
@@ -84,8 +87,25 @@ test('a saved video brings its own files, spacing and edits', () => {
   assert.equal(shown.analysisId, 'a1');
   assert.equal((shown.job as { video_filename: string }).video_filename, 'a.mp4');
   assert.deepEqual([shown.lineSpacing, shown.englishLineSpacing, shown.primaryFontSize], [1.2, 1.2, null]);
-  assert.deepEqual(shown['timingEdits.a1'], { 0: { start: 1 } });
+  assert.deepEqual(Object.keys(shown).filter((name) => /timingEdits|bgOverrides/.test(name)), []);
   assert.equal(video({ chineseLineSpacing: null, englishLineSpacing: 1.5 }).lineSpacing, null);
+});
+
+test('a saved video brings the backgrounds of single slides, whoever saved it', () => {
+  const chosen = { 1: 42 };
+  for (const snapshot of [
+    { bgOverrides: chosen },
+    { 'bgOverrides.a1': chosen },
+    { 'bgOverrides.before': chosen }, // the entry has another analysis since
+    { 'bgOverrides.before': { 1: 7 }, 'bgOverrides.a1': chosen },
+  ]) {
+    const storage = tab();
+    restorePageSnapshot('worship-video', video({ title: 'A', ...snapshot }, { analysisId: 'a1' }), storage);
+    const shown = takePageSnapshot('worship-video', storage);
+    assert.deepEqual(shown.bgOverrides, chosen);
+    assert.equal(Object.keys(shown).some((name) => name.startsWith('bgOverrides.')), false);
+    assert.equal(hasUnsavedWork('worship-video', storage), false);
+  }
 });
 
 test('a Word draft fills an empty page or its own song, never another one', () => {
@@ -121,13 +141,23 @@ test('another Word song does not keep the author or score of the song before', a
   for (const page of ['lyrics', 'worship-video'] as const) {
     assert.deepEqual(takePageSnapshot(page, storage), { title: 'Another song', maxLines: 4 });
   }
-  assert.deepEqual(forgotten, [VIDEO_SCORE_FILE]);
+  assert.deepEqual(forgotten, [...VIDEO_WORDS_FILES, 'worshipVideo.audioFile']);
+});
+
+test('a recording that was chosen first stays for the Word song', async () => {
+  for (const before of [{}, { 'worshipVideo.title': WORD.title, 'worshipVideo.lyrics': 'edited' }]) {
+    const forgotten: string[] = [];
+    await sendToVideo(WORD, tab(before), async (names) => { forgotten.push(...names); });
+    assert.deepEqual(forgotten, VIDEO_WORDS_FILES);
+  }
 });
 
 test('sending a Word song asks before a score is lost, and loses nothing when it fails', async () => {
-  assert.equal(slidesDraftExists(tab()) || videoDraftExists(tab()), false);
-  assert.equal(slidesDraftExists(tab({ 'lyrics.sheetSession': 's1' })), true);
-  assert.equal(videoDraftExists(tab({ 'worshipVideo.sheetSession': 's1' })), true);
+  const noFile = async () => false;
+  assert.equal(await wouldLoseWork('lyrics', tab(), noFile), false);
+  assert.equal(await wouldLoseWork('lyrics', tab({ 'lyrics.sheetSession': 's1' }), noFile), true);
+  assert.equal(await wouldLoseWork('worship-video', tab({ 'worshipVideo.sheetSession': 's1' }), noFile), true);
+  assert.equal(await wouldLoseWork('worship-video', tab(), async () => true), true);
 
   const full = tab({ 'lyrics.composer': 'Someone', 'worshipVideo.sheetSession': 's1' });
   full.setItem = () => { throw new DOMException('full', 'QuotaExceededError'); };

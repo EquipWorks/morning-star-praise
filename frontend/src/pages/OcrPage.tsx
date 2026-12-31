@@ -6,6 +6,8 @@ import FontSettings from '../components/ppt/FontSettings';
 import SlideDeck from '../components/ppt/SlideDeck';
 import UsageBadge from '../components/shared/UsageBadge';
 import ClearCurrentButton from '../components/shared/ClearCurrentButton';
+import LibraryEntryNote from '../components/shared/LibraryEntryNote';
+import { usePagePadding } from '../hooks/usePagePadding';
 import { usePersistedState } from '../hooks/usePersistedState';
 import { usePersistedFile } from '../hooks/usePersistedFile';
 import { useUILanguage, UI_TEXT } from '../hooks/useLanguage';
@@ -25,7 +27,11 @@ import {
   type SheetMode,
 } from '../api/client';
 import type { SlideData } from '../types';
+import { markUnsaved, writeLibraryEntry } from '../utils/pageSnapshot';
 import { pagesToCheckText } from '../utils/pagesToCheck';
+import {
+  scoreFromText, slidesFromVerses, withoutLabels, type ScoreText, type ScoreVerse,
+} from '../utils/scoreSlides';
 
 const SHEET_MODE_OPTIONS: { value: SheetMode; label: string; hint: string }[] = [
   { value: 'rebuild',   label: '扒谱',      hint: 'homr → Verovio 干净排版，本地横线检测裁切（耗时最长）' },
@@ -54,6 +60,8 @@ export default function OcrPage() {
     'ocr.language',
     'en',
   );
+  // Of the whole score, for when a filter brings the Chinese lines back.
+  const [scoreLanguage, setScoreLanguage] = usePersistedState('ocr.scoreLanguage', language);
   type LangFilter = 'both' | 'zh' | 'en';
   const [langFilter, setLangFilter] = usePersistedState<LangFilter>('ocr.langFilter', 'both');
   const template = useTemplateDefaults();
@@ -73,13 +81,15 @@ export default function OcrPage() {
     template.lineSpacing,
   );
   const [selectedBgIds, setSelectedBgIds] = usePersistedState<number[]>('ocr.selectedBgIds', []);
+  const [paddingStyle, resetPadding] = usePagePadding('ocr');
 
   const [pages, setPages] = usePersistedState('ocr.pages', 0);
-  interface StructuredVerse { number: number; lines: string[] }
-  const [structuredVerses, setStructuredVerses] = usePersistedState<StructuredVerse[] | null>(
+  const [structuredVerses, setStructuredVerses] = usePersistedState<ScoreVerse[] | null>(
     'ocr.structuredVerses',
     null,
   );
+  // The text of each page, when the score was not sorted into verses.
+  const [pageTexts, setPageTexts] = usePersistedState<string[]>('ocr.pageTexts', []);
   const [slides, setSlides] = usePersistedState<SlideData[]>('ocr.slides', []);
   const [preview, setPreview] = usePersistedState<{ text: string; background_url: string }[]>(
     'ocr.preview',
@@ -92,35 +102,12 @@ export default function OcrPage() {
   // Sheet music pipeline — reuses the OCR file; upload runs in parallel with
   // OCR, analyze fires once we know the final chunk count.
   const [sheetSession, setSheetSession] = usePersistedState<string | null>('ocr.sheetSession', null);
-  const [sheetCrops, setSheetCrops] = usePersistedState<SheetCrop[]>('ocr.sheetCrops', []);
-  const [systemCount, setSystemCount] = usePersistedState('ocr.systemCount', 0);
+  // One for each slide, null where the page of the slide has no music.
+  const [sheetCrops, setSheetCrops] = usePersistedState<(SheetCrop | null)[]>('ocr.sheetCrops', []);
+  // Every row of music once, with its page.
+  const [rows, setRows] = usePersistedState<{ mode: SheetMode; crops: SheetCrop[] } | null>('ocr.rows', null);
   const [sheetAnalyzing, setSheetAnalyzing] = useState(false);
   const [sheetMode, setSheetMode] = usePersistedState<SheetMode>('ocr.sheetMode', 'rebuild');
-
-  // Flatten [verse × system] into one slide per (verse, system). Each slide's
-  // text is the single line that verse sings under that system. When a verse
-  // has fewer lines than there are systems (LLM miscounted), we pad with
-  // blanks so the verse still consumes systemCount slides — that way verse N+1
-  // still starts on system 0 and the sheet cycling stays aligned. When it has
-  // more (two languages that were not paired), neighbours share a slide, so no
-  // line is lost.
-  function expandVersesBySystem(
-    verses: StructuredVerse[],
-    systemCount: number,
-    fallbackText: string,
-  ): string[] {
-    if (!verses.length || systemCount <= 0) return [fallbackText];
-    const out: string[] = [];
-    for (const v of verses) {
-      const n = Math.max(v.lines.length, systemCount);
-      for (let i = 0; i < systemCount; i++) {
-        const start = Math.ceil((i * n) / systemCount);
-        const end = Math.ceil(((i + 1) * n) / systemCount);
-        out.push(v.lines.slice(start, end).join('\n'));
-      }
-    }
-    return out;
-  }
 
   // Keep lines whose language matches the filter.
   //   both → keep everything
@@ -152,11 +139,11 @@ export default function OcrPage() {
     return out.join('\n');
   };
 
-  // Monotonic request id — each analyzeSheet call bumps this, and the
-  // handler only commits its result when its id matches. Prevents a slow
-  // earlier call from clobbering a faster later one (e.g. rebuild probe
-  // landing after the user already switched to crop mode).
-  const sheetAnalyzeReqIdRef = useRef(0);
+  // Monotonic request id — each layOut call bumps this, and only commits its
+  // result when its id matches. Prevents a slow earlier call from clobbering
+  // a faster later one (e.g. rebuild landing after the user already switched
+  // to crop mode).
+  const layOutIdRef = useRef(0);
 
   const handleClearCurrentContent = () => {
     if (sheetSession) void deleteSheet(sheetSession).catch(() => {});
@@ -167,34 +154,78 @@ export default function OcrPage() {
     setLyrics('');
     setPages(0);
     setStructuredVerses(null);
+    setPageTexts([]);
     setSlides([]);
     setPreview([]);
     setFilename('');
     setSelectedBgIds([]);
     setSheetSession(null);
     setSheetCrops([]);
+    setRows(null);
+    resetPadding();
+    writeLibraryEntry('ocr', null);
     setError('');
     if (fileInputRef.current) fileInputRef.current.value = '';
   };
 
-  const runSheetAnalyze = async (session: string, chunkCount: number, mode: SheetMode = sheetMode) => {
-    if (chunkCount <= 0) return;
-    const reqId = ++sheetAnalyzeReqIdRef.current;
-    setSheetAnalyzing(true);
+  /** Make the slides, each with the music from the page its words came from. */
+  const layOut = async (
+    text: ScoreText, lang: string, session = sheetSession, mode = sheetMode, known = rows,
+  ) => {
+    const id = ++layOutIdRef.current;
+    const commit = (next: SlideData[], crops: (SheetCrop | null)[]) => {
+      if (layOutIdRef.current !== id) return;
+      setSlides(next);
+      setSheetCrops(crops);
+      // The last result does not show these slides. Without it, the page offers to make them.
+      setPreview([]);
+      setFilename('');
+    };
+    setSheetAnalyzing(session !== null);
     try {
-      const result = await analyzeSheet(session, chunkCount, mode);
-      if (sheetAnalyzeReqIdRef.current === reqId) {
-        setSheetCrops(result.crops);
+      if (text.verses) {
+        let crops: SheetCrop[] = [];
+        if (session) {
+          crops = known?.mode === mode
+            ? known.crops
+            : await analyzeSheet(session, 'rows', mode)
+                .then((found) => found.crops.filter((crop) => crop !== null)).catch(() => []);
+          if (layOutIdRef.current === id && crops.length > 0) setRows({ mode, crops });
+        }
+        const made = slidesFromVerses(text.verses, crops);
+        commit(made.map((slide) => ({ text: slide.text })), crops.length ? made.map((slide) => slide.row) : []);
+        return;
       }
-    } catch {
-      if (sheetAnalyzeReqIdRef.current === reqId) {
-        setSheetCrops([]);
+      const parsed = await Promise.all(text.pageTexts.map(async ({ text: page }) =>
+        (page.trim() ? (await parseLyrics(page, lang, maxLines, 0, maxWidth)).slides : [])));
+      const slidePages = parsed.flatMap((page, i) => page.map(() => text.pageTexts[i].page));
+      commit(parsed.flat(), []);
+      if (session && slidePages.length > 0) {
+        const known = slidePages.filter((page) => page !== undefined);
+        const wanted = known.length === slidePages.length ? { slidePages: known } : { count: slidePages.length };
+        const found = await analyzeSheet(session, wanted, mode).catch(() => null);
+        commit(parsed.flat(), found?.crops.some(Boolean) ? found.crops : []);
       }
     } finally {
-      if (sheetAnalyzeReqIdRef.current === reqId) {
-        setSheetAnalyzing(false);
-      }
+      if (layOutIdRef.current === id) setSheetAnalyzing(false);
     }
+  };
+
+  /** What was read from the score, in the chosen language. */
+  const readScore = (
+    filter: LangFilter, verses = structuredVerses, texts = pageTexts, whole = rawLyrics,
+  ): ScoreText => ({
+    verses: verses && filterVerses(verses, filter),
+    // A single picture, and work saved by an earlier version, have the whole text only.
+    pageTexts: texts.length
+      ? texts.map((text, i) => ({ text: applyLangFilter(text, filter), page: i + 1 }))
+      : [{ text: applyLangFilter(whole, filter) }],
+  });
+
+  /** The words in the text box, with the pages they came from. */
+  const currentScore = (): ScoreText => {
+    const read = readScore(langFilter);
+    return lyrics === applyLangFilter(rawLyrics, langFilter) ? read : scoreFromText(lyrics, read);
   };
 
   const handleFile = (f: File) => {
@@ -208,6 +239,7 @@ export default function OcrPage() {
       return;
     }
     setFile(f);
+    markUnsaved('ocr');
     setError('');
   };
 
@@ -222,8 +254,12 @@ export default function OcrPage() {
     if (sheetSession) {
       await deleteSheet(sheetSession).catch(() => {});
       setSheetSession(null);
-      setSheetCrops([]);
     }
+    setSlides([]);
+    setSheetCrops([]);
+    setRows(null);
+    resetPadding();
+    writeLibraryEntry('ocr', null); // the next result is another song
 
     try {
       // OCR extract + sheet upload run in parallel: OCR pulls lyrics while
@@ -236,53 +272,18 @@ export default function OcrPage() {
       const filtered = applyLangFilter(data.lyrics, langFilter);
       setLyrics(filtered);
       setLanguage(data.language as typeof language);
+      setScoreLanguage(data.language as typeof language);
       setPages(data.pages);
-      setError(data.lyrics.trim() ? pagesToCheckText(data, t) : t.noLyrics);
+      setError(data.lyrics.trim() ? pagesToCheckText(data, data.pages, t) : t.noLyrics);
 
       const allVerses = data.structured?.verses ?? null;
       setStructuredVerses(allVerses);
-      const verses = allVerses && filterVerses(allVerses, langFilter);
-
-      // Sheet upload & analyze — start now so OMR runs in parallel with parse.
-      let sheetSystemCount = 0;
-      if (sheetUploadResult?.session_id) {
-        setSheetSession(sheetUploadResult.session_id);
-        setSheetAnalyzing(true);
-        try {
-          // First probe just to learn the true system count; we re-analyze
-          // below once we know the final slide count to produce per-slide crops.
-          const probe = await analyzeSheet(sheetUploadResult.session_id, 1, sheetMode);
-          sheetSystemCount = probe.system_count;
-        } catch {
-          sheetSystemCount = 0;
-        } finally {
-          setSheetAnalyzing(false);
-        }
-      }
-      setSystemCount(sheetSystemCount);
-
-      // Chunking strategy:
-      //   A) verses + sheet ⇒ verse × system expansion (each "line" = one slide)
-      //   B) verses only     ⇒ each line is one slide, no parseLyrics chunking
-      //   C) neither         ⇒ fall back to parseLyrics text chunking
-      if (verses && verses.length > 0 && sheetSystemCount > 0) {
-        const expanded = expandVersesBySystem(verses, sheetSystemCount, filtered);
-        setSlides(expanded.map((text) => ({ text })));
-        if (sheetUploadResult?.session_id) {
-          void runSheetAnalyze(sheetUploadResult.session_id, expanded.length, sheetMode);
-        }
-      } else if (verses && verses.length > 0) {
-        const flat = verses.flatMap((v) => v.lines.map((ln) => ({ text: ln } as SlideData)));
-        setSlides(flat);
-      } else {
-        const parsed = filtered.trim()
-          ? await parseLyrics(filtered, data.language, maxLines, 0, maxWidth)
-          : { slides: [] };
-        setSlides(parsed.slides);
-        if (parsed.slides.length > 0 && sheetUploadResult?.session_id) {
-          void runSheetAnalyze(sheetUploadResult.session_id, parsed.slides.length);
-        }
-      }
+      setPageTexts(data.page_lyrics);
+      const session = sheetUploadResult?.session_id ?? null;
+      setSheetSession(session);
+      await layOut(
+        readScore(langFilter, allVerses, data.page_lyrics, data.lyrics),
+        data.language, session, sheetMode, null);
     } catch (err: unknown) {
       setError(getApiErrorDetail(err) || 'OCR extraction failed');
     } finally {
@@ -295,12 +296,12 @@ export default function OcrPage() {
   // hold a Chinese line and its English line, separated by a line break: keep
   // the matching half. Empty entries and verses are dropped.
   const filterVerses = (
-    verses: StructuredVerse[], mode: LangFilter,
-  ): StructuredVerse[] => {
+    verses: ScoreVerse[], mode: LangFilter,
+  ): ScoreVerse[] => {
     if (mode === 'both') return verses;
     return verses
       .map((v) => ({
-        number: v.number,
+        ...v,
         lines: v.lines.map((entry) => applyLangFilter(entry, mode)).filter(Boolean),
       }))
       .filter((v) => v.lines.length > 0);
@@ -311,55 +312,29 @@ export default function OcrPage() {
     if (!rawLyrics.trim()) return;
     const filtered = applyLangFilter(rawLyrics, next);
     setLyrics(filtered);
-    const nextLang: 'en' | 'zh-hans' = /[\u4e00-\u9fff]/.test(filtered) ? 'zh-hans' : 'en';
+    const nextLang = !/[\u4e00-\u9fff]/.test(filtered) ? 'en'
+      : scoreLanguage === 'zh-hant' ? 'zh-hant' : 'zh-hans';
     setLanguage(nextLang);
-
-    // Preserve verse-aware chunking across filter switches.
-    if (structuredVerses && sheetSession) {
-      const verses = filterVerses(structuredVerses, next);
-      if (verses.length > 0) {
-        // A draft from an earlier version has crops but no count.
-        const systems = systemCount || Math.round(sheetCrops.length / structuredVerses.length);
-        setSystemCount(systems);
-        const expanded = systems > 0
-          ? expandVersesBySystem(verses, systems, filtered)
-          : verses.flatMap((v) => v.lines);
-        setSlides(expanded.map((text) => ({ text })));
-        void runSheetAnalyze(sheetSession, expanded.length, sheetMode);
-        return;
-      }
-    }
-
-    if (filtered.trim()) {
-      const parsed = await parseLyrics(filtered, nextLang, maxLines, 0, maxWidth);
-      setSlides(parsed.slides);
-      if (sheetSession && parsed.slides.length > 0) {
-        void runSheetAnalyze(sheetSession, parsed.slides.length);
-      }
-    } else {
-      setSlides([]);
-    }
+    await layOut(readScore(next), nextLang).catch(() => setError('Failed to parse lyrics'));
   };
 
   const handleSheetModeChange = async (next: SheetMode) => {
     if (next === sheetMode) return;
     setSheetMode(next);
-    // Re-run analysis in the new mode against the current slide count so the
-    // preview crops immediately reflect the user's choice.
+    // Cut the music again in the new mode, so the preview immediately
+    // reflects the user's choice.
     if (sheetSession && slides.length > 0) {
-      await runSheetAnalyze(sheetSession, slides.length, next);
+      await layOut(currentScore(), language, sheetSession, next).catch(() => setError('Failed to parse lyrics'));
     }
   };
 
   const handleReparse = async () => {
     if (!lyrics.trim()) return;
-    const parsed = await parseLyrics(lyrics, language, maxLines, 0, maxWidth);
-    setSlides(parsed.slides);
-    // Re-analyze the sheet against the new chunk count so the crops still
-    // line up with the regenerated slides.
-    if (sheetSession && parsed.slides.length > 0) {
-      void runSheetAnalyze(sheetSession, parsed.slides.length);
-    }
+    // Split by the music only when rows of staff were really found. Without
+    // them the page joins the text by the line limit chosen below, like the
+    // lyrics page does — it must not cut one line per slide.
+    await layOut(rows ? currentScore() : { verses: null, pageTexts: [{ text: withoutLabels(lyrics) }] }, language)
+      .catch(() => setError('Failed to parse lyrics'));
   };
 
   const handleGenerate = async () => {
@@ -373,15 +348,22 @@ export default function OcrPage() {
         primaryFontSize ?? undefined,
         secondaryFontSize ?? undefined,
         lineSpacing ?? undefined,
-        template.paddingStyle,
+        paddingStyle,
         sheetSession && sheetCrops.length > 0
           ? {
               sessionId: sheetSession,
-              cropNames: sheetCrops.map((c) => c.filename),
+              // '' for a slide without music
+              cropNames: sheetCrops.map((c) => c?.filename ?? ''),
             }
           : undefined,
         undefined,
-        'ocr',
+        {
+          page: 'ocr',
+          fields: {
+            composer, rawLyrics, lyrics, scoreLanguage, langFilter, maxLines, maxWidth, selectedBgIds,
+            pages, structuredVerses, pageTexts, slides, sheetSession, sheetCrops, rows, sheetMode,
+          },
+        },
       );
       setPreview(result.slides_preview);
       setFilename(result.filename);
@@ -590,7 +572,7 @@ export default function OcrPage() {
           {slides.length > 0 && (
             <SheetStatusBanner
               analyzing={sheetAnalyzing}
-              cropCount={sheetCrops.length}
+              cropCount={sheetCrops.filter(Boolean).length}
               hasSession={!!sheetSession}
             />
           )}
@@ -630,6 +612,7 @@ export default function OcrPage() {
                 <h3 className="text-sm font-medium text-slate-300 mb-3">{t.backgrounds}</h3>
                 <BackgroundPicker selectedIds={selectedBgIds} onSelect={setSelectedBgIds} />
               </div>
+              <LibraryEntryNote page="ocr" song={{ title, lyrics }} />
               <button onClick={handleGenerate} disabled={generating || !title.trim() || sheetAnalyzing}
                 className="w-full bg-gold-600 hover:bg-gold-700 disabled:opacity-50 text-white py-3 rounded-lg font-medium text-lg transition-colors">
                 {generating

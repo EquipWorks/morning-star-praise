@@ -7,6 +7,8 @@ import SlideDeck from '../components/ppt/SlideDeck';
 import { useUILanguage, UI_TEXT } from '../hooks/useLanguage';
 import UsageBadge from '../components/shared/UsageBadge';
 import ClearCurrentButton from '../components/shared/ClearCurrentButton';
+import LibraryEntryNote from '../components/shared/LibraryEntryNote';
+import { usePagePadding } from '../hooks/usePagePadding';
 import { usePersistedState } from '../hooks/usePersistedState';
 import { useTemplateDefaults } from '../hooks/useTemplateDefaults';
 import { useUsageTracker } from '../hooks/useUsageTracker';
@@ -21,6 +23,7 @@ import {
   type FrameInfo,
 } from '../api/client';
 import type { SlideData } from '../types';
+import { rememberConverted, songLyrics, writeLibraryEntry } from '../utils/pageSnapshot';
 
 type Mode = 'lyrics' | 'frames';
 
@@ -57,6 +60,7 @@ export default function YouTubePage() {
     template.lineSpacing,
   );
   const [selectedBgIds, setSelectedBgIds] = usePersistedState<number[]>('youtube.selectedBgIds', []);
+  const [paddingStyle, resetPadding] = usePagePadding('youtube');
 
   // Transient
   const [loading, setLoading] = useState(false);
@@ -70,7 +74,7 @@ export default function YouTubePage() {
   // Frame image URLs point at UPLOADS_DIR/<work_dir>/, which is cleaned up at
   // startup when it is older than a week (UPLOAD_CLEANUP_HOURS).
   const [frames, setFrames] = usePersistedState<FrameInfo[]>('youtube.frames', []);
-  const [, setWorkDir] = usePersistedState('youtube.workDir', '');
+  const [workDir, setWorkDir] = usePersistedState('youtube.workDir', '');
   const [selectedFrameIndexList, setSelectedFrameIndexList] = usePersistedState<number[]>(
     'youtube.selectedFrameIndices',
     [],
@@ -139,6 +143,8 @@ export default function YouTubePage() {
     setPreview([]);
     setFilename('');
     setSelectedBgIds([]);
+    resetPadding();
+    writeLibraryEntry('youtube', null);
     setProgress(0);
     setProgressStep('');
     setError('');
@@ -152,6 +158,8 @@ export default function YouTubePage() {
     setFilename('');
     setSlides([]);
     setFrames([]);
+    resetPadding();
+    writeLibraryEntry('youtube', null); // the next result is another song
     startProgress(mode === 'lyrics' ? LYRICS_STEPS : FRAMES_STEPS);
 
     try {
@@ -189,6 +197,7 @@ export default function YouTubePage() {
       const target = newLang === 'zh-hans' ? 'simplified' : 'traditional';
       try {
         const converted = await convertChinese(lyrics, target);
+        rememberConverted('youtube', { title, lyrics }, converted);
         setLyrics(converted);
         if (slides.length > 0) {
           const parsed = await parseLyrics(converted, newLang, maxLines, 0, maxWidth);
@@ -206,6 +215,15 @@ export default function YouTubePage() {
     } catch { setError('Failed to parse lyrics'); }
   };
 
+  const save = {
+    page: 'youtube' as const,
+    fields: {
+      url, mode, composer, lyrics, subtitleType, slides, frames, workDir,
+      selectedFrameIndices: selectedFrameIndexList, selectedBgIds, maxLines, maxWidth,
+    },
+  };
+  const song = { title, lyrics: songLyrics(save.fields) };
+
   const handleGenerateLyrics = async () => {
     if (!title.trim() || slides.length === 0) return;
     setGenerating(true);
@@ -218,7 +236,7 @@ export default function YouTubePage() {
         primaryFontSize ?? undefined,
         secondaryFontSize ?? undefined,
         lineSpacing ?? undefined,
-        template.paddingStyle, undefined, undefined, 'youtube',
+        paddingStyle, undefined, undefined, save,
       );
       setPreview(result.slides_preview);
       setFilename(result.filename);
@@ -243,7 +261,7 @@ export default function YouTubePage() {
         primaryFontSize ?? undefined,
         secondaryFontSize ?? undefined,
         lineSpacing ?? undefined,
-        template.paddingStyle, undefined, undefined, 'youtube',
+        paddingStyle, undefined, undefined, save,
       );
       setPreview(result.slides_preview);
       setFilename(result.filename);
@@ -538,6 +556,7 @@ export default function YouTubePage() {
             </div>
           )}
 
+          {slides.length > 0 && preview.length === 0 && <LibraryEntryNote page="youtube" song={song} />}
           {slides.length > 0 && preview.length === 0 && (
             <button
               onClick={handleGenerateLyrics}
@@ -595,6 +614,7 @@ export default function YouTubePage() {
             ))}
           </div>
 
+          <LibraryEntryNote page="youtube" song={song} />
           <button
             onClick={handleGenerateFrames}
             disabled={generating || !title.trim() || selectedFrameIndices.size === 0}
