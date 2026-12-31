@@ -79,7 +79,7 @@ Only for the features in this table. Stop the app, run the command in the same f
 
 | To use | Run | Also needed |
 |---|---|---|
-| Lyric videos | [Five steps](#add-lyric-videos) | [Node.js](https://nodejs.org) 22.12 or newer |
+| Lyric videos | [Five steps](#add-lyric-videos) | Node.js |
 | Sheet music cropping | `uv sync --project backend --inexact --extra sheet` | [poppler](#ffmpeg-and-poppler), for PDF scores |
 | Harder scans | `uv sync --project backend --inexact --extra sheet-omr` | [poppler](#ffmpeg-and-poppler), for PDF scores |
 | YouTube lyrics | `uv sync --project backend --inexact --extra youtube` | Nothing for subtitles. To read Chinese lyrics from the video picture: Node.js, [ffmpeg](#ffmpeg-and-poppler), and the AI part below |
@@ -108,7 +108,7 @@ You do not need to download the app again. In a terminal in the project folder:
 
 1. Stop the app: press `Ctrl+C` in the window where it runs.
 2. Run `uv sync --project backend --inexact --extra video`.
-3. Install [Node.js](https://nodejs.org), then open a new terminal in the project folder.
+3. Install [Node.js](https://nodejs.org) 22.12 or newer, then open a new terminal in the project folder.
 4. On Windows, run `npm.cmd ci --prefix remotion`. On Mac and Linux, run `npm ci --prefix remotion`.
 5. Stay connected to the internet and start the app again: `uv run --project backend msp serve`. This start adds the video preview to the pages, so it takes longer.
 
@@ -183,17 +183,17 @@ If you use `git`, see the `git` line in the table below.
    - `backend/.env`, `backend/agent_output`, and `backend/uploads`
    - `backend/output`. The new app deletes files in it older than one hour when it starts, unless the Songs Library or a video draft uses them: **save the others somewhere else first.**
    - your own backgrounds: the files starting with `custom_` in `backend/data/backgrounds/defaults`. The names and tags you gave them are not copied.
-4. **First look for your case in the table below, and do what it says.** Then open a terminal in the new folder and start the app with the [same command](#quick-start) as before.
+4. Open a terminal in the new folder. **First look for your case in the table below, and do what it says in this terminal.** Then start the app with the [same command](#quick-start) as before.
 
-If your old version is older than 0.4.0, also read the list below the table.
+0.4.0 is the first release. If you used the app before it, also read the list below the table.
 
 | Your case | What to do |
 |---|---|
-| You stay on Python 3.13: for PaddleOCR (it does not install on 3.14), for "Harder scans" on an Intel Mac, or because 3.14 cannot be downloaded | The app now uses 3.14, but 3.13 still works. Before any other `uv` command, run `uv python pin --project backend 3.13`, again after each update.<br>With `git`, first run `git checkout backend/.python-version`, then `git pull`, then pin at once. Otherwise the pull can stop. |
+| You stay on Python 3.13: for PaddleOCR (it does not install on 3.14), for "Harder scans" on an Intel Mac, or because 3.14 cannot be downloaded | The app now uses 3.14, but 3.13 still works. Before any other `uv` command, run `uv python pin --project backend 3.13`. Do this after every update.<br>With `git`, first run `git checkout backend/.python-version`, then `git pull`, then pin at once. Otherwise the pull can stop. |
 | You use parts from the [table above](#add-what-you-need) | Run their `uv sync` commands again. The new folder does not have them yet. "Harder scans" also downloads its model files again. |
-| You make videos | In the new folder, do steps 2 to 4 of [Add lyric videos](#add-lyric-videos). Stay connected to the internet when you start the app. |
+| You make videos | Do steps 2 to 4 of [Add lyric videos](#add-lyric-videos) again, also after `git pull`. Stay connected to the internet when you start the app. |
 | Your AI agent uses MCP | Run its `uv sync` command too, or `msp mcp` stops at once. In the MCP settings of your agent, change the path if the folder is new. |
-| You update with `git` | If you stay on Python 3.13, read the first line of this table first. Instead of steps 1 to 3, stop the app and run `git pull`. Your own files and settings stay. Then run your `uv sync` commands again: when Python changes, uv makes `backend/.venv` anew, without the optional parts. |
+| You update with `git` | If you stay on Python 3.13, read the first line of this table first. Instead of steps 1 to 3, finish your open work as in step 3, stop the app, and run `git pull`. You do not need to copy anything. Then run your `uv sync` commands again: when Python changes, uv makes `backend/.venv` anew, without the optional parts. |
 | You installed `homr`, Verovio, CairoSVG, or PaddleOCR yourself | Install them again: all are lost in a new folder, and all but `homr` when Python changes. Without Verovio or CairoSVG, Rebuild crops the original scan and does not tell you. |
 | You use `praise.sh` | Run `uv sync --project backend --inexact --extra all` and `npm ci --prefix frontend`. Then start `./praise.sh` instead of step 4. |
 | You use the Mac service | Stop it first. Run your `uv sync` commands (for slides only, `uv sync --project backend --inexact`), `npm ci --prefix remotion`, and `npm ci --prefix frontend`. In a new folder, run its `install`: `restart` would start the old folder. After `git pull`, run `restart`. Skip step 4. |
@@ -392,7 +392,7 @@ Keep `.env` out of version control. API keys never belong in commits, browser st
 - **Download finished files right away.** Each time the app starts, it deletes results older than one hour, and uploaded scores and pictures older than one week, except those in the Songs Library or in a video draft. Videos and other working files left by an interrupted task are deleted after one hour too. Backgrounds taken from a PowerPoint file and score crops stay while there is any video draft whose audio you have analyzed. Backgrounds you uploaded to the background collection always stay. Files made with `msp slides` or by an agent are kept.
 - **Clear current content** empties the page. On the Video page it also deletes the analysis files and videos that the Songs Library does not use; if the library cannot be read, they stay. A score you added is deleted too, unless a saved song uses it. On the other pages, finished PowerPoint files stay until the cleanup at startup.
 - [Remotion](https://www.remotion.dev/docs/license), which makes the videos, has its own license. It is free for individuals, non-profits, and for-profit organizations with up to three employees; larger ones need a paid license.
-- The photos among the bundled backgrounds have their own authors and licenses, listed in [`CREDITS.md`](backend/data/backgrounds/defaults/CREDITS.md). If you share work publicly with a photo marked CC BY or CC BY-SA, name its author. The app does not add this for you.
+- Some bundled backgrounds have their own authors and licenses, listed in [`CREDITS.md`](backend/data/backgrounds/defaults/CREDITS.md). If you share work publicly with a photo marked CC BY or CC BY-SA, or with the moving background made from it, name the author. The app does not add this for you.
 
 ## What we tested
 
@@ -414,7 +414,7 @@ On Linux, Chinese text in videos may need a Chinese font such as Noto Sans CJK.
 
 Read [`CONTRIBUTING.md`](CONTRIBUTING.md) before you start a larger change, and follow the review and smoke test in [`REVIEW.md`](REVIEW.md). [`CLAUDE.md`](CLAUDE.md) explains the design: the shared Remotion composition, audio plans, model routing, and file cleanup.
 
-Get the code with `git clone https://github.com/EquipWorks/morning-star-praise.git`: the release ZIP does not have all the tests. Run these checks before you open a pull request (`npm test` needs Node.js 22.18 or newer):
+Get the code with `git clone https://github.com/EquipWorks/morning-star-praise.git`: the release ZIP does not have all the tests. Run these checks before you open a pull request (`npm test` needs Node.js 22.18 or newer; if PowerShell blocks `npm`, use `npm.cmd`):
 
 ```bash
 cd backend

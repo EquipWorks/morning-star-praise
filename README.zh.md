@@ -79,7 +79,7 @@ uv run --project backend msp serve
 
 | 想使用 | 运行 | 还需要 |
 |---|---|---|
-| 歌词视频 | [五个步骤](#添加歌词视频) | [Node.js](https://nodejs.org) 22.12 或更新版本 |
+| 歌词视频 | [五个步骤](#添加歌词视频) | Node.js |
 | 乐谱截图 | `uv sync --project backend --inexact --extra sheet` | [poppler](#ffmpeg-和-poppler)，用于 PDF 乐谱 |
 | 较难识别的扫描谱 | `uv sync --project backend --inexact --extra sheet-omr` | [poppler](#ffmpeg-和-poppler)，用于 PDF 乐谱 |
 | YouTube 歌词 | `uv sync --project backend --inexact --extra youtube` | 读字幕不需要别的。从视频画面读中文歌词，还需要 Node.js、[ffmpeg](#ffmpeg-和-poppler) 和下面的 AI 一项 |
@@ -108,7 +108,7 @@ uv run --project backend msp doctor
 
 1. 停止程序：在运行它的窗口里按 `Ctrl+C`。
 2. 运行 `uv sync --project backend --inexact --extra video`。
-3. 安装 [Node.js](https://nodejs.org)，然后在项目文件夹里打开一个新的终端。
+3. 安装 [Node.js](https://nodejs.org) 22.12 或更新版本，然后在项目文件夹里打开一个新的终端。
 4. Windows 上运行 `npm.cmd ci --prefix remotion`，Mac 和 Linux 上运行 `npm ci --prefix remotion`。
 5. 保持联网，重新启动程序：`uv run --project backend msp serve`。这次启动会把视频预览加到页面里，要多等一会儿。
 
@@ -183,17 +183,17 @@ uv run --project backend msp doctor
    - `backend/.env`、`backend/agent_output` 和 `backend/uploads`
    - `backend/output`。新程序启动时，会删除里面一小时以前的成品，只留下诗歌库和视频草稿用到的，**其他请先另存到别处。**
    - 你自己上传的背景，也就是 `backend/data/backgrounds/defaults` 里以 `custom_` 开头的文件。你取的名称和标签不会一起复制。
-4. **先看下表有没有你的情况，做完再启动。** 在新文件夹里打开终端，用[同一条命令](#快速开始)启动。
+4. 在新文件夹里打开终端。**先看下表有没有你的情况，在这个终端里做完再启动。** 然后用[同一条命令](#快速开始)启动。
 
-旧版本早于 0.4.0 的话，还要看表格下面的几条。
+0.4.0 是第一个正式发布的版本。在它之前就用过本程序的话，还要看表格下面的几条。
 
 | 你的情况 | 要做什么 |
 |---|---|
 | 留在 Python 3.13：要用 PaddleOCR（它在 3.14 上装不了）、在 Intel Mac 上用“较难识别的扫描谱”，或下载不到 3.14 | 程序现在使用 3.14，但 3.13 仍然可用。在其他所有 `uv` 命令之前，先运行 `uv python pin --project backend 3.13`，每次更新后都要再运行。<br>用 `git` 时，先运行 `git checkout backend/.python-version`，再 `git pull`，然后马上固定 3.13，否则拉取可能会停下。 |
 | 用到[上面表格](#按需添加功能)里的功能 | 把对应的 `uv sync` 命令再运行一次，新文件夹里还没有这些组件。“较难识别的扫描谱”还会重新下载模型文件。 |
-| 制作视频 | 在新文件夹里做[添加歌词视频](#添加歌词视频)的第 2 到 4 步。启动程序时保持联网。 |
+| 制作视频 | 再做一遍[添加歌词视频](#添加歌词视频)的第 2 到 4 步，用 `git pull` 更新的也要做。启动程序时保持联网。 |
 | AI agent 使用 MCP | 它的 `uv sync` 命令也要运行，否则 `msp mcp` 会立即退出。如果换了新文件夹，还要在 agent 的 MCP 设置里改路径。 |
-| 用 `git` 更新 | 如果留在 Python 3.13，请先看本表第一行。不做第 1 到 3 步，改为停止程序，运行 `git pull`。你自己的文件和设置会保留。再运行一次你用到的 `uv sync` 命令：Python 版本变了，uv 会重新建立 `backend/.venv`，里面没有可选组件。 |
+| 用 `git` 更新 | 如果留在 Python 3.13，请先看本表第一行。不做第 1 到 3 步，改为：像第 3 步那样先做完没做完的内容，停止程序，再运行 `git pull`。不用复制文件。再运行一次你用到的 `uv sync` 命令：Python 版本变了，uv 会重新建立 `backend/.venv`，里面没有可选组件。 |
 | 自己装过 `homr`、Verovio、CairoSVG 或 PaddleOCR | 请重新安装。换了新文件夹，它们都会丢失；换了 Python，除了 `homr` 也都会丢失。缺少 Verovio 或 CairoSVG 时，“扒谱”会改为截取原图，页面上不会提示。 |
 | 使用 `praise.sh` | 运行 `uv sync --project backend --inexact --extra all` 和 `npm ci --prefix frontend`。然后启动 `./praise.sh`，不用做第 4 步。 |
 | 使用 Mac 服务 | 先停止它。运行你用到的 `uv sync` 命令（只做幻灯片时运行 `uv sync --project backend --inexact`）、`npm ci --prefix remotion` 和 `npm ci --prefix frontend`。换了新文件夹，要运行它的 `install`，用 `restart` 启动的仍是旧文件夹。用 `git pull` 更新的，运行 `restart`。不用做第 4 步。 |
@@ -392,7 +392,7 @@ Claude Code、Codex 等 agent 可以替你制作幻灯片，也可以按你们�
 - **成品做好后请马上下载。** 程序每次启动时，会删除一小时以前的成品，以及一周以前上传的乐谱和图片，只保留诗歌库和视频草稿用到的。任务中断时留下的视频等临时文件，也是一小时后删除。只要还有分析过音频的视频草稿，从 PPT 提取的背景图和乐谱截图都会保留。你加进背景库的背景一直保留。用 `msp slides` 或由 agent 制作的文件不会被删除。
 - **清除当前内容**会清空当前页面。在视频页，它还会删除诗歌库没有用到的分析文件和视频；如果读不到诗歌库，这些文件会保留。加入的乐谱也会删除，除非存过的诗歌还在使用。在其他页面，已生成的 PowerPoint 文件要等下次启动时才清理。
 - 生成视频用的 [Remotion](https://www.remotion.dev/docs/license) 有自己的许可证。个人、非营利机构和不超过三名雇员的营利组织可以免费使用，更大的需要付费。
-- 内置背景里的照片各有作者和许可，列在 [`CREDITS.md`](backend/data/backgrounds/defaults/CREDITS.md) 里。公开分享的作品用了标明 CC BY 或 CC BY-SA 的照片时，请注明作者。程序不会自动加上。
+- 部分内置背景有各自的作者和许可，列在 [`CREDITS.md`](backend/data/backgrounds/defaults/CREDITS.md) 里。公开分享的作品用了标明 CC BY 或 CC BY-SA 的照片，或用它做成的动态背景时，请注明作者。程序不会自动加上。
 
 ## 测试范围
 
@@ -414,7 +414,7 @@ Claude Code、Codex 等 agent 可以替你制作幻灯片，也可以按你们�
 
 开始较大的改动前，请阅读 [`CONTRIBUTING.md`](CONTRIBUTING.md)，并按 [`REVIEW.md`](REVIEW.md) 审查和实际试用。[`CLAUDE.md`](CLAUDE.md) 说明了设计：共用的 Remotion 组件、音频计划、模型选择和文件清理。
 
-请用 `git clone https://github.com/EquipWorks/morning-star-praise.git` 取得代码，发布 ZIP 里的测试不完整。提交 pull request 前，请运行（`npm test` 需要 Node.js 22.18 或更新版本）：
+请用 `git clone https://github.com/EquipWorks/morning-star-praise.git` 取得代码，发布 ZIP 里的测试不完整。提交 pull request 前，请运行（`npm test` 需要 Node.js 22.18 或更新版本；PowerShell 拦住 `npm` 时，改用 `npm.cmd`）：
 
 ```bash
 cd backend
