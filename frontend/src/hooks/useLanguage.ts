@@ -287,6 +287,14 @@ type TextDict = {
     intro: string;
     /** Steps from backend/app/optional.py that are not commands. */
     steps: Record<string, string>;
+    /** The Video page: everything is done in this order. */
+    videoIntro: string;
+    stop: string;
+    start: string;
+    startAndAddPreview: string;
+    /** The video part is installed, but these pages do not have it yet. */
+    noPreview: string;
+    noPreviewHere: string;
   };
   slideDeck: {
     preview: (n: number) => string;
@@ -696,7 +704,7 @@ export const UI_TEXT: Record<UILanguage, TextDict> = {
     featureNotice: {
       intro: '这个页面的部分功能还需要下面的可选组件。请在项目文件夹里完成这些步骤，然后重新启动：',
       steps: {
-        'Install Node.js 22.12 or newer': '安装 Node.js 22.12 或更新版本',
+        'Install Node.js 22.12 or newer, then open a new terminal in the project folder': '安装 Node.js 22.12 或更新版本，然后在项目文件夹里打开一个新的终端窗口',
         'Install ffmpeg': '安装 ffmpeg',
         'Install poppler to open PDF scores': '安装 poppler，用于打开 PDF 乐谱',
         'Install Ollama and download a model, or add an API key to backend/.env': '安装 Ollama 并下载一个模型，或在 backend/.env 里填写 API key',
@@ -708,6 +716,12 @@ export const UI_TEXT: Record<UILanguage, TextDict> = {
         'Start the database that DATABASE_URL in backend/.env points to': '启动 backend/.env 里 DATABASE_URL 指向的数据库',
         'Old results are kept until the Songs Library can be read. If you do not use it, first copy the files you want to keep from backend/output to another folder, then remove DATABASE_URL from backend/.env': '在能读取诗歌库之前，旧结果会一直保留，不会自动清理。如果你不用诗歌库，请先把 backend/output 里想留的文件复制到别的文件夹，再从 backend/.env 里删掉 DATABASE_URL',
       },
+      videoIntro: '制作视频还需要下面的可选组件。请在项目文件夹的终端里，按顺序完成这些步骤：',
+      stop: '先停止本程序：在运行它的窗口里按 Ctrl+C',
+      start: '重新启动本程序：',
+      startAndAddPreview: '保持联网，重新启动本程序。这次启动会把视频预览加到页面里，需要多等一会儿：',
+      noPreview: '视频组件已经安装，但页面里还没有视频预览：可能是安装后还没有重新启动本程序，也可能是启动时没能加上，通常是因为没有联网。幻灯片等其他功能不受影响。请连接网络，在运行本程序的窗口里按 Ctrl+C 停止它，再重新启动。如果还是不行，那个窗口里会显示原因。',
+      noPreviewHere: '页面里还没有视频预览。请看本页顶部的说明。',
     },
     slideDeck: {
       preview: (n) => `预览（${n} 张 slide）`,
@@ -1024,7 +1038,7 @@ export const UI_TEXT: Record<UILanguage, TextDict> = {
     featureNotice: {
       intro: 'Some features on this page still need the optional parts below. Do these steps in the project folder, then restart:',
       steps: {
-        'Install Node.js 22.12 or newer': 'Install Node.js 22.12 or newer',
+        'Install Node.js 22.12 or newer, then open a new terminal in the project folder': 'Install Node.js 22.12 or newer, then open a new terminal in the project folder',
         'Install ffmpeg': 'Install ffmpeg',
         'Install poppler to open PDF scores': 'Install poppler to open PDF scores',
         'Install Ollama and download a model, or add an API key to backend/.env': 'Install Ollama and download a model, or add an API key to backend/.env',
@@ -1036,6 +1050,12 @@ export const UI_TEXT: Record<UILanguage, TextDict> = {
         'Start the database that DATABASE_URL in backend/.env points to': 'Start the database that DATABASE_URL in backend/.env points to',
         'Old results are kept until the Songs Library can be read. If you do not use it, first copy the files you want to keep from backend/output to another folder, then remove DATABASE_URL from backend/.env': 'Old results are kept until the Songs Library can be read. If you do not use it, first copy the files you want to keep from backend/output to another folder, then remove DATABASE_URL from backend/.env',
       },
+      videoIntro: 'Making videos still needs the optional parts below. Do these steps in this order, in a terminal in the project folder:',
+      stop: 'First stop the program: press Ctrl+C in the window where it runs',
+      start: 'Start the program again:',
+      startAndAddPreview: 'Stay connected to the internet and start the program again. This start adds the video preview to the pages, so it takes longer:',
+      noPreview: 'The video part is installed, but these pages do not have the video preview yet. Either the program was not restarted after the installation, or the preview could not be added at the start, usually because there was no internet. Slides and everything else work. Connect to the internet, stop the program with Ctrl+C in the window where it runs, and start it again. If that does not help, that window shows the reason.',
+      noPreviewHere: 'These pages do not have the video preview yet. See the note at the top of this page.',
     },
     slideDeck: {
       preview: (n) => `Preview (${n} slides)`,

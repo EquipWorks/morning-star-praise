@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Leo Song
 /** What people do most, in the real pages. server.py stands in for the AI. */
+import { execSync } from 'node:child_process';
+import { existsSync } from 'node:fs';
+import path from 'node:path';
 import { expect, test as base, type Page } from '@playwright/test';
 import { UI_TEXT } from '../src/hooks/useLanguage.ts';
 
@@ -1077,4 +1080,72 @@ test('using a model saves the other unsaved choices too', async ({ page }) => {
   await page.reload();
   await expect(field(page, t.templates.textModel)).toHaveValue('small-text:latest');
   await expect(field(page, t.templates.visionModel)).toHaveValue('small-vision:latest');
+});
+
+// --- The pages of the release ZIP, built without the video part --------------
+
+test.describe('pages without the video part', () => {
+  const folder = path.resolve('node_modules/.tmp/no-video');
+  test.describe.configure({ mode: 'default' }); // one after the other, with one build
+
+  test.beforeAll(() => {
+    execSync(`npm run bundle -- --outDir "${folder}" --emptyOutDir`, {
+      env: { ...process.env, MSP_NO_VIDEO: '1' }, stdio: 'pipe',
+    });
+  });
+
+  test.beforeEach(async ({ page }) => {
+    await page.route((url) => !/^\/(api|static|e2e)\//.test(url.pathname), (route) => {
+      const file = path.join(folder, new URL(route.request().url()).pathname);
+      return route.fulfill({ path: path.extname(file) && existsSync(file) ? file : path.join(folder, 'index.html') });
+    });
+  });
+
+  const video = (page: Page, to_fix: string[]) => page.route('**/api/capabilities', (route) => route.fulfill({
+    json: { features: [{ feature: 'video', ready: to_fix.length === 0, to_fix }] },
+  }));
+
+  test('the Video page lists every step in its order', async ({ page }) => {
+    const node = 'Install Node.js 22.12 or newer, then open a new terminal in the project folder';
+    const sync = 'uv sync --project backend --inexact --extra video';
+    await video(page, [sync, node, 'npm ci --prefix remotion']);
+    await page.goto('/worship-video');
+    for (const [language, name] of [['en', 'EN'], ['zh', '中']] as const) {
+      await button(page, name).click();
+      const notice = UI_TEXT[language].featureNotice;
+      await expect(page.getByText(notice.videoIntro)).toBeVisible();
+      await expect(page.locator('ol > li')).toHaveText([
+        notice.stop, sync, notice.steps[node], 'npm ci --prefix remotion',
+        `${notice.startAndAddPreview} uv run --project backend msp serve`,
+      ]);
+    }
+  });
+
+  test('the Video page says so when the video part is there but the preview is not', async ({ page }) => {
+    await video(page, []);
+    const title = 'E2E without a player';
+    const planted = await page.request.post('/e2e/plant-video', { form: { title, lyrics: videoLyrics } });
+    expect(planted.ok()).toBeTruthy();
+    await resumeSong(page, title);
+    await openEditor(page);
+    for (const [language, name] of [['en', 'EN'], ['zh', '中']] as const) {
+      await button(page, name).click();
+      await expect(page.getByText(UI_TEXT[language].featureNotice.noPreview)).toBeVisible();
+      await expect(page.getByText(UI_TEXT[language].featureNotice.noPreviewHere)).toBeVisible();
+    }
+    // The other pages work, so they say nothing.
+    await page.goto('/slides');
+    await expect(page.getByText(t.featureNotice.noPreview)).toHaveCount(0);
+  });
+});
+
+test('pages with the video part say nothing when it is installed', async ({ page }) => {
+  await page.route('**/api/capabilities', (route) => route.fulfill({
+    json: { features: [{ feature: 'video', ready: true, to_fix: [] }] },
+  }));
+  const asked = page.waitForResponse('**/api/capabilities');
+  await page.goto('/worship-video');
+  await asked;
+  await expect(page.locator('textarea').first()).toBeVisible();
+  await expect(page.getByText(t.featureNotice.noPreview)).toHaveCount(0);
 });

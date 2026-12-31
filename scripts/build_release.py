@@ -23,6 +23,7 @@ from pathlib import Path
 
 from app.cli import _build_pages
 from app.config import settings
+from remotion_check import refuse_remotion_code
 
 ROOT = Path(__file__).resolve().parent.parent
 # Not needed to run the app. custom_* are pictures someone uploaded in the app.
@@ -38,10 +39,9 @@ NOTICES = """\
 Morning Star Praise is under GPL-3.0-or-later, see LICENSE. The built pages in
 `frontend/dist` also contain code of the packages below, each under its own license.
 
-- Remotion (`remotion`, `@remotion/player`, `@remotion/media`) is not under an open-source
-  license. Its terms are below. Some companies need a paid license to use it.
-- The source code of mediabunny, which is under the Mozilla Public License 2.0, is at
-  https://github.com/Vanilagy/mediabunny and in its package at https://www.npmjs.com/package/mediabunny.
+- The pages in this ZIP carry no Remotion code, so its license does not apply to
+  them. The Video page explains what to install to add the video part; the next
+  start then builds the pages again, with the real player.
 - For the bundled background pictures see `backend/data/backgrounds/defaults/CREDITS.md`.
 
 """
@@ -69,7 +69,6 @@ def collect_notices(frontend: Path) -> str:
     parts = [NOTICES, listed.read_text(encoding="utf-8")]
     listed.unlink()
     for title, file in (
-        ("Also in remotion", packages / "remotion" / "THIRD_PARTY_LICENSES.md"),
         ("tailwindcss (MIT)", packages / "tailwindcss" / "LICENSE"),
         ("vite (MIT)", packages / "vite" / "LICENSE.md"),
     ):
@@ -117,7 +116,11 @@ def main() -> None:
         folder = Path(temp) / "source"
         programs = unpack_commit(folder)
         frontend = folder / "frontend"
-        _build_pages(frontend)
+        _build_pages(frontend, video=False)
+        dist = frontend / "dist"
+        refuse_remotion_code(
+            ((f.relative_to(dist).as_posix(), f.read_bytes()) for f in sorted(dist.rglob("*")) if f.is_file()),
+            (dist / "third-party-licenses.md").read_text(encoding="utf-8"))
         (folder / "THIRD-PARTY-LICENSES.md").write_text(collect_notices(frontend), encoding="utf-8", newline="\n")
         shutil.rmtree(frontend / "node_modules")
         files = sorted(f for f in folder.rglob("*") if f.is_file())

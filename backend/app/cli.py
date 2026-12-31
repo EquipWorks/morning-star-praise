@@ -11,12 +11,15 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 import re
 import shutil
+import signal
 import socket
 import subprocess
 import sys
 import threading
+import time
 import webbrowser
 from pathlib import Path
 from typing import NoReturn
@@ -24,6 +27,8 @@ from typing import NoReturn
 EXIT_BAD_INPUT = 2
 EXIT_NEEDS_REVIEW = 3
 BUILT_FROM = "built-from.json"  # in frontend/dist
+ADD_VIDEO_LIMIT = 120  # seconds
+NEW_PAGES = "node_modules/.tmp/pages"  # in frontend: where Vite builds, never served
 
 
 def _emit(args: argparse.Namespace, data: dict, text: str) -> None:
@@ -193,28 +198,115 @@ def _pages_current(frontend: Path) -> bool:
         # leaves files behind that it no longer has. So a file that is only added, for
         # example a picture in public/, is not noticed until another one changes.
         made_from = json.loads((frontend / "dist" / BUILT_FROM).read_text(encoding="utf-8"))
-        return all(_digest(frontend.parent / name) == digest for name, digest in made_from.items())
     except (OSError, ValueError):  # built with npm directly, which leaves no such list
         return built.stat().st_mtime >= max(
             (f.stat().st_mtime for f in _page_sources(frontend)), default=0.0)
+    # Names that begin with "_" describe the build itself, not a source file.
+    return all(_digest(frontend.parent / name) == digest
+               for name, digest in made_from.items() if not name.startswith("_"))
 
 
-def _build_pages(frontend: Path) -> None:
-    """Build the web pages when they are missing or their source has changed."""
+def _can_add_video(frontend: Path) -> bool:
+    """The pages are the ones of the release ZIP, without the video part, and
+    everything that part needs has been installed here in the meantime."""
+    from app.optional import video_installed
+
+    try:
+        made_from = json.loads((frontend / "dist" / BUILT_FROM).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return False
+    return made_from.get("_video") is False and video_installed(frontend.parent / "remotion")
+
+
+def _build_pages(frontend: Path, video: bool = True) -> None:
+    """Build the web pages when they are missing or their source has changed.
+
+    ``video=False`` builds without the video part, for the release ZIP: the
+    pages then carry no Remotion code, and the Video page says what to install.
+    They are built again with the video part once that is installed. They work
+    without it too, so if this build fails the app starts with the pages it has.
+    """
+    if not _pages_current(frontend):
+        print("Building the web pages (first start and after updates only)...", flush=True)
+        _bundle(frontend, video)
+    elif video and _can_add_video(frontend):
+        print(f"Adding the video preview to the web pages (once, at most {ADD_VIDEO_LIMIT // 60} minutes)...",
+              flush=True)
+        try:
+            # Someone may be waiting to make slides without the internet, or with one that
+            # never answers. npm keeps what it has downloaded for the next try.
+            _bundle(frontend, video, ADD_VIDEO_LIMIT)
+        except (OSError, RuntimeError, subprocess.SubprocessError) as exc:
+            reason = ("npm failed, see above" if isinstance(exc, subprocess.CalledProcessError)
+                      else "it took too long" if isinstance(exc, subprocess.TimeoutExpired) else exc)
+            print(f"Warning: the video preview could not be added ({reason}). Everything else works. "
+                  "The next start tries again; it may need the internet.", file=sys.stderr, flush=True)
+
+
+def _run(command: list[str], cwd: Path, env: dict[str, str] | None = None, limit: float | None = None) -> None:
+    """Run a program that must succeed, for at most ``limit`` seconds. npm starts
+    other programs, which subprocess.run would leave running after that time."""
+    if limit is None:
+        subprocess.run(command, cwd=cwd, env=env, check=True)
+        return
+    process = subprocess.Popen(command, cwd=cwd, env=env, stdin=subprocess.DEVNULL,
+                               start_new_session=sys.platform != "win32")
+    try:
+        code = process.wait(max(limit, 0))
+    except BaseException:  # Ctrl+C as well
+        if sys.platform == "win32":
+            subprocess.run(["taskkill", "/F", "/T", "/PID", str(process.pid)], capture_output=True, check=False)
+        else:
+            os.killpg(process.pid, signal.SIGKILL)
+        process.wait()
+        raise
+    if code:
+        raise subprocess.CalledProcessError(code, command)
+
+
+def _bundle(frontend: Path, video: bool, limit: float | None = None) -> None:
+    """Build the pages and serve them from now on, or stop after ``limit`` seconds."""
     from app.optional import MIN_NODE, node_version, npm_packages_current
 
-    if _pages_current(frontend):
-        return
     npm = shutil.which("npm")
     if not npm or node_version() < MIN_NODE:
         raise RuntimeError("Building the web pages needs Node.js 22.12 or newer: https://nodejs.org")
-    print("Building the web pages (first start and after updates only)...", flush=True)
+    started = time.monotonic()
     if not npm_packages_current(frontend):
-        subprocess.run([npm, "ci", "--no-audit", "--no-fund"], cwd=frontend, check=True)
+        quick = [] if limit is None else ["--fetch-retries=1", "--fetch-retry-mintimeout=1000"]
+        _run([npm, "ci", "--no-audit", "--no-fund", *quick], frontend, limit=limit)
     # Before the build, so that a change made during it is built next time.
     made_from = {f.relative_to(frontend.parent).as_posix(): _digest(f) for f in _page_sources(frontend)}
-    subprocess.run([npm, "run", "bundle"], cwd=frontend, check=True)
+    if not video:
+        made_from["_video"] = False
+    _run([npm, "run", "bundle", "--", "--outDir", NEW_PAGES, "--emptyOutDir"], frontend,
+         {**os.environ, "MSP_NO_VIDEO": "" if video else "1"},
+         None if limit is None else limit - (time.monotonic() - started))
+    _publish(frontend / NEW_PAGES, frontend / "dist")
     (frontend / "dist" / BUILT_FROM).write_text(json.dumps(made_from, indent=1), encoding="utf-8")
+
+
+def _publish(new: Path, dist: Path) -> None:
+    """Move finished pages to where the app serves them. index.html names the
+    other files and is replaced in one step after them, so whenever this stops,
+    the app has either the old pages or the new ones, never a part of them."""
+    files = {f.relative_to(new) for f in new.rglob("*") if f.is_file()}
+    index = Path("index.html")
+    if index not in files:
+        raise RuntimeError("the build made no index.html")
+    for name in files - {index}:
+        # The name of a file in assets/ has a hash of its content: the old pages keep theirs.
+        if _digest(dist / name) != _digest(new / name):
+            (dist / name).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(new / name, dist / name)
+    os.replace(new / index, dist / index)
+    for file in [f for f in dist.rglob("*") if f.is_file()]:
+        if file.relative_to(dist) not in files:
+            try:
+                file.unlink()
+            except OSError:  # in use; it does no harm and goes next time
+                pass
+    shutil.rmtree(new, ignore_errors=True)
 
 
 def cmd_serve(args: argparse.Namespace) -> int:
