@@ -10,6 +10,7 @@ Files not in metadata are auto-tagged via filename heuristics on first read.
 import json
 import logging
 import time
+import zlib
 from pathlib import Path
 from typing import Any
 
@@ -155,6 +156,27 @@ def save_metadata(meta: dict[str, dict[str, Any]]) -> None:
     tmp.replace(path)
 
 
+def _background_id(filename: str) -> int:
+    """Stays the same when backgrounds are added or removed, so a saved song
+    keeps its own."""
+    return zlib.crc32(filename.encode()) & 0x7FFFFFFF
+
+
+def names_by_old_id() -> dict[int, str]:
+    """Songs saved by earlier versions name a background by its place in the folder."""
+    if not settings.BACKGROUNDS_DIR.exists():
+        return {}
+    return {i: path.name for i, path in enumerate(sorted(settings.BACKGROUNDS_DIR.iterdir()), start=1)}
+
+
+def current_ids(ids: list) -> list:
+    """The same backgrounds with the ids of this version."""
+    known = {bg.filename: bg.id for bg in list_default_backgrounds()}
+    old = names_by_old_id()
+    # An id could be anything: a saved song is whatever a caller sent.
+    return [known.get(old.get(i), i) if isinstance(i, int) and i not in known.values() else i for i in ids]
+
+
 def list_default_backgrounds() -> list[BackgroundInfo]:
     """List all default backgrounds (cached) enriched with tags + media type."""
     global _cache
@@ -169,7 +191,8 @@ def list_default_backgrounds() -> list[BackgroundInfo]:
     metadata_dirty = False
 
     backgrounds: list[BackgroundInfo] = []
-    for idx, path in enumerate(sorted(bg_dir.iterdir()), start=1):
+    # The user's own come last: without a choice, slides use the first ones.
+    for path in sorted(bg_dir.iterdir(), key=lambda p: (p.name.startswith("custom_"), p.name)):
         if path.name == METADATA_FILENAME:
             continue
         suffix = path.suffix.lower()
@@ -189,7 +212,7 @@ def list_default_backgrounds() -> list[BackgroundInfo]:
 
         backgrounds.append(
             BackgroundInfo(
-                id=idx,
+                id=_background_id(path.name),
                 filename=path.name,
                 name=entry.get("name") or path.stem.replace("_", " ").title(),
                 category=entry.get("category", "default"),
@@ -245,7 +268,7 @@ def assign_backgrounds(
 
     if background_ids:
         bg_by_id = {bg.id: bg for bg in all_bgs}
-        cycle_bgs = [bg_by_id[bg_id] for bg_id in background_ids if bg_id in bg_by_id]
+        cycle_bgs = [bg_by_id[bg_id] for bg_id in current_ids(background_ids) if bg_id in bg_by_id]
         if not cycle_bgs:
             cycle_bgs = all_bgs
     else:

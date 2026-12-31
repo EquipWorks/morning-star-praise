@@ -86,13 +86,10 @@ type TextDict = {
     generatePpt: string;
     errorParse: string;
     errorNeedTitle: string;
-    errorNeedParse: string;
     errorGenerate: string;
     errorRegenerate: string;
     errorConvert: string;
     errorTranslate: string;
-    savedToast: string;
-    saveToLibrary: string;
   };
   ocr: {
     title: string;
@@ -101,6 +98,7 @@ type TextDict = {
     noLyrics: string;
     checkPages: string;
     emptyPages: string;
+    checkPicture: string;
   };
   youtube: {
     title: string;
@@ -192,6 +190,8 @@ type TextDict = {
     downloadMp4: string;
     downloadSrt: string;
     editVideo: string;
+    editNeedsAnalysis: string;
+    editLoadFailed: string;
     closeEditor: string;
     newVideo: string;
   };
@@ -217,9 +217,16 @@ type TextDict = {
     delete: string;
     deleteConfirm: string;
     replaceConfirm: string;
+    saveAsNew: (title: string) => string;
+    replacedNotice: string;
     storageFull: string;
     fileExpired: string;
     analysisExpired: string;
+    legacyTitle: string;
+    legacyNote: string;
+    legacyShow: string;
+    legacyHide: string;
+    legacyDeleteConfirm: string;
   };
   templates: {
     title: string;
@@ -452,13 +459,10 @@ export const UI_TEXT: Record<UILanguage, TextDict> = {
       generatePpt: '生成 PPT',
       errorParse: '解析歌词失败',
       errorNeedTitle: '请先填写歌曲标题',
-      errorNeedParse: '请先解析歌词',
       errorGenerate: '生成 PPT 失败',
       errorRegenerate: '重新生成失败',
       errorConvert: '繁简转换失败',
       errorTranslate: '翻译失败',
-      savedToast: '已保存到诗歌库！',
-      saveToLibrary: '保存到诗歌库',
     },
     ocr: {
       title: '乐谱识别',
@@ -467,6 +471,7 @@ export const UI_TEXT: Record<UILanguage, TextDict> = {
       noLyrics: '没有找到歌词。请换一张更清楚的图片，或在设置里选择其他模型。',
       checkPages: '第 {pages} 页的部分歌词没有分好节，可能有遗漏或位置不对，请对照原谱检查。',
       emptyPages: '第 {pages} 页没有找到歌词，请对照原谱检查。',
+      checkPicture: '这份乐谱的部分歌词没有分好节，可能有遗漏或位置不对，请对照原谱检查。',
     },
     youtube: {
       title: 'YouTube 歌词提取',
@@ -583,6 +588,8 @@ export const UI_TEXT: Record<UILanguage, TextDict> = {
       downloadMp4: '下载 MP4',
       downloadSrt: '下载 SRT',
       editVideo: '编辑视频',
+      editNeedsAnalysis: '这个视频的编辑资料已经不在了。要修改它，请先选择录音，再重新分析音频。',
+      editLoadFailed: '无法载入这个视频的编辑资料。请刷新页面再试一次，或选择录音重新分析。',
       closeEditor: '关闭编辑器',
       newVideo: '重新制作',
     },
@@ -607,10 +614,17 @@ export const UI_TEXT: Record<UILanguage, TextDict> = {
       resume: '恢复会话',
       delete: '删除',
       deleteConfirm: '确认删除这条记录？（原文件不会被删除）',
-      replaceConfirm: '那个页面里已经有内容。打开这首诗歌会替换它，未保存的内容将会丢失。要继续吗？',
+      replaceConfirm: '那个页面里已经有内容（例如标题、歌词、作者、乐谱或录音）。打开这首诗歌会全部替换，未保存的内容将会丢失。要继续吗？',
+      saveAsNew: (title) => `另存为新的一首，不更新诗歌库里的《${title}》`,
+      replacedNotice: '这首诗歌在另一个窗口里被改过：这次生成已另存为新的条目，没有覆盖那一条。',
       storageFull: '浏览器的存储空间不够，没能打开这首诗歌。那个页面原来的内容还在。请先清除其他页面的内容，再试一次。',
       fileExpired: '文件已过期',
       analysisExpired: '分析缓存已过期，部分编辑功能不可用',
+      legacyTitle: '旧版本保存的歌词副本',
+      legacyNote: '这些副本是旧版本「保存到诗歌库」按钮保存的，只有文字，没有文件。现在新版不再往那里保存；你可以查看并删除它们。',
+      legacyShow: '查看歌词',
+      legacyHide: '收起歌词',
+      legacyDeleteConfirm: '确认删除这份歌词副本？',
     },
     templates: {
       title: '设置',
@@ -760,13 +774,10 @@ export const UI_TEXT: Record<UILanguage, TextDict> = {
       generatePpt: 'Generate PPT',
       errorParse: 'Failed to parse lyrics',
       errorNeedTitle: 'Please enter a song title',
-      errorNeedParse: 'Please parse lyrics first',
       errorGenerate: 'Failed to generate PPT',
       errorRegenerate: 'Regeneration failed',
       errorConvert: 'Conversion failed',
       errorTranslate: 'Translation failed',
-      savedToast: 'Song saved to library!',
-      saveToLibrary: 'Save to Songs Library',
     },
     ocr: {
       title: 'Sheet Music OCR',
@@ -775,6 +786,7 @@ export const UI_TEXT: Record<UILanguage, TextDict> = {
       noLyrics: 'No lyrics were found. Try a clearer picture, or another model in Settings.',
       checkPages: 'Some lyrics on page {pages} could not be sorted into verses. Words may be missing or in the wrong place, so please check them against the score.',
       emptyPages: 'No lyrics were found on page {pages}. Please check the score.',
+      checkPicture: 'Some lyrics of this score could not be sorted into verses. Words may be missing or in the wrong place, so please check them against the score.',
     },
     youtube: {
       title: 'YouTube Lyrics',
@@ -894,6 +906,8 @@ export const UI_TEXT: Record<UILanguage, TextDict> = {
       downloadMp4: 'Download MP4',
       downloadSrt: 'Download SRT',
       editVideo: 'Edit Video',
+      editNeedsAnalysis: 'The files for editing this video are gone. To change it, choose the recording and analyze the audio again.',
+      editLoadFailed: 'The files for editing this video could not be loaded. Reload the page to try again, or choose the recording and analyze it again.',
       closeEditor: 'Close editor',
       newVideo: 'New video',
     },
@@ -918,10 +932,17 @@ export const UI_TEXT: Record<UILanguage, TextDict> = {
       resume: 'Resume',
       delete: 'Delete',
       deleteConfirm: 'Delete this library entry? (The output file is not removed.)',
-      replaceConfirm: 'That page already has content. Opening this song replaces it, and anything you have not saved is lost. Continue?',
+      replaceConfirm: 'That page already has content, such as a title, lyrics, an author, a score or a recording. Opening this song replaces all of it, and anything you have not saved is lost. Continue?',
+      saveAsNew: (title) => `Save as a new song instead of updating “${title}” in the Songs Library`,
+      replacedNotice: 'This song was changed in another window: this result was kept as a new entry instead of updating that one.',
       storageFull: 'The browser has too little storage left to open this song. That page still has its earlier content. Clear the content of another page, then try again.',
       fileExpired: 'File expired',
       analysisExpired: 'Analysis cache expired — editor features limited',
+      legacyTitle: 'Lyrics copies from older versions',
+      legacyNote: 'These copies were saved by the “Save to library” button of an older version. They hold the text only, no files. The current version no longer saves there; you can view and delete them.',
+      legacyShow: 'View lyrics',
+      legacyHide: 'Hide lyrics',
+      legacyDeleteConfirm: 'Delete this lyrics copy?',
     },
     templates: {
       title: 'Settings',

@@ -34,12 +34,14 @@ const TO_SLIDES_KEY = 'app.wordLyricsToSlides';
 const TO_VIDEO_KEY = 'app.wordLyricsToVideo';
 const SHARED_DRAFT_KEY = 'app.wordLyricsSharedDraft';
 
-/** The score file of the video page, kept with `usePersistedFile`. */
-export const VIDEO_SCORE_FILE = 'worshipVideo.sheetFile';
+/** Files of the video page, kept with `usePersistedFile`. A Word song replaces
+ *  the first two. The recording can be chosen before the song is sent. */
+export const VIDEO_WORDS_FILES = ['worshipVideo.lyricsFile', 'worshipVideo.sheetFile'];
+const VIDEO_AUDIO_FILE = 'worshipVideo.audioFile';
 
-/** The author and score belong to the song before, and Word files have neither. */
+/** The author, score and backdrop belong to the song before, and Word files have none. */
 function dropAuthorAndScore(prefix: string, storage: Storage): void {
-  for (const name of ['composer', 'sheetSession', 'sheetFilename', 'sheetCrops']) {
+  for (const name of ['composer', 'sheetSession', 'sheetFilename', 'sheetCrops', 'paddingStyle']) {
     storage.removeItem(prefix + name);
   }
 }
@@ -66,23 +68,6 @@ function consume<T>(key: string): T | null {
   }
 }
 
-export function slidesDraftExists(storage: Storage = window.sessionStorage): boolean {
-  return Boolean(
-    readStoredString('lyrics.title', storage).trim()
-      || readStoredString('lyrics.lyrics', storage).trim()
-      || readStoredString('lyrics.translatedLyrics', storage).trim()
-      || readStoredString('lyrics.sheetSession', storage),
-  );
-}
-
-export function videoDraftExists(storage: Storage = window.sessionStorage): boolean {
-  return Boolean(
-    readStoredString('worshipVideo.title', storage).trim()
-      || readStoredString('worshipVideo.lyrics', storage).trim()
-      || readStoredString('worshipVideo.sheetSession', storage),
-  );
-}
-
 export function sendToSlides(
   payload: WordLyricsToSlidesPayload, storage: Storage = window.sessionStorage,
 ): void {
@@ -96,8 +81,10 @@ export async function sendToVideo(
   forgetFiles = forgetStoredFiles,
 ): Promise<void> {
   storage.setItem(TO_VIDEO_KEY, JSON.stringify(payload));
+  const before = (['title', 'lyrics'] as const).map((name) => readStoredString(`worshipVideo.${name}`, storage).trim());
+  const anotherSong = before.some(Boolean) && before[0] !== payload.title.trim();
   dropAuthorAndScore('worshipVideo.', storage);
-  await forgetFiles([VIDEO_SCORE_FILE]);
+  await forgetFiles(anotherSong ? [...VIDEO_WORDS_FILES, VIDEO_AUDIO_FILE] : VIDEO_WORDS_FILES);
 }
 
 export function consumeSlidesHandoff(): WordLyricsToSlidesPayload | null {

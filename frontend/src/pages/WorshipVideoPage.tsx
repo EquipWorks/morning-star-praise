@@ -6,7 +6,9 @@ import FontSettings from '../components/ppt/FontSettings';
 import VideoEditor from '../components/worship/VideoEditor';
 import FreeBackgroundResources from '../components/worship/FreeBackgroundResources';
 import ClearCurrentButton from '../components/shared/ClearCurrentButton';
+import LibraryEntryNote from '../components/shared/LibraryEntryNote';
 import { useUILanguage, UI_TEXT } from '../hooks/useLanguage';
+import { usePagePadding } from '../hooks/usePagePadding';
 import { usePersistedState } from '../hooks/usePersistedState';
 import { usePersistedFile } from '../hooks/usePersistedFile';
 import { useTemplateDefaults } from '../hooks/useTemplateDefaults';
@@ -20,11 +22,13 @@ import {
   getBackgrounds,
   getVideoJob,
   getVideoDownloadUrl,
+  getWorshipPlan,
   mergeVideoJobStatus,
   uploadSheet,
   type AnalyzedSlide,
   type AnalyzedStanzaOccurrence,
   type ExtractedBackground,
+  type PagesToCheck,
   type SheetCrop,
   type SheetMode,
   type VideoJobStatus,
@@ -37,12 +41,17 @@ import {
   readWordLyricsDraft,
   wordLyricsDraftSignature,
 } from '../utils/wordLyricsHandoff';
+import {
+  clearEntryReplaced, markUnsaved, rememberRendered, withoutStored, writeLibraryEntry,
+  type TimingEdits,
+} from '../utils/pageSnapshot';
 import { pagesToCheckText } from '../utils/pagesToCheck';
+import { analyzedFromPlan } from '../utils/worshipPlan';
 
 type LyricsSource = 'paste' | 'pptx' | 'image' | 'youtube';
 type ApiError = {
   code?: string;
-  response?: { data?: { detail?: string } };
+  response?: { status?: number; data?: { detail?: string } };
 };
 
 const LYRICS_SOURCE_ORDER: LyricsSource[] = ['paste', 'pptx', 'image', 'youtube'];
@@ -76,6 +85,11 @@ export default function WorshipVideoPage() {
   const [job, setJob] = usePersistedState<VideoJobStatus | null>('worshipVideo.job', null);
   const [error, setError] = useState('');
   const [extracting, setExtracting] = useState(false);
+  // Shown beside the lyrics until other lyrics replace them.
+  const [pagesToCheck, setPagesToCheck] = usePersistedState<(PagesToCheck & { count: number }) | null>(
+    'worshipVideo.pagesToCheck',
+    null,
+  );
 
   const [title, setTitle] = usePersistedState('worshipVideo.title', '');
   const [titleEn, setTitleEn] = usePersistedState('worshipVideo.titleEn', '');
@@ -115,6 +129,7 @@ export default function WorshipVideoPage() {
     false,
   );
   const template = useTemplateDefaults();
+  const [paddingStyle, resetPadding] = usePagePadding('worship-video');
   const [showPageNumbers, setShowPageNumbers] = usePersistedState(
     'worshipVideo.showPageNumbers',
     template.showPageNumbers,
@@ -160,6 +175,21 @@ export default function WorshipVideoPage() {
     'worshipVideo.occurrences',
     [],
   );
+  // Changes from the editor that no video has yet, for whatever analysis the
+  // page works on: a render with corrected timing moves it to another one.
+  const [timingEdits, setTimingEdits] = usePersistedState<TimingEdits>('worshipVideo.timingEdits', {});
+  const [bgOverrides, setBgOverrides] = usePersistedState<Record<number, number>>(
+    'worshipVideo.bgOverrides',
+    {},
+  );
+  const [storedTiming, setStoredTiming] = useState<TimingEdits>({});
+  const forgetEdits = () => {
+    setTimingEdits({});
+    setBgOverrides({});
+    setStoredTiming({});
+  };
+  // Another recording or other lyrics need a new editor, a finished render does not.
+  const [editorKey, setEditorKey] = useState(0);
   const [previewLoading, setPreviewLoading] = useState(false);
   const [allBackgrounds, setAllBackgrounds] = useState<BackgroundInfo[]>([]);
   const [editMode, setEditMode] = usePersistedState('worshipVideo.editMode', false);
@@ -195,11 +225,38 @@ export default function WorshipVideoPage() {
     if (!job || !['pending', 'processing'].includes(job.status)) return;
     const poll = window.setInterval(() => {
       void getVideoJob(job.job_id)
-        .then((latest) => setJob((current) => mergeVideoJobStatus(current, latest)))
+        .then((latest) => setJob((current) => (
+          current?.job_id === latest.job_id ? mergeVideoJobStatus(current, latest) : current)))
         .catch(() => {});
     }, 2000);
     return () => window.clearInterval(poll);
   }, [job, setJob]);
+
+  // The analysis the page works on now, for answers that arrive later: a Word
+  // song sent to this page, say, clears it while a plan is on its way.
+  const liveAnalysisRef = useRef(analysisId);
+  useEffect(() => { liveAnalysisRef.current = analysisId; }, [analysisId]);
+
+  // A render with corrected timing works on a copy of its own: go on with
+  // the analysis the job rendered from, so the next change times against it.
+  // What was corrected after the render had started stays on the page.
+  useEffect(() => {
+    if (job?.status !== 'done') return;
+    const stored = rememberRendered(job);
+    if (stored) {
+      setStoredTiming((before) => ({ ...before, ...stored }));
+      setTimingEdits((edits) => withoutStored(edits, stored));
+    }
+    const moved = job.analysis_id;
+    if (!moved || moved === analysisId) return;
+    setAnalysisId(moved);
+    // The slides above the editor name their times too.
+    getWorshipPlan(moved)
+      .then(({ plan }) => {
+        if (liveAnalysisRef.current === moved) setPreviewSlides(analyzedFromPlan(plan).slides);
+      })
+      .catch(() => {});
+  }, [job, analysisId, setAnalysisId, setTimingEdits, setPreviewSlides]);
 
   useEffect(() => {
     const payload = consumeVideoHandoff();
@@ -214,6 +271,7 @@ export default function WorshipVideoPage() {
       setLyricsSource('paste');
       setYoutubeUrl('');
       setUsePptBackgrounds(false);
+      setPagesToCheck(null);
       setLyricsFile(null);
       setExtractedBgs([]);
       setJob(null);
@@ -221,6 +279,7 @@ export default function WorshipVideoPage() {
       setAnalyzedKey('');
       setPreviewSlides([]);
       setOccurrences([]);
+      forgetEdits();
       setEditMode(false);
       setError('');
       setWordDraftSignature(currentWordDraftSignature());
@@ -268,6 +327,7 @@ export default function WorshipVideoPage() {
         }
         const result = await extractYouTubeLyrics(youtubeUrl.trim());
         setLyrics(result.lyrics);
+        setPagesToCheck(null);
         if (result.title && !title) setTitle(result.title);
         setExtractedBgs([]);
         setUsePptBackgrounds(false);
@@ -284,7 +344,9 @@ export default function WorshipVideoPage() {
         return;
       }
       setLyrics(result.lyrics);
-      setError(pagesToCheckText(result, UI_TEXT[uiLanguage].ocr));
+      setPagesToCheck(result.plain_pages.length + result.empty_pages.length > 0
+        ? { plain_pages: result.plain_pages, empty_pages: result.empty_pages, count: result.slides }
+        : null);
       if (result.title && !title) setTitle(result.title);
       if (result.composer && !composer) setComposer(result.composer);
       if (result.backgrounds.length > 0) {
@@ -311,6 +373,31 @@ export default function WorshipVideoPage() {
   const hasFreshPreview = !!analysisId && analyzedKey === previewKey;
   const isPreviewStale = !!analysisId && !hasFreshPreview;
 
+  // A video opened from the Songs Library has its analysis, but not the slides
+  // that were shown for it.
+  const [editProblem, setEditProblem] = useState<'gone' | 'failed' | null>(null);
+  useEffect(() => {
+    if (!analysisId || analyzedKey) return;
+    const asked = analysisId;
+    getWorshipPlan(asked)
+      .then(({ plan }) => {
+        if (liveAnalysisRef.current !== asked) return;
+        const { slides, occurrences: found } = analyzedFromPlan(plan);
+        setPreviewSlides(slides);
+        setOccurrences(found);
+        setAnalyzedKey(previewKey);
+      })
+      .catch((err: ApiError) => {
+        if (liveAnalysisRef.current !== asked) return;
+        setEditProblem(err.response?.status === 404 ? 'gone' : 'failed');
+      });
+    // Only a page that has just opened can hold such a video.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  const whyNoEdit = !analysisId || editProblem === 'gone' ? t.editNeedsAnalysis
+    : editProblem === 'failed' ? t.editLoadFailed
+      : isPreviewStale && analyzedKey ? t.inputsChangedWarning : '';
+
   const runSheetAnalyzeForSlides = async (
     session: string,
     slideCount: number,
@@ -319,8 +406,8 @@ export default function WorshipVideoPage() {
     if (slideCount <= 0) return;
     setSheetAnalyzing(true);
     try {
-      const result = await analyzeSheet(session, slideCount, mode);
-      setSheetCrops(result.crops);
+      const result = await analyzeSheet(session, { count: slideCount }, mode);
+      setSheetCrops(result.crops.filter((crop) => crop !== null));
     } catch {
       setSheetCrops([]);
     } finally {
@@ -354,9 +441,12 @@ export default function WorshipVideoPage() {
         sheetUploadPromise,
       ]);
       setAnalysisId(result.analysis_id);
+      forgetEdits();
+      setEditorKey((key) => key + 1);
       setPreviewSlides(result.slides);
       setOccurrences(result.occurrences);
       setAnalyzedKey(previewKey);
+      setEditProblem(null);
       setEditMode(true);
       setJob(null);
       if (sheetUpload?.session_id) {
@@ -384,6 +474,7 @@ export default function WorshipVideoPage() {
       await deleteSheet(sheetSession).catch(() => {});
     }
     setSheetFile(f);
+    markUnsaved('worship-video');
     setSheetSession(null);
     setSheetCrops([]);
   };
@@ -412,6 +503,10 @@ export default function WorshipVideoPage() {
     setComposer('');
     setLanguage('auto');
     setLyrics('');
+    setPagesToCheck(null);
+    resetPadding();
+    writeLibraryEntry('worship-video', null);
+    clearEntryReplaced('worship-video');
     setSelectedBgIds([]);
     setLyricsSource('paste');
     setYoutubeUrl('');
@@ -430,10 +525,7 @@ export default function WorshipVideoPage() {
     setSheetSession(null);
     setSheetCrops([]);
     setBackgroundsExpanded(true);
-    if (analysisId) {
-      window.sessionStorage.removeItem(`worshipVideo.timingEdits.${analysisId}`);
-      window.sessionStorage.removeItem(`worshipVideo.bgOverrides.${analysisId}`);
-    }
+    forgetEdits();
 
     if (audioInputRef.current) audioInputRef.current.value = '';
     if (lyricsFileInputRef.current) lyricsFileInputRef.current.value = '';
@@ -525,7 +617,7 @@ export default function WorshipVideoPage() {
           ref={audioInputRef}
           type="file"
           accept=".mp3,.wav,.m4a,.flac,.ogg,audio/*"
-          onChange={(e) => setAudioFile(e.target.files?.[0] || null)}
+          onChange={(e) => { setAudioFile(e.target.files?.[0] || null); markUnsaved('worship-video'); }}
           className="hidden"
         />
         <div className="flex items-center gap-3">
@@ -672,7 +764,7 @@ export default function WorshipVideoPage() {
               ref={lyricsFileInputRef}
               type="file"
               accept={fileAccept}
-              onChange={(e) => setLyricsFile(e.target.files?.[0] || null)}
+              onChange={(e) => { setLyricsFile(e.target.files?.[0] || null); markUnsaved('worship-video'); }}
               className="hidden"
             />
             <button
@@ -725,9 +817,18 @@ export default function WorshipVideoPage() {
           {t.lyricsLabel}
           {lyricsSource !== 'paste' && ` ${t.lyricsLabelExtractNote}`}
         </label>
+        {pagesToCheck && (
+          <div role="status" className="mb-2 rounded-lg border border-amber-700/60 bg-amber-900/20 px-4 py-3 text-sm text-amber-200">
+            {pagesToCheckText(pagesToCheck, pagesToCheck.count, UI_TEXT[uiLanguage].ocr)}
+          </div>
+        )}
         <textarea
           value={lyrics}
-          onChange={(e) => setLyrics(e.target.value)}
+          onChange={(e) => {
+            setLyrics(e.target.value);
+            const kept = lyrics.split('\n').some((line) => line.trim() && e.target.value.includes(line.trim()));
+            if (!kept) setPagesToCheck(null);
+          }}
           placeholder={
             lyricsSource === 'paste'
               ? t.lyricsPlaceholderPaste
@@ -1222,7 +1323,8 @@ export default function WorshipVideoPage() {
             )}
             <button
               onClick={() => setEditMode((v) => !v)}
-              className="bg-amber-600 hover:bg-amber-700 text-white px-4 py-2 rounded-lg text-sm font-medium transition-colors"
+              disabled={!hasFreshPreview}
+              className="bg-amber-600 hover:bg-amber-700 disabled:opacity-50 text-white px-4 py-2 rounded-lg text-sm font-medium transition-colors"
             >
               {editMode ? t.closeEditor : t.editVideo}
             </button>
@@ -1233,13 +1335,23 @@ export default function WorshipVideoPage() {
               {t.newVideo}
             </button>
           </div>
+          {!hasFreshPreview && whyNoEdit && <p className="text-xs text-amber-400">{whyNoEdit}</p>}
         </div>
       )}
 
+      {hasFreshPreview && editMode && (
+        <LibraryEntryNote page="worship-video" song={{ title, lyrics }} />
+      )}
       {hasFreshPreview && editMode && analysisId && (
         <VideoEditor
-          key={analysisId}
+          key={editorKey}
           analysisId={analysisId}
+          timingEdits={timingEdits}
+          onTimingEditsChange={setTimingEdits}
+          storedTiming={storedTiming}
+          bgOverrides={bgOverrides}
+          onBgOverridesChange={setBgOverrides}
+          rendering={!!isRunning}
           title={title}
           titleEn={titleEn}
           collectionZh={collectionZh}
@@ -1261,7 +1373,7 @@ export default function WorshipVideoPage() {
           backgroundMotion={backgroundMotion}
           lyricLeadSeconds={lyricLeadSeconds}
           showEndSlide={showEndSlide}
-          paddingStyle={template.paddingStyle}
+          paddingStyle={paddingStyle}
           selectedBgIds={selectedBgIds}
           extractedBgFilenames={
             usePptBackgrounds && extractedBgs.length > 0
@@ -1277,6 +1389,7 @@ export default function WorshipVideoPage() {
                 }
               : undefined
           }
+          lyrics={lyrics}
           inputSnapshot={{
             title,
             titleEn,
@@ -1303,6 +1416,8 @@ export default function WorshipVideoPage() {
             extractedBgs,
             sheetSession,
             sheetCrops,
+            sheetMode,
+            paddingStyle,
           }}
           onRendered={(latest) => {
             setJob(latest);

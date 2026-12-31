@@ -21,6 +21,8 @@ import {
   type OllamaModels,
 } from '../api/client';
 import { refreshLLMStatus } from '../hooks/useActiveLLM';
+import { installedModel } from '../utils/modelNames';
+import { forgetPagePadding } from '../utils/pageSnapshot';
 
 type LLMLabels = typeof UI_TEXT['zh']['templates'];
 
@@ -63,6 +65,7 @@ export default function TemplatesPage() {
   // One-shot draft seeding — re-syncing on reader updates would stomp the
   // user's in-progress edits every time a sibling tab fires a storage event.
   const [templateDraft, setTemplateDraft] = useState<TemplateDefaults>(() => template);
+  const [backdropChosen, setBackdropChosen] = useState(false);
   const [llmDraft, setLLMDraft] = useState<LLMSettings>(() => llmSettings);
   const [status, setStatus] = useState<LLMStatusResponse | null>(null);
   const [ollama, setOllama] = useState<OllamaModels | null>(null);
@@ -86,6 +89,7 @@ export default function TemplatesPage() {
 
   const handleResetAll = () => {
     if (!window.confirm(t.resetConfirm)) return;
+    forgetPagePadding();
     resetTemplate();
     resetLLM();
     forgetCapabilities();
@@ -102,8 +106,16 @@ export default function TemplatesPage() {
 
       <TemplateDefaultsSection
         draft={templateDraft}
-        setField={setTpl}
-        onSave={() => saveTemplate(templateDraft)}
+        setField={(key, value) => {
+          setTpl(key, value);
+          // Also when it is the one in use: a reopened song can have the other one.
+          if (key === 'paddingStyle') setBackdropChosen(true);
+        }}
+        onSave={() => {
+          if (backdropChosen) forgetPagePadding();
+          setBackdropChosen(false);
+          saveTemplate(templateDraft);
+        }}
         labels={t}
       />
 
@@ -115,8 +127,9 @@ export default function TemplatesPage() {
         onRefreshOllama={refreshOllama}
         onSave={() => saveLLM(llmDraft)}
         onUseModel={(field, model) => {
-          setLLM(field, model);
-          saveLLM({ ...llmSettings, mode: 'local', [field]: model });
+          const next = { ...llmDraft, [field]: model };
+          setLLMDraft(next);
+          saveLLM(next);
         }}
         labels={t}
       />
@@ -247,7 +260,7 @@ function PaddingStylePicker({
   );
 }
 
-/** Choose an installed local model and save it in one step. */
+/** Choose an installed local model and save it with the other choices in one step. */
 type UseModel = (field: 'localTextModel' | 'localVisionModel', model: string) => void;
 
 function LLMSection({
@@ -427,13 +440,13 @@ function APIProviderPicker({
           label={labels.textProvider}
           value={draft.textProvider}
           options={textProviders}
-          onChange={(v) => onChange('textProvider', v)}
+          onChange={(v) => { onChange('textProvider', v); onChange('apiTextModel', ''); }}
         />
         <ProviderSelect
           label={labels.visionProvider}
           value={draft.visionProvider}
           options={visionProviders}
-          onChange={(v) => onChange('visionProvider', v)}
+          onChange={(v) => { onChange('visionProvider', v); onChange('apiVisionModel', ''); }}
         />
         <ModelField
           label={labels.textModel}
@@ -470,9 +483,9 @@ function LocalProviderPicker({
 }) {
   const textOptions = ollama?.available ? ollama.text : [];
   const visionOptions = ollama?.available ? ollama.vision : [];
-  const automaticLabel = (model: string | undefined) =>
+  const automaticLabel = (model: string | undefined, options: string[]) =>
     ollama?.available
-      ? labels.modelAutomatic(model && !textOptions.includes(model)
+      ? labels.modelAutomatic(model && !installedModel(options, model)
         ? `${model} (${labels.modelNotInstalled})` : model || '')
       : labels.modelPlaceholderDefault;
 
@@ -499,7 +512,7 @@ function LocalProviderPicker({
         </button>
       </div>
 
-      {ollama && !ollama.vision.includes(ollama.recommended) && (
+      {ollama && !installedModel(ollama.vision, ollama.recommended) && (
         <p className="text-xs text-slate-400">
           {labels.modelRecommended}{' '}
           <code className="text-slate-200 select-all">ollama pull {ollama.recommended}</code>
@@ -511,7 +524,7 @@ function LocalProviderPicker({
           label={labels.textModel}
           value={draft.localTextModel}
           options={textOptions}
-          placeholder={automaticLabel(ollama?.automatic.text)}
+          placeholder={automaticLabel(ollama?.automatic.text, textOptions)}
           missingLabel={ollama?.available ? labels.modelNotInstalled : undefined}
           onChange={(v) => onChange('localTextModel', v)}
         />
@@ -519,7 +532,7 @@ function LocalProviderPicker({
           label={labels.visionModel}
           value={draft.localVisionModel}
           options={visionOptions}
-          placeholder={automaticLabel(ollama?.automatic.vision)}
+          placeholder={automaticLabel(ollama?.automatic.vision, visionOptions)}
           missingLabel={ollama?.available ? labels.modelNotInstalled : undefined}
           onChange={(v) => onChange('localVisionModel', v)}
         />
@@ -701,12 +714,13 @@ function ModelDropdown({
   // If the currently stored value isn't in the detected list, still render
   // it as an option so the select reflects the user's choice even when the
   // Ollama daemon is off or the model was uninstalled.
-  const effective = value && !options.includes(value) ? [value, ...options] : options;
+  const shown = installedModel(options, value) ?? value;
+  const effective = shown && !options.includes(shown) ? [shown, ...options] : options;
   return (
     <div>
       <label className="text-xs text-slate-400">{label}</label>
       <select
-        value={value}
+        value={shown}
         onChange={(e) => onChange(e.target.value)}
         className="bg-slate-800 border border-slate-600 rounded px-3 py-1.5 text-white text-sm w-full focus:outline-none focus:ring-2 focus:ring-gold-500"
       >

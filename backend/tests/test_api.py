@@ -233,3 +233,21 @@ def test_generate_ppt_with_background_selection():
 def test_download_nonexistent_file():
     r = client.get("/api/ppt/download/nonexistent_file.pptx")
     assert r.status_code == 404
+
+
+@pytest.mark.parametrize("line, rows", [
+    # English words and numbers stay whole.
+    ("我爱 The blue cabin", ["我爱 The", "blue cabin"]),
+    ("耶稣 Hallelujah-forever", ["耶稣", "Hallelujah-forever"]),
+    ("你是我的Hallelujah", ["你是我的", "Hallelujah"]),
+    ("一共有10,000个理由来赞美", ["一共有10,000", "个理由来赞美"]),
+    # Chinese breaks after its punctuation, or near the middle.
+    ("奇异恩典何等甘甜我罪已得赦免", ["奇异恩典何等甘", "甜我罪已得赦免"]),
+    ("奇异恩典何等甘甜，我罪已得赦", ["奇异恩典何等甘甜，", "我罪已得赦"]),
+    # No row starts with a closing mark or ends with an opening one.
+    ("他对我说话的时「你要刚强壮胆」", ["他对我说话的时", "「你要刚强壮胆」"]),
+])
+def test_long_rows_break_between_words(line, rows):
+    from app.services.lyrics_service import _enforce_max_width
+
+    assert _enforce_max_width(line, 9) == rows

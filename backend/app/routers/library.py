@@ -16,7 +16,7 @@ from fastapi import APIRouter, HTTPException, Query
 from app.config import settings
 from app.optional import require
 from app.paths import file_inside
-from app.services import library_service
+from app.services import background_service, library_service
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -44,6 +44,10 @@ def get_library_item(item_id: int):
     item = library_service.get_item(item_id)
     if not item:
         raise HTTPException(status_code=404, detail="Not found")
+
+    snapshot = item.get("input_snapshot") or {}
+    if isinstance(snapshot.get("selectedBgIds"), list):
+        snapshot["selectedBgIds"] = background_service.current_ids(snapshot["selectedBgIds"])
 
     # Flag freshness so the frontend can gray out the Download button when the
     # output file has been manually removed, or disable the editor when the

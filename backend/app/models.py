@@ -145,11 +145,20 @@ class PPTGenerateRequest(BaseModel):
     # is an opaque JSON blob of the form fields the page wants to rehydrate.
     source_page: str | None = None
     input_snapshot: dict | None = None
+    # The library entry this song was saved as before, to update it.
+    library_id: int | None = None
+    # The version (created_at) of that entry when the page opened it. When the
+    # row was changed meanwhile the update does not apply and a new entry is
+    # added, so two windows editing one song cannot lose a version.
+    expected_updated_at: str | None = None
 
 
 class PPTGenerateResponse(BaseModel):
     filename: str
     slides_preview: list[dict]  # [{text, background_url}] for frontend preview
+    library_id: int | None = None  # the entry in the Songs Library, if there is one
+    # The version of that entry, so the page can update it again later.
+    library_created_at: str | None = None
 
 
 class BackgroundInfo(BaseModel):

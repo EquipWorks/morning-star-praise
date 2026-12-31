@@ -11,15 +11,14 @@ import {
 import { useUILanguage } from '../hooks/useLanguage';
 import { usePersistedState } from '../hooks/usePersistedState';
 import { hasStoredFile } from '../hooks/usePersistedFile';
+import { wouldLoseWork } from '../utils/pageSnapshot';
 import ClearCurrentButton from '../components/shared/ClearCurrentButton';
 import {
   clearWordLyricsDraft,
   saveWordLyricsDraft,
   sendToSlides,
   sendToVideo,
-  slidesDraftExists,
-  videoDraftExists,
-  VIDEO_SCORE_FILE,
+  VIDEO_WORDS_FILES,
 } from '../utils/wordLyricsHandoff';
 
 const MAX_BYTES = 10 * 1024 * 1024;
@@ -76,8 +75,9 @@ const TEXT = {
     downloading: '正在生成…',
     sendSlides: '发送到幻灯片',
     sendVideo: '发送到视频',
-    overwriteSlides: '幻灯片页已有标题、歌词或乐谱。要用当前歌曲替换吗？',
-    overwriteVideo: '视频页已有标题、歌词或乐谱。要用当前歌曲替换吗？',
+    overwriteSlides: '幻灯片页已有还没保存的内容（标题、歌词、作者或乐谱）。要用当前歌曲替换吗？',
+    overwriteVideo: '视频页已有还没保存的内容（标题、歌词、作者、乐谱或录音）。要用当前歌曲替换吗？',
+    storageFull: '浏览器的存储空间不够，这首诗歌没有送过去。那个页面原来的内容还在。请先清除其他页面的内容，再试一次。',
     invalidType: '请选择 .docx 文件。',
     tooLarge: 'DOCX 不能超过 10 MB。',
     importFailed: '无法读取这个 DOCX。',
@@ -142,8 +142,9 @@ const TEXT = {
     downloading: 'Generating…',
     sendSlides: 'Send to Slides',
     sendVideo: 'Send to Video',
-    overwriteSlides: 'Slides already has a title, lyrics or a score. Replace them with this song?',
-    overwriteVideo: 'Video already has a title, lyrics or a score. Replace them with this song?',
+    overwriteSlides: 'Slides has content that is not saved: a title, lyrics, an author or a score. Replace it with this song?',
+    overwriteVideo: 'Video has content that is not saved: a title, lyrics, an author, a score or a recording. Replace it with this song?',
+    storageFull: 'The browser has too little storage left, so this song was not sent. That page still has its earlier content. Clear the content of another page, then try again.',
     invalidType: 'Please choose a .docx file.',
     tooLarge: 'The DOCX must be 10 MB or smaller.',
     importFailed: 'Could not read this DOCX.',
@@ -264,15 +265,21 @@ export default function WordLyricsPage() {
       clearWordLyricsDraft();
       return;
     }
-    saveWordLyricsDraft({
-      title: result.title_zh,
-      titleEn: result.title_en,
-      collectionZh: result.collection_zh,
-      collectionEn: result.collection_en,
-      primaryLyrics: formatted.primary,
-      secondaryLyrics: formatted.secondary,
-      combinedLyrics: formatted.combined,
-    });
+    try {
+      saveWordLyricsDraft({
+        title: result.title_zh,
+        titleEn: result.title_en,
+        collectionZh: result.collection_zh,
+        collectionEn: result.collection_en,
+        primaryLyrics: formatted.primary,
+        secondaryLyrics: formatted.secondary,
+        combinedLyrics: formatted.combined,
+      });
+    } catch {
+      // The browser's storage is full. The song before must not fill the other
+      // pages; sending this one says what to do.
+      clearWordLyricsDraft();
+    }
   }, [result, formatted]);
 
   const handleClearCurrentContent = () => {
@@ -509,33 +516,38 @@ export default function WordLyricsPage() {
     }
   };
 
-  const handleSendSlides = () => {
+  /** Ask before work is lost, and say so when the browser has no room for the song. */
+  const sendTo = async (page: 'lyrics' | 'worship-video', send: (song: DocxLyricsImport) => void | Promise<void>) => {
     if (!result || blockingMessages.length > 0 || reviewBlocked) return;
-    if (slidesDraftExists() && !window.confirm(t.overwriteSlides)) return;
-    sendToSlides({
-      title: result.title_zh,
-      titleEn: result.title_en,
-      collectionZh: result.collection_zh,
-      collectionEn: result.collection_en,
-      primaryLyrics: formatted.primary,
-      secondaryLyrics: formatted.secondary,
-    });
-    navigate('/slides');
+    // A recording can be chosen first: with no song on the page, it stays there.
+    const asks = await wouldLoseWork(page, window.sessionStorage, () => hasStoredFile(
+      page === 'worship-video' ? VIDEO_WORDS_FILES : []));
+    if (asks && !window.confirm(page === 'lyrics' ? t.overwriteSlides : t.overwriteVideo)) return;
+    try {
+      await send(result);
+    } catch {
+      setError(t.storageFull);
+      return;
+    }
+    navigate(page === 'lyrics' ? '/slides' : '/worship-video');
   };
 
-  const handleSendVideo = async () => {
-    if (!result || blockingMessages.length > 0 || reviewBlocked) return;
-    if ((videoDraftExists() || await hasStoredFile([VIDEO_SCORE_FILE]))
-      && !window.confirm(t.overwriteVideo)) return;
-    await sendToVideo({
-      title: result.title_zh,
-      titleEn: result.title_en,
-      collectionZh: result.collection_zh,
-      collectionEn: result.collection_en,
-      combinedLyrics: formatted.combined,
-    });
-    navigate('/worship-video');
-  };
+  const handleSendSlides = () => sendTo('lyrics', (song) => sendToSlides({
+    title: song.title_zh,
+    titleEn: song.title_en,
+    collectionZh: song.collection_zh,
+    collectionEn: song.collection_en,
+    primaryLyrics: formatted.primary,
+    secondaryLyrics: formatted.secondary,
+  }));
+
+  const handleSendVideo = () => sendTo('worship-video', (song) => sendToVideo({
+    title: song.title_zh,
+    titleEn: song.title_en,
+    collectionZh: song.collection_zh,
+    collectionEn: song.collection_en,
+    combinedLyrics: formatted.combined,
+  }));
 
   const actionDisabled = !result || blockingMessages.length > 0 || reviewBlocked;
 

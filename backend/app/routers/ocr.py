@@ -22,6 +22,7 @@ MAX_SIZE_BYTES = settings.MAX_UPLOAD_SIZE_MB * 1024 * 1024
 class Verse(BaseModel):
     number: int
     lines: list[str]
+    page: int = 1  # of the score, for the picture that belongs to the verse
 
 
 class StructuredLyrics(BaseModel):
@@ -33,6 +34,8 @@ class OcrResponse(BaseModel):
     language: str
     pages: int
     structured: StructuredLyrics | None = None
+    # Without verses: the text of each page, in order.
+    page_lyrics: list[str] = []
     # For a person to check: pages whose lyrics the model did not sort into
     # verses, and pages where no lyrics were found.
     plain_pages: list[int] = []

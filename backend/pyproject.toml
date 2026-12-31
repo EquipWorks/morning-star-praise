@@ -1,6 +1,6 @@
 [project]
 name = "morning-star-praise"
-version = "0.3.0"
+version = "0.4.0"
 description = "Bilingual worship slides and synchronized lyric videos, on your own computer"
 license = "GPL-3.0-or-later"
 requires-python = ">=3.13,<3.15"

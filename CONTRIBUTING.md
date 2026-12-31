@@ -72,6 +72,7 @@ The architectural notes in [CLAUDE.md](./CLAUDE.md) cover the trickier corners (
 ### Frontend (`frontend/`)
 
 - Run `npm run lint`, `npx tsc --noEmit` and `npm test` before opening a PR. All must pass. `npm test` needs Node.js 22.18 or newer.
+- `npm run test:e2e` opens the built pages in a browser, with a stand-in for the AI and the database (`e2e/server.py`). Run `npx playwright install chromium` once before.
 - New UI strings go in `UI_TEXT` (`hooks/useLanguage.ts`) with **both `zh` and `en` keys in the same commit** — there is no fallback. A PR that adds `zh` only (or `en` only) will be asked to fill in the other.
 - For form inputs that should survive tab switches within a session, use `usePersistedState` (sessionStorage) instead of plain `useState`.
 - For background-related UI grids: lazy-pause off-screen videos using the `LazyVideoTile` pattern (`BackgroundPicker.tsx`). Don't autoplay 30+ videos.
