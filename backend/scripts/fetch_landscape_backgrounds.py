@@ -24,14 +24,14 @@ import urllib.request
 from io import BytesIO
 from pathlib import Path
 
-from PIL import Image
-
 BACKEND_ROOT = Path(__file__).resolve().parent.parent
 if str(BACKEND_ROOT) not in sys.path:
     sys.path.insert(0, str(BACKEND_ROOT))
 
-from app.config import settings  # noqa: E402
+from app.config import settings  # noqa: E402  # first: explains a too old Python
 from app.services.background_service import load_metadata, save_metadata  # noqa: E402
+
+from PIL import Image  # noqa: E402
 
 API_URL = "https://commons.wikimedia.org/w/api.php"
 USER_AGENT = "PPT-Maker-Local/1.0 (https://github.com/anthropics/claude-code)"

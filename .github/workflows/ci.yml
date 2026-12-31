@@ -20,18 +20,20 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # What most people install, on the systems they use, with the Python
-          # that uv gives them (backend/.python-version).
+          # What most people install, on the systems they use. No Python is named
+          # here, so these jobs notice a wrong backend/.python-version.
           - { os: ubuntu-latest, python: "3.14", install: slides only, extras: "" }
           - { os: windows-latest, python: "3.14", install: slides only, extras: "" }
           - { os: macos-latest, python: "3.14", install: slides only, extras: "" }
           - { os: ubuntu-latest, python: "3.14", install: everything, extras: "--extra all" }
+          - { os: windows-latest, python: "3.14", install: everything, extras: "--extra all" }
+          - { os: macos-latest, python: "3.14", install: everything, extras: "--extra all" }
           # The oldest supported Python.
           - { os: ubuntu-latest, python: "3.13", install: everything, extras: "--extra all" }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     env:
-      UV_PYTHON: ${{ matrix.python }}
+      UV_PYTHON: ${{ matrix.extras && matrix.python || '' }}
     defaults:
       run:
         working-directory: backend
@@ -41,7 +43,11 @@ jobs:
           persist-credentials: false
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       - run: uv sync --locked ${{ matrix.extras }}
-      - run: uv run --no-sync python --version
+      - name: Check the Python version
+        run: uv run --no-sync python -c "import sys; print(sys.version); sys.exit('%d.%d' % sys.version_info[:2] != '${{ matrix.python }}')"
+      - name: Check that every part is there, because tests skip a missing one
+        if: matrix.extras
+        run: uv run --no-sync python -c "import sys; from app.optional import EXTRAS, is_installed; sys.exit(', '.join(e for e in EXTRAS if not is_installed(e)) or None)"
       # The "network" test reads live YouTube captions and depends on YouTube.
       - run: uv run --no-sync pytest -q -m "not network"
 
@@ -55,7 +61,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 22
+          node-version: 22.18.0 # the oldest that runs "npm test"
           cache: npm
           cache-dependency-path: |
             frontend/package-lock.json
@@ -76,3 +82,23 @@ jobs:
         working-directory: frontend
       - run: npm run build
         working-directory: frontend
+
+  oldest-node:
+    name: Build the pages and the video with the oldest Node.js
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22.12.0 # MIN_NODE in backend/app/optional.py
+          cache: npm
+          cache-dependency-path: |
+            frontend/package-lock.json
+            remotion/package-lock.json
+      - run: npm ci --prefix frontend
+      - run: npm run bundle --prefix frontend
+      - run: npm ci --prefix remotion
+      - run: npm run build --prefix remotion

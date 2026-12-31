@@ -214,6 +214,24 @@ print_agent_status() {
   fi
 }
 
+# After an update without the new steps, launchd starts the backend again every few
+# seconds, and the reason is only in the log.
+explain_backend() {
+  local reason
+  if [[ ! -x "$PYTHON_BIN" ]]; then
+    reason="backend/.venv not found."
+  elif reason="$(cd "$BACKEND_DIR" && "$PYTHON_BIN" -c "import app.main" 2>&1)"; then
+    return
+  fi
+  echo
+  echo "The backend cannot start:"
+  echo "$reason" | tail -n 12
+  echo
+  echo "For this service, run in the project folder: uv sync --project backend"
+  echo "If you use videos or other optional parts, add them again: see \"Updating\" in README.md."
+  echo "Then run: $0 restart"
+}
+
 status_services() {
   print_agent_status "$BACKEND_LABEL" "Backend"
   print_agent_status "$FRONTEND_LABEL" "Frontend"
@@ -222,6 +240,7 @@ status_services() {
     echo "Backend HTTP: healthy"
   else
     echo "Backend HTTP: unavailable"
+    explain_backend
   fi
   if curl -fsS --max-time 3 http://127.0.0.1:5173/ >/dev/null 2>&1; then
     echo "Frontend HTTP: healthy"

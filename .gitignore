@@ -19,6 +19,9 @@ venv/
 node_modules/
 frontend/dist/
 remotion/out/
+
+# scripts/build_release.py
+/release/
 *.tsbuildinfo
 
 # Runtime output (generated videos / PPTs / uploads / extracted bgs)

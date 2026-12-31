@@ -36,6 +36,10 @@ export default defineConfig({
     },
     dedupe: ['react', 'react-dom', 'remotion'],
   },
+  build: {
+    // The pages contain code of these packages, whose licenses ask for their notices.
+    license: { fileName: 'third-party-licenses.md' },
+  },
   server: {
     fs: {
       allow: [path.resolve(__dirname), REMOTION_DIR],
