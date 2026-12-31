@@ -330,8 +330,10 @@ export default function OcrPage() {
 
   const handleReparse = async () => {
     if (!lyrics.trim()) return;
-    // Without the score, the page splits the text by the limits chosen below.
-    await layOut(sheetSession ? currentScore() : { verses: null, pageTexts: [{ text: withoutLabels(lyrics) }] }, language)
+    // Split by the music only when rows of staff were really found. Without
+    // them the page joins the text by the line limit chosen below, like the
+    // lyrics page does — it must not cut one line per slide.
+    await layOut(rows ? currentScore() : { verses: null, pageTexts: [{ text: withoutLabels(lyrics) }] }, language)
       .catch(() => setError('Failed to parse lyrics'));
   };
 

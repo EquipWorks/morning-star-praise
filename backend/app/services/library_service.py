@@ -42,11 +42,18 @@ def record_item(
     analysis_id: str | None,
     input_snapshot: dict[str, Any],
     item_id: int | None = None,
+    expected_updated_at: str | None = None,
 ) -> int | None:
     """Update the row ``item_id``, or insert a new one if none is named or it
     was deleted meanwhile. Returns the row id, or None if the DB is unavailable
     (so the caller can ignore failure without 500'ing the user's generation
-    request)."""
+    request).
+
+    ``expected_updated_at`` is the version (``created_at``) of the entry the
+    caller saw when it opened the song. The check happens in the same database
+    step as the update: when the row was changed meanwhile — by another window,
+    say — the update does not apply and a new row is added instead, so no
+    version is silently lost."""
     if not _db_available():
         return None
     try:
@@ -63,15 +70,20 @@ def record_item(
         )
         with get_db() as conn:
             if item_id is not None:
+                where = "item_type = %s AND source_page = %s AND id = %s"
+                params: tuple[Any, ...] = (*values, item_id)
+                if expected_updated_at is not None:
+                    where += " AND created_at = %s::timestamp"
+                    params += (expected_updated_at,)
                 row = conn.execute(
-                    """
+                    f"""
                     UPDATE ppt_library
                     SET title = %s, language = %s, filename = %s, analysis_id = %s,
                         input_snapshot = %s::jsonb, created_at = CURRENT_TIMESTAMP
-                    WHERE item_type = %s AND source_page = %s AND id = %s
+                    WHERE {where}
                     RETURNING id
                     """,
-                    (*values, item_id),
+                    params,
                 ).fetchone()
                 if row:
                     return int(row["id"])
@@ -88,6 +100,21 @@ def record_item(
     except Exception as e:
         logger.warning("library record_item failed: %s", e)
         return None
+
+
+def analysis_is_saved(analysis_id: str) -> bool:
+    """Whether a Songs Library entry still points at this analysis. Raises when
+    a database is configured but cannot be read — 'unknown' must not look like
+    'nothing references it' to a caller about to duplicate the analysis."""
+    if not _db_available():
+        return False
+    from app.database import get_db
+
+    with get_db() as conn:
+        row = conn.execute(
+            "SELECT 1 FROM ppt_library WHERE analysis_id = %s LIMIT 1", (analysis_id,)
+        ).fetchone()
+        return row is not None
 
 
 def list_items(

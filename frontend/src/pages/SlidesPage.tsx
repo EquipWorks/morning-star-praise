@@ -13,7 +13,6 @@ import {
   generatePPT,
   getDownloadUrl,
   convertChinese,
-  saveSong,
   translateLyrics,
   uploadSheet,
   analyzeSheet,
@@ -27,7 +26,7 @@ import { usePersistedState } from '../hooks/usePersistedState';
 import { useTemplateDefaults } from '../hooks/useTemplateDefaults';
 import { useUsageTracker } from '../hooks/useUsageTracker';
 import type { SlideData } from '../types';
-import { rememberConverted, writeLibraryEntry } from '../utils/pageSnapshot';
+import { readLibraryEntry, rememberConverted, writeLibraryEntry } from '../utils/pageSnapshot';
 import {
   consumeSlidesHandoff,
   currentWordDraftSignature,
@@ -200,11 +199,25 @@ export default function SlidesPage() {
   const handleSheetUpload = async (file: File) => {
     setSheetError('');
     setSheetUploading(true);
+    // The song the page holds while this runs. If the person leaves, clears
+    // or changes the song meanwhile, a late result must not generate by
+    // itself for whatever the page holds then: it is dropped, and the
+    // session it would have used is removed.
+    const opened = JSON.stringify(readLibraryEntry('lyrics'));
+    const sameSong = () => JSON.stringify(readLibraryEntry('lyrics')) === opened;
+    // Navigating away changes the URL at once; the router commits the
+    // unmount later (it wraps navigations in a transition), so a late
+    // result trusts the URL to know it has nowhere to show.
+    const onPage = () => window.location.pathname === '/slides';
     try {
       if (sheetSession) {
         await deleteSheet(sheetSession).catch(() => {});
       }
       const uploaded = await uploadSheet(file);
+      if (!onPage() || !sameSong()) {
+        await deleteSheet(uploaded.session_id).catch(() => {});
+        return;
+      }
       setSheetSession(uploaded.session_id);
       setSheetFilename(uploaded.filename);
       setSheetCrops([]);
@@ -212,6 +225,10 @@ export default function SlidesPage() {
       setSheetAnalyzing(true);
       try {
         const result = await analyzeSheet(uploaded.session_id, { count: chunkCount });
+        if (!onPage() || !sameSong()) {
+          await deleteSheet(uploaded.session_id).catch(() => {});
+          return;
+        }
         const crops = result.crops.filter((crop) => crop !== null);
         setSheetCrops(crops);
         // If a PPT was already generated, re-run generation so the new PPT
@@ -331,19 +348,18 @@ export default function SlidesPage() {
   };
 
   const handleGenerate = async () => {
+    // Generate works on the lyrics that are on the screen now, even when the
+    // page has not parsed them yet: opening a song from the library, editing
+    // a line and pressing Generate at once must not be refused.
     if (!title.trim()) {
       setError(tl.errorNeedTitle);
       return;
     }
-    if (slides.length === 0) {
-      setError(tl.errorNeedParse);
-      return;
-    }
-
     setLoading(true);
     setError('');
     try {
-      await makeSlides(lyrics, slides);
+      const primaryText = await lyricsInScript();
+      await makeSlides(primaryText, await parse(primaryText));
     } catch {
       setError(tl.errorGenerate);
     } finally {
@@ -352,6 +368,12 @@ export default function SlidesPage() {
   };
 
   const handleRegenerate = async (sheet?: Score) => {
+    // The song name goes on every slide; without one there is nothing to
+    // generate, the same guard the Generate button has.
+    if (!title.trim()) {
+      setError(tl.errorNeedTitle);
+      return;
+    }
     setLoading(true);
     setError('');
     try {
@@ -660,7 +682,7 @@ export default function SlidesPage() {
           ) : (
             <button
               onClick={() => handleRegenerate()}
-              disabled={!lyrics.trim() || loading}
+              disabled={!lyrics.trim() || !title.trim() || loading}
               className="bg-amber-600 hover:bg-amber-700 disabled:opacity-50 text-white px-4 py-1.5 rounded-lg text-sm font-medium transition-colors"
             >
               {loading ? tl.regenerating : tl.regenerateSlides}
@@ -816,20 +838,7 @@ export default function SlidesPage() {
             lineSpacingMultiplier={lineSpacing ?? undefined}
             language={language}
           />
-          <div className="flex items-center justify-between">
-            <button
-              onClick={async () => {
-                try {
-                  await saveSong(title, lyrics, language, 'text');
-                  alert(tl.savedToast);
-                } catch {
-                  // Saving is optional; keep the generated deck available on failure.
-                }
-              }}
-              className="text-sm text-slate-400 hover:text-gold-400 transition-colors"
-            >
-              {tl.saveToLibrary}
-            </button>
+          <div className="flex items-center justify-end">
             <UsageBadge usage={usage} />
           </div>
         </>

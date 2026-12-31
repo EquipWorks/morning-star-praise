@@ -16,7 +16,7 @@ type PrivacyContent = {
 
 const PRIVACY_EN: PrivacyContent = {
   title: 'Privacy Policy',
-  lastUpdated: 'Last updated: December 30, 2026',
+  lastUpdated: 'Last updated: December 31, 2026',
   sections: [
     {
       heading: '1. Where Your Content Is',
@@ -43,7 +43,7 @@ const PRIVACY_EN: PrivacyContent = {
             <strong className="text-white">Making slides and videos</strong> — Your content is used to make PowerPoint files and videos, to translate lyrics, and to read scores and pictures.
           </li>
           <li>
-            <strong className="text-white">Songs Library</strong> — If the person who set up the app connected a PostgreSQL database, every finished file is listed there with the lyrics and settings it was made from, so that you can reopen it. Without a database there is no Songs Library.
+            <strong className="text-white">Songs Library</strong> — If the person who set up the app connected a PostgreSQL database, every finished file is listed there with the lyrics and settings it was made from, so that you can reopen it. Without a database there is no Songs Library. That database can be on another computer: the entries, and the lyrics and settings recorded in them, then live on that computer rather than this one.
           </li>
         </ul>
       ),
@@ -84,7 +84,7 @@ const PRIVACY_EN: PrivacyContent = {
               <strong className="text-white">Uploaded scores and pictures</strong> — Deleted when they are more than one week old, unless a song in the Songs Library needs them. All of them are kept while there is a recording that was not cleared (see below). Files left by an interrupted task are deleted after one hour.
             </li>
             <li>
-              <strong className="text-white">Recordings</strong> — Analyzing a recording keeps a copy of it. “Clear current content” on the video page deletes that copy and the video made from it, unless the video is in the Songs Library. Copies from earlier analyses or from a closed tab stay until someone deletes the files on the computer.
+              <strong className="text-white">Recordings</strong> — Analyzing a recording keeps a copy of it. “Clear current content” on the video page deletes that copy and the video made from it, unless the video is in the Songs Library. Copies from earlier analyses or from a closed tab stay until someone deletes the files on the computer: analyzing again without clearing first keeps the previous recording.
             </li>
             <li>
               <strong className="text-white">Backgrounds you add, and slides made by an AI agent</strong> — Kept until someone deletes the files on the computer.
@@ -96,6 +96,9 @@ const PRIVACY_EN: PrivacyContent = {
               <strong className="text-white">In the browser</strong> — “Clear current content” empties a page. What you typed is gone when you close the tab. Files you chose and your settings stay until you clear them or the data of this site in your browser.
             </li>
           </ul>
+          <p>
+            After you update an entry in the Songs Library, its previous files are no longer listed there and may be cleaned up at a later start.
+          </p>
         </>
       ),
     },
@@ -141,7 +144,7 @@ const PRIVACY_EN: PrivacyContent = {
 
 const PRIVACY_ZH: PrivacyContent = {
   title: '隐私政策',
-  lastUpdated: '最后更新：2026 年 12 月 30 日',
+  lastUpdated: '最后更新：2026 年 12 月 31 日',
   sections: [
     {
       heading: '1. 您的内容在哪里',
@@ -166,7 +169,7 @@ const PRIVACY_ZH: PrivacyContent = {
             <strong className="text-white">制作幻灯片和视频</strong> — 用您的内容生成 PowerPoint 文件和视频、翻译歌词、识别乐谱和图片。
           </li>
           <li>
-            <strong className="text-white">诗歌库</strong> — 如果安装者连接了 PostgreSQL 数据库，每个做好的文件都会连同所用的歌词和设置记录在里面，方便您重新打开。没有数据库就没有诗歌库。
+            <strong className="text-white">诗歌库</strong> — 如果安装者连接了 PostgreSQL 数据库，每个做好的文件都会连同所用的歌词和设置记录在里面，方便您重新打开。没有数据库就没有诗歌库。这个数据库可以放在另一台电脑上：那时记录（以及其中保存的歌词和设置）就在那台电脑上，而不在这台电脑上。
           </li>
         </ul>
       ),
@@ -207,7 +210,7 @@ const PRIVACY_ZH: PrivacyContent = {
               <strong className="text-white">上传的乐谱和图片</strong> — 超过一周就会删除，除非诗歌库里的诗歌还需要它们。只要还有没清除的录音（见下一条），这些文件就全部保留。任务中断时留下的文件，超过一小时就会删除。
             </li>
             <li>
-              <strong className="text-white">录音</strong> — 分析录音时会保存一份副本。在视频页点击“清除当前内容”，会删除这份副本和用它制作的视频，除非视频在诗歌库里。以前分析留下的副本，或关闭标签页后留下的副本，会一直保留，直到有人在电脑上删除这些文件。
+              <strong className="text-white">录音</strong> — 分析录音时会保存一份副本。在视频页点击“清除当前内容”，会删除这份副本和用它制作的视频，除非视频在诗歌库里。以前分析留下的副本，或关闭标签页后留下的副本，会一直保留，直到有人在电脑上删除这些文件：没有点击“清除当前内容”就重新分析，之前的录音会保留。
             </li>
             <li>
               <strong className="text-white">您添加的背景，以及 AI 代理制作的幻灯片</strong> — 一直保留，直到有人在电脑上删除这些文件。
@@ -219,6 +222,9 @@ const PRIVACY_ZH: PrivacyContent = {
               <strong className="text-white">浏览器里的内容</strong> — “清除当前内容”会清空一个页面。关闭标签页后，您输入的文字就没有了。选择的文件和设置会一直保留，直到您清除它们，或在浏览器里清除本网站的数据。
             </li>
           </ul>
+          <p>
+            您更新诗歌库里的一条记录后，它之前的文件不再列在诗歌库里，并可能在以后启动时被清理。
+          </p>
         </>
       ),
     },

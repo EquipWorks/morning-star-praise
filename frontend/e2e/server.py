@@ -83,15 +83,26 @@ def _read_score(content: list[dict]) -> str:
 
 
 def _draw_score(*args, **kwargs) -> list:
+    """Stands in for poppler: the staff lines of each page, drawn the way a
+    real scan looks — uneven spacing, lines that wander a little, margins
+    that differ from system to system — and still crisp for the line
+    detector. The seed keeps every test run the same score."""
+    import random
+
     from PIL import Image, ImageDraw
 
+    rng = random.Random(20261231)
     pages = []
     for width in SCORE:
         page = Image.new("RGB", (width, 1400), "white")
         draw = ImageDraw.Draw(page)
         for top in (200, 700):
+            top += rng.randint(-20, 20)
+            margin = rng.randint(60, 83)
+            spacing = rng.randint(11, 14)
             for line in range(5):
-                draw.line([(60, top + line * 12), (width - 60, top + line * 12)], fill="black", width=2)
+                y = top + line * spacing + rng.randint(-1, 1)
+                draw.line([(margin, y), (width - margin, y)], fill="black", width=2)
         pages.append(page)
     return pages
 
@@ -120,6 +131,44 @@ def _silent_wav(seconds: float = 2.0, rate: int = 8000) -> bytes:
     return buf.getvalue()
 
 
+# Titles whose render must fail, fed by /e2e/fail-render: the browser tests
+# check what a failed render leaves behind.
+_FAIL_TITLES: set[str] = set()
+# Titles whose render waits, fed by /e2e/hold-render: a real render takes
+# minutes, and the tests change things on the page meanwhile.
+_HELD: dict[str, threading.Event] = {}
+# The backgrounds of the last render of a title: the title page, then each slide.
+_BACKGROUNDS: dict[str, list[str | None]] = {}
+
+
+def _standin_render(**kwargs):
+    """Stands in for the video renderer, which needs FFmpeg and Remotion: a
+    tiny MP4 and the real subtitles, named the way the renderer names them, so
+    the browser tests exercise the timing pipeline — job, stored plan, second
+    version — without rendering anything."""
+    from app.services import video_service
+
+    title = kwargs.get("title") or ""
+    if title in _HELD:
+        _HELD[title].wait(timeout=60)
+    if title in _FAIL_TITLES:
+        raise RuntimeError(f"the render of {title} was asked to fail")
+    _BACKGROUNDS[title] = [path and path.name for path in kwargs["background_paths"]]
+    output_dir = kwargs["output_dir"]
+    video_path, srt_path = video_service._unique_output_paths(
+        output_dir, video_service._sanitize_stem(kwargs.get("output_stem") or ""))
+    video_path.write_bytes(b"\x00\x00\x00\x18ftypisomiso2mp41")
+    plan = kwargs.get("plan")
+    if plan is not None:
+        video_service.write_srt(plan.timed, srt_path)
+    else:
+        srt_path.write_text("", encoding="utf-8")
+    on_progress = kwargs.get("on_progress")
+    if on_progress:
+        on_progress("Done", 100)
+    return video_path, srt_path
+
+
 class Library:
     """Runs the app's PostgreSQL statements in SQLite."""
 
@@ -131,7 +180,7 @@ class Library:
 
     def execute(self, query: str, values=()):
         query = query.replace("SERIAL PRIMARY KEY", "INTEGER PRIMARY KEY").replace("%s", "?")
-        return self.db.execute(re.sub("ILIKE", "LIKE", query.replace("::jsonb", "")), values)
+        return self.db.execute(re.sub("ILIKE", "LIKE", query.replace("::jsonb", "").replace("::timestamp", "")), values)
 
     @contextmanager
     def get_db(self):
@@ -139,7 +188,28 @@ class Library:
             yield self
 
 
+def _remove_stale_run_dirs() -> None:
+    """A run that crashed cannot clean up after itself. Remove the temporary
+    folders of earlier runs — the ones this file made, told apart by their
+    prefix — that are older than a day. Nothing else is touched."""
+    import shutil
+    import time
+
+    cutoff = time.time() - 86_400
+    try:
+        stale = Path(tempfile.gettempdir()).glob("msp-e2e-*")
+    except OSError:
+        return
+    for old in stale:
+        try:
+            if old.is_dir() and old.stat().st_mtime < cutoff:
+                shutil.rmtree(old, ignore_errors=True)
+        except OSError:
+            pass
+
+
 def main() -> None:
+    _remove_stale_run_dirs()
     models = ThreadingHTTPServer(("127.0.0.1", 0), Models)
     threading.Thread(target=models.serve_forever, daemon=True).start()
     address = f"http://127.0.0.1:{models.server_port}/v1"
@@ -150,7 +220,7 @@ def main() -> None:
 
     from app.config import settings
 
-    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
+    with tempfile.TemporaryDirectory(prefix="msp-e2e-", ignore_cleanup_errors=True) as folder:
         settings.OUTPUT_DIR = Path(folder, "output")
         settings.UPLOADS_DIR = Path(folder, "uploads")
         settings.VIDEO_WORK_DIR = settings.UPLOADS_DIR / "video_jobs"
@@ -166,11 +236,34 @@ def main() -> None:
         database.get_db = Library().get_db
         llm_service._OPENAI_COMPAT_BASE_URLS["openai"] = address
         video_service.transcribe_audio = _fake_transcribe
+        video_service.build_video_from_plan = _standin_render
 
         from app.main import app
 
+        @app.post("/e2e/fail-render")
+        async def fail_render(title: str = Form(...), on: bool = Form(True)):
+            """Test-only: renders of this title fail, so the browser tests can
+            check that a failed render keeps the timing the person corrected."""
+            (_FAIL_TITLES.add if on else _FAIL_TITLES.discard)(title)
+            return {"ok": True}
+
+        @app.post("/e2e/hold-render")
+        async def hold_render(title: str = Form(...), on: bool = Form(True)):
+            """Test-only: renders of this title wait until this is called with on=false."""
+            if on:
+                _HELD[title] = threading.Event()
+            else:
+                _HELD.pop(title).set()
+            return {"ok": True}
+
+        @app.get("/e2e/backgrounds")
+        async def backgrounds(title: str):
+            return _BACKGROUNDS.get(title)
+
         @app.post("/e2e/plant-video")
-        async def plant_video(title: str = Form(...), lyrics: str = Form(...)):
+        async def plant_video(
+            title: str = Form(...), lyrics: str = Form(...), snapshot: str = Form("{}"),
+        ):
             """Test-only: a finished video analysis with its Songs Library row,
             planted through the real analyze and record code, so the browser
             tests can reopen a saved video without recording any audio."""
@@ -193,7 +286,8 @@ def main() -> None:
             item_id = library_service.record_item(
                 item_type="video", source_page="worship-video", title=title,
                 language="en", filename="planted-e2e.mp4", analysis_id=analysis_id,
-                input_snapshot={"title": title, "lyrics": lyrics, "language": "en"},
+                input_snapshot={
+                    "title": title, "lyrics": lyrics, "language": "en", **json.loads(snapshot)},
             )
             return {"analysis_id": analysis_id, "library_id": item_id}
 
