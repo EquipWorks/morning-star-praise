@@ -118,6 +118,18 @@ class AnalyzedStanzaOccurrence(BaseModel):
     score: float
 
 
+class MissingLyrics(BaseModel):
+    stanza_idx: int
+    first_line: str
+
+
+def _missing_lyrics(plan: video_service.AudioPlan) -> list[MissingLyrics]:
+    return [
+        MissingLyrics(stanza_idx=idx, first_line=line)
+        for idx, line in video_service.missing_lyrics(plan)
+    ]
+
+
 class AnalyzeResponse(BaseModel):
     analysis_id: str
     slides: list[AnalyzedSlide]
@@ -125,6 +137,9 @@ class AnalyzeResponse(BaseModel):
     occurrences: list[AnalyzedStanzaOccurrence]
     audio_duration_sec: float
     intro_end_sec: float
+    # What the person should check, see video_service.
+    missing_lyrics: list[MissingLyrics]
+    weak_slides: list[int]
 
 
 ANALYSIS_ROOT = settings.VIDEO_WORK_DIR / "analyses"
@@ -516,6 +531,8 @@ def _analyze_sync(
         ],
         audio_duration_sec=float(plan.audio_duration),
         intro_end_sec=float(plan.intro_end),
+        missing_lyrics=_missing_lyrics(plan),
+        weak_slides=plan.weak_slides,
     )
 
 
@@ -820,6 +837,7 @@ def get_analysis_plan(analysis_id: str):
     # it before sending. The full plan is still available on disk for any
     # server-side re-rendering.
     plan_dict.pop("whisper_words", None)
+    plan_dict["missing_lyrics"] = _missing_lyrics(cached.plan)
 
     # Inline karaoke units into each timed entry for the editor Player;
     # drop the top-level duplicate to keep the response compact.

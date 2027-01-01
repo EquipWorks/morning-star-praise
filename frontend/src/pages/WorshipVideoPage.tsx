@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import BackgroundPicker, { LazyVideoTile } from '../components/ppt/BackgroundPicker';
 import FontSettings from '../components/ppt/FontSettings';
 import VideoEditor from '../components/worship/VideoEditor';
+import AnalysisDoubtsNotice from '../components/worship/AnalysisDoubtsNotice';
 import FreeBackgroundResources from '../components/worship/FreeBackgroundResources';
 import ClearCurrentButton from '../components/shared/ClearCurrentButton';
 import LibraryEntryNote from '../components/shared/LibraryEntryNote';
@@ -25,6 +26,7 @@ import {
   getWorshipPlan,
   mergeVideoJobStatus,
   uploadSheet,
+  type AnalysisDoubts,
   type AnalyzedSlide,
   type AnalyzedStanzaOccurrence,
   type ExtractedBackground,
@@ -46,6 +48,7 @@ import {
   type TimingEdits,
 } from '../utils/pageSnapshot';
 import { pagesToCheckText } from '../utils/pagesToCheck';
+import { doubtLines } from '../utils/analysisDoubts';
 import { analyzedFromPlan } from '../utils/worshipPlan';
 
 type LyricsSource = 'paste' | 'pptx' | 'image' | 'youtube';
@@ -175,6 +178,8 @@ export default function WorshipVideoPage() {
     'worshipVideo.occurrences',
     [],
   );
+  const [doubts, setDoubts] = usePersistedState<AnalysisDoubts | null>('worshipVideo.doubts', null);
+  const thingsToCheck = doubtLines(doubts, previewSlides, t.doubts);
   // Changes from the editor that no video has yet, for whatever analysis the
   // page works on: a render with corrected timing moves it to another one.
   const [timingEdits, setTimingEdits] = usePersistedState<TimingEdits>('worshipVideo.timingEdits', {});
@@ -279,6 +284,7 @@ export default function WorshipVideoPage() {
       setAnalyzedKey('');
       setPreviewSlides([]);
       setOccurrences([]);
+      setDoubts(null);
       forgetEdits();
       setEditMode(false);
       setError('');
@@ -382,9 +388,10 @@ export default function WorshipVideoPage() {
     getWorshipPlan(asked)
       .then(({ plan }) => {
         if (liveAnalysisRef.current !== asked) return;
-        const { slides, occurrences: found } = analyzedFromPlan(plan);
-        setPreviewSlides(slides);
-        setOccurrences(found);
+        const analyzed = analyzedFromPlan(plan);
+        setPreviewSlides(analyzed.slides);
+        setOccurrences(analyzed.occurrences);
+        setDoubts(analyzed.doubts);
         setAnalyzedKey(previewKey);
       })
       .catch((err: ApiError) => {
@@ -445,6 +452,7 @@ export default function WorshipVideoPage() {
       setEditorKey((key) => key + 1);
       setPreviewSlides(result.slides);
       setOccurrences(result.occurrences);
+      setDoubts({ missing_lyrics: result.missing_lyrics, weak_slides: result.weak_slides });
       setAnalyzedKey(previewKey);
       setEditProblem(null);
       setEditMode(true);
@@ -518,6 +526,7 @@ export default function WorshipVideoPage() {
     setAnalyzedKey('');
     setPreviewSlides([]);
     setOccurrences([]);
+    setDoubts(null);
     setJob(null);
     setError('');
     setEditMode(false);
@@ -1165,10 +1174,12 @@ export default function WorshipVideoPage() {
         {previewLoading
           ? t.analyzing
           : hasFreshPreview
-            ? t.analyzedHint(previewSlides.length)
+            ? (thingsToCheck.length > 0 ? t.analyzedDoubtfulHint : t.analyzedHint)(previewSlides.length)
             : t.analyzeAudio}
       </button>
       <p className="text-xs text-slate-500 -mt-4">{t.analyzeDescription}</p>
+
+      <AnalysisDoubtsNotice lines={thingsToCheck} text={t.doubts} />
 
       {previewSlides.length > 0 && (
         <div className="bg-slate-800/50 rounded-lg p-4 border border-slate-700">
@@ -1195,7 +1206,9 @@ export default function WorshipVideoPage() {
               return (
                 <div
                   key={i}
-                  className="@container bg-slate-900 rounded-lg border border-slate-700 aspect-video relative overflow-hidden"
+                  className={`@container bg-slate-900 rounded-lg border aspect-video relative overflow-hidden ${
+                    doubts?.weak_slides.includes(i) ? 'border-amber-500' : 'border-slate-700'
+                  }`}
                 >
                   {bg?.isVideo ? (
                     <video

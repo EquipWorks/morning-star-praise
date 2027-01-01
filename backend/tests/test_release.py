@@ -20,6 +20,7 @@ from app.config import settings
 from app.main import app
 
 ROOT = settings.FRONTEND_DIR.parent
+NPM_PACKAGES_CURRENT = optional.npm_packages_current  # the "project" fixture replaces it
 
 
 @pytest.fixture
@@ -177,7 +178,10 @@ def test_the_app_starts_with_the_pages_it_has_if_the_video_part_cannot_be_added(
         if fails == "copying":
             patch.setattr(cli.shutil, "copyfile", full_disk)
         cli._build_pages(frontend)
-    assert "Warning: the video preview could not be added" in capsys.readouterr().err
+    warning = capsys.readouterr().err
+    assert "Warning: the video preview could not be added" in warning
+    # A computer that is too slow for the limit needs the command that has none.
+    assert (optional.npm_ci_command("frontend") in warning) is (fails == "no answer")
     # Everything the old index.html names is there, unchanged.
     assert before.items() <= _served(frontend).items()
 
@@ -185,6 +189,78 @@ def test_the_app_starts_with_the_pages_it_has_if_the_video_part_cannot_be_added(
     cli._build_pages(frontend)  # the next start
     assert builds == ["whole"]
     assert _served(frontend) == {"index.html": "build 1", "assets/1.js": "whole"}
+
+
+@pytest.fixture
+def half_installed(monkeypatch):
+    """Makes frontend/node_modules as npm can leave it: its list is there, vite
+    is not. Returns the list and the npm commands that are run."""
+    def make(frontend):
+        for folder in (frontend, frontend.parent / "remotion"):
+            (folder / "node_modules").mkdir(exist_ok=True)
+            (folder / "package-lock.json").touch()
+            (folder / "node_modules" / ".package-lock.json").write_text("list")
+        vite, commands, build = frontend / "node_modules" / "vite", [], cli._run
+
+        def npm(command, cwd, env=None, limit=None):
+            commands.append(command[1])
+            if command[1] == "ci":
+                vite.write_text("vite")
+                (cwd / "node_modules" / ".package-lock.json").write_text("list")
+            elif vite.exists():
+                build(command, cwd, env)
+            else:
+                raise subprocess.CalledProcessError(1, command)
+
+        monkeypatch.setattr(optional, "npm_packages_current", NPM_PACKAGES_CURRENT)
+        monkeypatch.setattr(cli, "_run", npm)
+        return frontend / "node_modules" / ".package-lock.json", commands
+    return make
+
+
+def test_packages_that_cannot_build_the_video_part_are_installed_again(unzipped, half_installed):
+    frontend, builds = unzipped
+    _, commands = half_installed(frontend)
+    cli._build_pages(frontend)
+    assert (commands, builds) == (["run"], [])
+    cli._build_pages(frontend)  # the next start
+    assert (commands, builds) == (["run", "ci", "run"], ["whole"])
+
+
+def test_packages_stay_when_only_the_time_ran_out(unzipped, half_installed, monkeypatch):
+    """They may come from the command without a limit, which the warning names."""
+    frontend, _ = unzipped
+    packages, _ = half_installed(frontend)
+
+    def slow(command, cwd, env=None, limit=None):
+        raise subprocess.TimeoutExpired(command, limit)
+
+    monkeypatch.setattr(cli, "_run", slow)
+    cli._build_pages(frontend)
+    assert packages.is_file()
+
+
+def test_the_app_starts_when_the_list_of_packages_cannot_be_deleted(unzipped, half_installed, monkeypatch):
+    frontend, builds = unzipped
+    half_installed(frontend)
+    asked = []
+
+    def in_use(self, missing_ok=False):
+        asked.append(self.name)
+        raise PermissionError("in use")
+
+    monkeypatch.setattr(Path, "unlink", in_use)
+    cli._build_pages(frontend)
+    assert (asked, builds) == ([".package-lock.json"], [])
+
+
+def test_packages_of_a_git_checkout_are_left_alone(project, half_installed):
+    frontend, _ = project
+    packages, _ = half_installed(frontend)
+    (frontend / "src" / "App.tsx").write_text("changed")
+    with pytest.raises(subprocess.CalledProcessError):
+        cli._build_pages(frontend)
+    assert packages.is_file()
 
 
 def test_a_program_that_takes_too_long_is_stopped_with_all_it_started(tmp_path):

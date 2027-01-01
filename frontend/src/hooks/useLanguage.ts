@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Leo Song
 import { useCallback, useEffect } from 'react';
-import { usePersistedState } from './usePersistedState';
+import type { DoubtsText } from '../utils/analysisDoubts.ts';
+import { usePersistedState } from './usePersistedState.ts';
 
 export type UILanguage = 'zh' | 'en';
 
@@ -177,6 +178,8 @@ type TextDict = {
     pageNumber: string;
     analyzing: string;
     analyzedHint: (n: number) => string;
+    analyzedDoubtfulHint: (n: number) => string;
+    doubts: DoubtsText;
     analyzeAudio: string;
     analyzeDescription: string;
     stanzaTag: (i: number) => string;
@@ -291,6 +294,8 @@ type TextDict = {
     startAndAddPreview: string;
     /** The video part is installed, but these pages do not have it yet. */
     noPreview: string;
+    /** Then the command for each system. */
+    noPreviewAgain: string;
     noPreviewHere: string;
   };
   slideDeck: {
@@ -581,6 +586,16 @@ export const UI_TEXT: Record<UILanguage, TextDict> = {
       pageNumber: '页码',
       analyzing: '正在分析音频（转录中 + 匹配段落）…',
       analyzedHint: (n) => `✓ 已分析 — ${n} 张 slide（按音频顺序）。可重新分析`,
+      analyzedDoubtfulHint: (n) => `已分析 — ${n} 张 slide，请先核对下方提示。可重新分析`,
+      doubts: {
+        title: '请核对：上次分析有不确定的地方',
+        missing: (stanza, firstLine) => `第 ${stanza} 段“${firstLine}”没有出现在任何一张 slide 上。如果录音里没有唱这一段，就不用处理。`,
+        weak: (slides) => `第 ${slides} 张 slide 的歌词与录音只有少部分吻合。请听一听，那里唱的是不是这些歌词。`,
+        allWeak: '所有 slide 的歌词与录音都只有少部分吻合。请逐张听一听，那里唱的是不是这些歌词。',
+        moveHelp: '歌词正确、只是出现的时间不对：在下方的校准预览里修改这张 slide 的开唱时间。',
+        orderHelp: '漏了唱过的段落，或某处显示了别的段落：按实际演唱的顺序写出全部歌词（重复的副歌也要再写一遍），删除段落之间的空行，把“每张最多行数”设为一段歌词在 slide 上的行数，再重新分析。这样每一行都会按你写的顺序出现，但整个视频会用同一个背景。之后请核对时间，背景可以在校准预览里逐张更换。',
+        blockHelp: '某张 slide 的歌词在录音里根本没有唱：从歌词中删除这几行，再重新分析。如果副歌唱了多次而只写了一次：在每次唱到的地方再写一遍。',
+      },
       analyzeAudio: '分析音频',
       analyzeDescription:
         '分析会对音频进行转录，检测每段（含重复的副歌）在音频中被唱的位置，并按实际演唱顺序展开歌词。',
@@ -708,6 +723,7 @@ export const UI_TEXT: Record<UILanguage, TextDict> = {
       start: '重新启动本程序：',
       startAndAddPreview: '保持联网，重新启动本程序。这次启动会把视频预览加到页面里，需要多等一会儿：',
       noPreview: '视频组件已经安装，但页面里还没有视频预览：可能是安装后还没有重新启动本程序，也可能是启动时没能加上，通常是因为没有联网。幻灯片等其他功能不受影响。请连接网络，在运行本程序的窗口里按 Ctrl+C 停止它，再重新启动。如果还是不行，那个窗口里会显示原因。',
+      noPreviewAgain: '如果窗口里显示用时太长（it took too long），可能是网络或电脑比较慢。请先停止本程序，在项目文件夹里运行下面的命令，等它完成后再重新启动。这个命令没有时间限制：',
       noPreviewHere: '页面里还没有视频预览。请看本页顶部的说明。',
     },
     slideDeck: {
@@ -905,6 +921,16 @@ export const UI_TEXT: Record<UILanguage, TextDict> = {
       analyzing: 'Analyzing audio (transcribing + matching stanzas)…',
       analyzedHint: (n) =>
         `✓ Analyzed — ${n} slides in audio order. Re-run to update`,
+      analyzedDoubtfulHint: (n) => `Analyzed — ${n} slides. Please check the notes below. Re-run to update`,
+      doubts: {
+        title: 'Please check: the last analysis is not certain',
+        missing: (stanza, firstLine) => `Stanza ${stanza}, “${firstLine}”, is on no slide. If the recording does not sing it, there is nothing to do.`,
+        weak: (slides) => `The lyrics on these slides match the recording only weakly: ${slides}. Please listen whether these words are sung there.`,
+        allWeak: 'The lyrics on all slides match the recording only weakly. Please listen to each one and check whether these words are sung there.',
+        moveHelp: 'If the words are right and only the moment is wrong: change the start time of that slide in the timing editor below.',
+        orderHelp: 'If a stanza that is sung is missing, or another one is shown in its place: write out all lyrics in the order they are sung (a repeated chorus again each time), remove the blank lines between the stanzas, set “Max lines/slide” to the number of lines one stanza takes on a slide, and analyze again. Every line then appears in the order you wrote, but the whole video has one background. Check the times afterwards; the timing editor can also change the background of each slide.',
+        blockHelp: 'If the recording does not sing the words of a slide at all: delete those lines from the lyrics and analyze again. If a chorus is sung several times but written once: write it again wherever it is sung.',
+      },
       analyzeAudio: 'Analyze Audio',
       analyzeDescription:
         'Analyze transcribes the audio, detects which stanzas are sung (including repeats), and expands the lyrics into the exact order the song uses.',
@@ -1032,6 +1058,7 @@ export const UI_TEXT: Record<UILanguage, TextDict> = {
       start: 'Start the program again:',
       startAndAddPreview: 'Stay connected to the internet and start the program again. This start adds the video preview to the pages, so it takes longer:',
       noPreview: 'The video part is installed, but these pages do not have the video preview yet. Either the program was not restarted after the installation, or the preview could not be added at the start, usually because there was no internet. Slides and everything else work. Connect to the internet, stop the program with Ctrl+C in the window where it runs, and start it again. If that does not help, that window shows the reason.',
+      noPreviewAgain: 'If that window says "it took too long", the internet connection or this computer may be slow. Stop the program, run the command below in the project folder, wait until it is done, and start the program again. This command has no time limit:',
       noPreviewHere: 'These pages do not have the video preview yet. See the note at the top of this page.',
     },
     slideDeck: {

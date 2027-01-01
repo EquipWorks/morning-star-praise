@@ -563,7 +563,13 @@ export interface AnalyzedStanzaOccurrence {
   score: number;
 }
 
-export interface AnalyzeAudioResponse {
+/** What the person should check after an analysis. */
+export interface AnalysisDoubts {
+  missing_lyrics: { stanza_idx: number; first_line: string }[];
+  weak_slides: number[];
+}
+
+export interface AnalyzeAudioResponse extends AnalysisDoubts {
   analysis_id: string;
   slides: AnalyzedSlide[];
   stanzas: string[];
@@ -576,7 +582,7 @@ export interface WorshipPlanResponse {
   analysis_id: string;
   audio_filename: string;
   audio_url: string;
-  plan: {
+  plan: AnalysisDoubts & {
     audio_duration: number;
     intro_end: number;
     language: string;

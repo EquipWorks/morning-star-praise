@@ -428,6 +428,47 @@ test('a saved video reopens for editing', async ({ page }) => {
   await expect(page.getByText('渲染前歌词校准')).toBeVisible();
 });
 
+test('a doubtful analysis says what to check, in both languages, also when reopened', async ({ page }) => {
+  const title = 'E2E doubtful video';
+  const lyrics = [
+    'Amazing grace how sweet the sound\nthat saved a wretch like me',
+    'Through many dangers toils and snares\nI have already come',
+    'My chains are gone I have been set free\nmy God my Savior has ransomed me',
+  ];
+  // The second verse is not heard, and hardly a word of the third is.
+  const heard = `${lyrics[0]} my chains we saw some houses built from sticks and straw has ransomed`;
+  const planted = await page.request.post('/e2e/plant-video', {
+    form: { title, lyrics: lyrics.join('\n\n'), heard } });
+  const { analysis_id: analysis } = await planted.json() as { analysis_id: string };
+  const { plan } = await (await page.request.get(`/api/videos/analyses/${analysis}/plan`)).json() as {
+    plan: { chunk_stanza_idx: number[]; weak_slides: number[] } };
+  expect(plan.chunk_stanza_idx).toEqual([0, 2]);
+  expect(plan.weak_slides).toEqual([1]);
+
+  await resumeSong(page, title);
+  await expect(page.getByText(t.worshipVideo.doubts.title)).toBeVisible();
+  for (const [language, other] of [['en', 'zh'], ['zh', 'en']] as const) {
+    await page.addInitScript((value) => sessionStorage.setItem('app.uiLanguage', JSON.stringify(value)), language);
+    await page.reload();
+    const text = UI_TEXT[language].worshipVideo;
+    const notice = page.getByRole('status').filter({ hasText: text.doubts.title });
+    await expect(notice).toContainText(text.doubts.missing(2, 'Through many dangers toils and snares'));
+    await expect(notice).toContainText(text.doubts.weak('2'));
+    await expect(page.getByText(text.analyzedHint(2))).toHaveCount(0);
+    await expect(page.getByText(UI_TEXT[other].worshipVideo.doubts.title)).toHaveCount(0);
+  }
+  await button(page, '清除当前内容').click();
+  await expect(page.getByRole('status')).toHaveCount(0);
+});
+
+test('a video whose words were all heard has no notice', async ({ page }) => {
+  const title = 'E2E certain video';
+  await plantVideo(page, title);
+  await resumeSong(page, title);
+  await expect(page.getByText(t.worshipVideo.analyzedSlidesHeading(2))).toBeVisible();
+  await expect(page.getByRole('status')).toHaveCount(0);
+});
+
 // --- Video timing: what a corrected timing leaves behind ---------------------
 
 /** The video lyrics every timing test plants. With the stand-in transcribe
@@ -976,7 +1017,8 @@ test('the notice about another window does not come back after "new video"', asy
 
   // Speech recognition is not installed here: the answer is one made before.
   await page.route('**/api/videos/analyze', (route) => route.fulfill({
-    json: { analysis_id: prepared, slides: [], stanzas: [], occurrences: [] } }));
+    json: {
+      analysis_id: prepared, slides: [], stanzas: [], occurrences: [], missing_lyrics: [], weak_slides: [] } }));
   await page.locator('input[type="file"]').first().setInputFiles(
     { name: 'new.wav', mimeType: 'audio/wav', buffer: Buffer.from('new') });
   await page.locator('input[type="text"]').first().fill(next);
@@ -1090,6 +1132,9 @@ test.describe('pages without the video part', () => {
       await button(page, name).click();
       await expect(page.getByText(UI_TEXT[language].featureNotice.noPreview)).toBeVisible();
       await expect(page.getByText(UI_TEXT[language].featureNotice.noPreviewHere)).toBeVisible();
+      await expect(page.getByText(UI_TEXT[language].featureNotice.noPreviewAgain)).toBeVisible();
+      await expect(page.getByText('npm.cmd ci --prefix frontend', { exact: true })).toBeVisible();
+      await expect(page.getByText('npm ci --prefix frontend', { exact: true })).toBeVisible();
     }
     // The other pages work, so they say nothing.
     await page.goto('/slides');
