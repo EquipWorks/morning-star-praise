@@ -50,7 +50,7 @@ You can also paste lyrics, or extract them from YouTube, PowerPoint, images, and
 Works on Windows, macOS, and Linux ([what we tested](#what-we-tested)).
 
 1. Install [uv](https://docs.astral.sh/uv/getting-started/installation/) 0.9 or newer. It brings the right Python (3.14) with it: if you do not have it, uv downloads its own copy and leaves the Python you have alone.
-2. Download [`morning-star-praise-0.4.0.zip`](https://github.com/EquipWorks/morning-star-praise/releases/download/v0.4.0/morning-star-praise-0.4.0.zip) (about 200 MB, [release page](https://github.com/EquipWorks/morning-star-praise/releases/tag/v0.4.0)).
+2. Download [`morning-star-praise-0.4.0.zip`](https://github.com/EquipWorks/morning-star-praise/releases/download/v0.4.0/morning-star-praise-0.4.0.zip) ([release page](https://github.com/EquipWorks/morning-star-praise/releases/tag/v0.4.0)).
 3. Unzip it. Open the folder `morning-star-praise-0.4.0`, the one that contains `backend` (it may be one level further in), and open a new terminal there. Run:
 
 ```bash
@@ -110,7 +110,9 @@ You do not need to download the app again. In a terminal in the project folder:
 2. Run `uv sync --project backend --inexact --extra video`.
 3. Install [Node.js](https://nodejs.org) 22.12 or newer, then open a new terminal in the project folder.
 4. On Windows, run `npm.cmd ci --prefix remotion`. On Mac and Linux, run `npm ci --prefix remotion`.
-5. Stay connected to the internet and start the app again: `uv run --project backend msp serve`. This start adds the video preview to the pages, so it takes longer. If Windows blocks `msp.exe`, use `python -m app.cli` [as in Quick start](#quick-start).
+5. Stay connected to the internet and start the app again: `uv run --project backend msp serve`. Adding the video preview can take a while. If Windows blocks `msp.exe`, use `python -m app.cli` [as in Quick start](#quick-start).
+
+If the preview is missing, you can still make slides. Restart the app while online to try again. If the terminal keeps saying **it took too long**, stop the app. Run the command on the Video page in the project folder. When it finishes, start the app again.
 
 ### ffmpeg and poppler
 
@@ -253,8 +255,8 @@ The buttons for these modes are in Chinese only. Rebuild is chosen at first, but
 
 ### Video timing
 
-1. **Analyze.** `faster-whisper` transcribes the timing on your computer, matches your stanzas to the performance, writes out repeats, and saves the plan.
-2. **Adjust.** Preview the video, change when each slide starts, set a cue from the playhead, or choose another background for the title or any lyric slide. **Check the lyrics and the start time of every slide before you render.** The automatic timing can be wrong: with a choir recording with echo, it missed whole verses.
+1. **Analyze.** `faster-whisper` transcribes the timing on your computer, matches your stanzas to the performance, writes out repeats, and saves the plan. When the analysis is uncertain, the Video page flags slides that match the recording poorly. If lyrics are missing from all slides, it quotes the first missing line of each affected stanza. It suggests what to do. The notes remain when you reopen the saved video.
+2. **Adjust.** Preview the video, change when each slide starts, set a cue from the playhead, or choose another background for the title or any lyric slide. The app can miss errors. **Check the lyrics and start time of every slide before you render.**
 3. **Render.** Create the MP4 and SRT from the saved plan. Rendering again does not transcribe the audio again.
 
 Each lyric slide is fully visible half a second before it is sung. You can change this on the Video page, from 0 to 30 seconds. Subtitles and karaoke highlighting follow the actual singing. Your changes stay within the length of the audio and in order.
@@ -318,7 +320,7 @@ When Gemini is your vision provider, it also widens uploaded backgrounds that ar
 
 On disk, the Python packages take about 60 MB for slides only and about 940 MB for everything. Not included in that (sizes measured on Windows):
 
-- the bundled backgrounds (about 190 MB) and, only for videos or if you run the source code, the packages for the web pages (about 250 MB)
+- the bundled backgrounds and, only for videos or if you run the source code, the packages for the web pages (about 250 MB)
 - for videos: the renderer's packages (about 400 MB), a browser that Remotion downloads for the first video (about 300 MB; on a Mac the app uses Chrome if you have it), and the speech model
 - for harder scans: about 110 MB of model files on first use
 - AI models.

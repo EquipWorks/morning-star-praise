@@ -50,7 +50,7 @@
 支持 Windows、macOS 和 Linux（[测试范围](#测试范围)）。
 
 1. 安装 [uv](https://docs.astral.sh/uv/getting-started/installation/) 0.9 或更新的版本。它会自动准备合适的 Python（3.14）：电脑上没有时，uv 会下载自己的一份，不会改动你原有的 Python。
-2. 下载 [`morning-star-praise-0.4.0.zip`](https://github.com/EquipWorks/morning-star-praise/releases/download/v0.4.0/morning-star-praise-0.4.0.zip)（约 200 MB，[发布页](https://github.com/EquipWorks/morning-star-praise/releases/tag/v0.4.0)）。
+2. 下载 [`morning-star-praise-0.4.0.zip`](https://github.com/EquipWorks/morning-star-praise/releases/download/v0.4.0/morning-star-praise-0.4.0.zip)（[发布页](https://github.com/EquipWorks/morning-star-praise/releases/tag/v0.4.0)）。
 3. 解压，打开能看到 `backend` 的文件夹 `morning-star-praise-0.4.0`（可能要再往里进一层），在里面打开一个新的终端，运行：
 
 ```bash
@@ -110,7 +110,9 @@ uv run --project backend msp doctor
 2. 运行 `uv sync --project backend --inexact --extra video`。
 3. 安装 [Node.js](https://nodejs.org) 22.12 或更新版本，然后在项目文件夹里打开一个新的终端。
 4. Windows 上运行 `npm.cmd ci --prefix remotion`，Mac 和 Linux 上运行 `npm ci --prefix remotion`。
-5. 保持联网，重新启动程序：`uv run --project backend msp serve`。这次启动会把视频预览加到页面里，要多等一会儿。如果 Windows 拦住 `msp.exe`，请照[快速开始](#快速开始)的办法换用 `python -m app.cli`。
+5. 保持联网，重新启动程序：`uv run --project backend msp serve`。添加视频预览可能要等一会儿。如果 Windows 拦住 `msp.exe`，请照[快速开始](#快速开始)的办法换用 `python -m app.cli`。
+
+没有视频预览也能做幻灯片。请联网重启程序，再试一次。如果终端反复显示 **it took too long**，请先停止程序。在项目文件夹里运行视频页给出的命令。等命令执行完，再启动程序。
 
 ### ffmpeg 和 poppler
 
@@ -253,8 +255,8 @@ Claude Code、Codex 等 agent 可以替你制作幻灯片，也可以按你们�
 
 ### 视频时间
 
-1. **分析。** `faster-whisper` 在本机转写时间，把你的歌词与实际演唱对应起来，展开重复段落，并保存计划。
-2. **调整。** 预览视频，修改每一页的开始时间，用当前播放位置设定时间点，或更换标题页和任意歌词页的背景。**生成前，请检查每一页的歌词和开始时间。** 自动对时间不一定准：有一首带回声的合唱录音，就漏掉了整节歌词。
+1. **分析。** `faster-whisper` 在本机转写时间，把你的歌词与实际演唱对应起来，展开重复段落，并保存计划。分析有疑问时，视频页会指出哪些页与录音不太吻合。如果有歌词没出现在任何一页，页面会按段列出第一行漏掉的歌词。提示里会说明怎么处理。重新打开保存的视频时，提示还在。
+2. **调整。** 预览视频，修改每一页的开始时间，用当前播放位置设定时间点，或更换标题页和任意歌词页的背景。程序可能漏掉错误。**生成前，请逐页核对歌词和开始时间。**
 3. **生成。** 按保存的计划生成 MP4 和 SRT。重新生成时不会再次转写音频。
 
 每一页歌词默认在开唱前 0.5 秒完整出现，可以在视频页调整，范围是 0 到 30 秒。字幕和卡拉 OK 高亮按实际演唱时间显示。你调整的时间会限制在音频长度内，并保持先后顺序。
@@ -318,7 +320,7 @@ Claude Code、Codex 等 agent 可以替你制作幻灯片，也可以按你们�
 
 只做幻灯片时，Python 组件约占 60 MB 磁盘空间；全部安装约 940 MB。这不包括以下内容（大小在 Windows 上测得）：
 
-- 内置背景（约 190 MB），以及制作视频或用源代码运行时才需要的网页组件（约 250 MB）
+- 内置背景，以及制作视频或用源代码运行时才需要的网页组件（约 250 MB）
 - 制作视频时：生成视频的组件（约 400 MB）、Remotion 在第一次生成视频时下载的浏览器（约 300 MB；Mac 上如果装有 Chrome 就直接使用）和语音模型
 - 识别较难的扫描谱时：第一次使用会下载约 110 MB 的模型文件
 - AI 模型。
