@@ -230,6 +230,8 @@ def _build_pages(frontend: Path, video: bool = True) -> None:
         print("Building the web pages (first start and after updates only)...", flush=True)
         _bundle(frontend, video)
     elif video and _can_add_video(frontend):
+        from app.optional import forget_npm_packages, npm_ci_command
+
         print(f"Adding the video preview to the web pages (once, at most {ADD_VIDEO_LIMIT // 60} minutes)...",
               flush=True)
         try:
@@ -237,10 +239,17 @@ def _build_pages(frontend: Path, video: bool = True) -> None:
             # never answers. npm keeps what it has downloaded for the next try.
             _bundle(frontend, video, ADD_VIDEO_LIMIT)
         except (OSError, RuntimeError, subprocess.SubprocessError) as exc:
-            reason = ("npm failed, see above" if isinstance(exc, subprocess.CalledProcessError)
-                      else "it took too long" if isinstance(exc, subprocess.TimeoutExpired) else exc)
+            reason, advice = exc, "It may need the internet."
+            if isinstance(exc, subprocess.CalledProcessError):
+                reason = "npm failed, see above"
+                forget_npm_packages(frontend)  # they may be incomplete
+            elif isinstance(exc, subprocess.TimeoutExpired):
+                reason = "it took too long"
+                advice = ("If this happens again, the internet connection or this computer is slow. Then stop the "
+                          f"program with Ctrl+C, run this in the project folder: {npm_ci_command('frontend')}\n"
+                          "It has no time limit. Start the program again when it is done.")
             print(f"Warning: the video preview could not be added ({reason}). Everything else works. "
-                  "The next start tries again; it may need the internet.", file=sys.stderr, flush=True)
+                  f"The next start tries again. {advice}", file=sys.stderr, flush=True)
 
 
 def _run(command: list[str], cwd: Path, env: dict[str, str] | None = None, limit: float | None = None) -> None:

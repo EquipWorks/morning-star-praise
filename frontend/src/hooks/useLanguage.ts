@@ -291,6 +291,8 @@ type TextDict = {
     startAndAddPreview: string;
     /** The video part is installed, but these pages do not have it yet. */
     noPreview: string;
+    /** Then the command for each system. */
+    noPreviewAgain: string;
     noPreviewHere: string;
   };
   slideDeck: {
@@ -708,6 +710,7 @@ export const UI_TEXT: Record<UILanguage, TextDict> = {
       start: '重新启动本程序：',
       startAndAddPreview: '保持联网，重新启动本程序。这次启动会把视频预览加到页面里，需要多等一会儿：',
       noPreview: '视频组件已经安装，但页面里还没有视频预览：可能是安装后还没有重新启动本程序，也可能是启动时没能加上，通常是因为没有联网。幻灯片等其他功能不受影响。请连接网络，在运行本程序的窗口里按 Ctrl+C 停止它，再重新启动。如果还是不行，那个窗口里会显示原因。',
+      noPreviewAgain: '如果窗口里显示用时太长（it took too long），可能是网络或电脑比较慢。请先停止本程序，在项目文件夹里运行下面的命令，等它完成后再重新启动。这个命令没有时间限制：',
       noPreviewHere: '页面里还没有视频预览。请看本页顶部的说明。',
     },
     slideDeck: {
@@ -1032,6 +1035,7 @@ export const UI_TEXT: Record<UILanguage, TextDict> = {
       start: 'Start the program again:',
       startAndAddPreview: 'Stay connected to the internet and start the program again. This start adds the video preview to the pages, so it takes longer:',
       noPreview: 'The video part is installed, but these pages do not have the video preview yet. Either the program was not restarted after the installation, or the preview could not be added at the start, usually because there was no internet. Slides and everything else work. Connect to the internet, stop the program with Ctrl+C in the window where it runs, and start it again. If that does not help, that window shows the reason.',
+      noPreviewAgain: 'If that window says "it took too long", the internet connection or this computer may be slow. Stop the program, run the command below in the project folder, wait until it is done, and start the program again. This command has no time limit:',
       noPreviewHere: 'These pages do not have the video preview yet. See the note at the top of this page.',
     },
     slideDeck: {

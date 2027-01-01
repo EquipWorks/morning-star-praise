@@ -27,8 +27,17 @@ export default function FeatureNotice({ path }: { path: string }) {
   const t = UI_TEXT[uiLanguage].featureNotice;
   const isVideo = path === '/worship-video';
   if (missing.length === 0) {
-    const withoutPreview = isVideo && !__VIDEO_PREVIEW__ && features.length > 0;
-    return withoutPreview ? <div className={BOX}><p>{t.noPreview}</p></div> : null;
+    if (!isVideo || __VIDEO_PREVIEW__ || features.length === 0) return null;
+    return (
+      <div className={BOX}>
+        <p>{t.noPreview}</p>
+        <p>{t.noPreviewAgain}</p>
+        <ul className="space-y-1">
+          <li>Windows: <code className="select-all">npm.cmd ci --prefix frontend</code></li>
+          <li>Mac / Linux: <code className="select-all">npm ci --prefix frontend</code></li>
+        </ul>
+      </div>
+    );
   }
 
   const steps = [...new Set(missing.flatMap((f) => f.to_fix))].map((step) => (
