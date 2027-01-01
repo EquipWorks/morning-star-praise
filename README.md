@@ -92,7 +92,7 @@ Only for the features in this table. Stop the app, run the command in the same f
 - **Mac:** use macOS 14 or newer for the optional parts.
 - **Mac with an Intel processor, "Harder scans":** this needs Python 3.13. First run `uv python pin --project backend 3.13`, then the `uv sync` commands for all the parts you use.
 - **Mac with an Intel processor, AI and MCP:** both parts need `cryptography`, which has no ready-made version for these Macs. Your Mac has to build it, so first install Rust, OpenSSL, and Apple's command line tools, [as described here](https://cryptography.io/en/latest/installation/#building-cryptography-on-macos).
-- **Windows, sheet music:** the path of the app folder must have no Chinese, Japanese, or Korean characters or accented letters (such as é or ü). Spaces are fine. Otherwise cropping cannot open the pictures and says "No staff systems detected". Slides work in any folder.
+- **Windows, sheet music:** the path of the app folder must have no Chinese, Japanese, Korean, or other non-English letters (such as é or ü). Spaces are fine. Otherwise cropping cannot open the pictures and says "No staff systems detected". Slides work in any folder.
 
 To see which parts are ready on your computer and what the others still need, run:
 

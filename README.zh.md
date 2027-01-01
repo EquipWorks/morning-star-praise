@@ -92,7 +92,7 @@ uv run --project backend msp serve
 - **Mac：** 可选组件需要 macOS 14 或更新的版本。
 - **Intel 处理器的 Mac，“较难识别的扫描谱”：** 需要 Python 3.13。请先运行 `uv python pin --project backend 3.13`，再运行你用到的所有 `uv sync` 命令。
 - **Intel 处理器的 Mac，AI 和 MCP 两项：** 它们都要用 `cryptography`，而它没有现成的 Intel Mac 版本，只能在你的电脑上编译。请先装好 Rust、OpenSSL 和苹果的命令行工具，[方法见这里](https://cryptography.io/en/latest/installation/#building-cryptography-on-macos)。
-- **Windows，乐谱：** 程序所在的路径不要有中文、日文、韩文或带重音的字母（例如 é、ü），带空格可以。否则截图功能打不开图片，会提示“未检测到五线谱”。做幻灯片不受影响。
+- **Windows，乐谱：** 程序所在的路径不要有中文、日文、韩文或其他非英文字母（例如 é、ü），带空格可以。否则截图功能打不开图片，会提示“未检测到五线谱”。做幻灯片不受影响。
 
 想知道这台电脑上哪些部分已经就绪、其他部分还缺什么，运行：
 
