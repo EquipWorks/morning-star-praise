@@ -407,7 +407,6 @@ We have not tried:
 - finding the timing of Chinese singing, including with Whisper `small`, the default below 12 GB of memory
 - real scanned scores, and Rebuild with `homr`
 - reading lyrics from the pictures of a YouTube video from start to finish
-- saving a real video in the Songs Library
 - the install commands for ffmpeg and poppler, and the database steps above.
 
 On Linux, Chinese text in videos may need a Chinese font such as Noto Sans CJK.

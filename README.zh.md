@@ -407,7 +407,6 @@ Claude Code、Codex 等 agent 可以替你制作幻灯片，也可以按你们�
 - 为中文演唱找出时间，包括内存不到 12 GB 时默认的 Whisper `small`
 - 真实的扫描谱，以及用 `homr` 扒谱
 - 从 YouTube 视频画面读歌词的完整流程
-- 把真实的视频存进诗歌库
 - ffmpeg 和 poppler 的安装命令，以及上面的数据库步骤。
 
 在 Linux 上，视频里的中文可能需要先安装中文字体，例如 Noto Sans CJK。
