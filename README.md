@@ -92,7 +92,7 @@ Only for the features in this table. Stop the app, run the command in the same f
 - **Mac:** use macOS 14 or newer for the optional parts.
 - **Mac with an Intel processor, "Harder scans":** this needs Python 3.13. First run `uv python pin --project backend 3.13`, then the `uv sync` commands for all the parts you use.
 - **Mac with an Intel processor, AI and MCP:** both parts need `cryptography`, which has no ready-made version for these Macs. Your Mac has to build it, so first install Rust, OpenSSL, and Apple's command line tools, [as described here](https://cryptography.io/en/latest/installation/#building-cryptography-on-macos).
-- **Windows, sheet music:** the path of the app folder, including your user name, must have no Chinese, Japanese, Korean, or other non-English letters (such as é or ü). Spaces are fine. Otherwise cropping cannot open the pictures and says "No staff systems detected". Slides work in any folder.
+- **Windows, sheet music:** the path of the app folder must have no Chinese, Japanese, or Korean characters or accented letters (such as é or ü). Spaces are fine. Otherwise cropping cannot open the pictures and says "No staff systems detected". Slides work in any folder.
 
 To see which parts are ready on your computer and what the others still need, run:
 
@@ -181,7 +181,7 @@ If you use `git`, see the `git` line in the table below.
 
 1. Open the [latest release](https://github.com/EquipWorks/morning-star-praise/releases/latest) and download the file `morning-star-praise-….zip`. Do not take "Source code (zip)" there, or **Code → Download ZIP** on the repository page: the web pages in those are not built yet.
 2. Unzip it into a new folder, not over the old one. Otherwise the app may not notice that the video part must be updated. **Keep the old folder until you have copied your files and the new app opens.**
-3. Finish what is still open in the browser, and create the videos you have changed: **changes that are not saved are lost in the update.** Then stop the app. Copy these from the old folder to the same place in the new one, if they exist:
+3. Finish what is still open in the browser, and create the videos you have changed: **changes that are not saved are lost in the update.** Rendering a video saves your timing changes. The background of each slide is saved only with the Songs Library. Without the library, you cannot continue editing after you close the tab. Then stop the app. Copy these from the old folder to the same place in the new one, if they exist:
    - `backend/.env` and `backend/agent_output`
    - `backend/output` and `backend/uploads`. At startup, results unused by the Songs Library or a video draft and temporary work files and video analyses expire after one hour, other unreferenced uploads after one week, so **save anything you need outside these folders first**.
    - your own backgrounds: the files starting with `custom_` in `backend/data/backgrounds/defaults`. The names and tags you gave them are not copied.
@@ -255,7 +255,7 @@ The buttons for these modes are in Chinese only. Rebuild is chosen at first, but
 
 ### Video timing
 
-1. **Analyze.** `faster-whisper` transcribes the timing on your computer, matches your stanzas to the performance, writes out repeats, and saves the plan. When the analysis is uncertain, the Video page flags slides that match the recording poorly. If lyrics are missing from all slides, it quotes the first missing line of each affected stanza. It suggests what to do. The notes remain when you reopen the saved video.
+1. **Analyze.** `faster-whisper` transcribes the timing on your computer, matches your stanzas to the performance, writes out repeats, and saves the plan. When the analysis is uncertain, the Video page flags slides that match the recording poorly. If lyrics are missing from all slides, it quotes the first missing line of each affected stanza. It suggests what to do. The notes remain when you reopen a saved video from the Songs Library.
 2. **Adjust.** Preview the video, change when each slide starts, set a cue from the playhead, or choose another background for the title or any lyric slide. The app can miss errors. **Check the lyrics and start time of every slide before you render.**
 3. **Render.** Create the MP4 and SRT from the saved plan. Rendering again does not transcribe the audio again.
 
