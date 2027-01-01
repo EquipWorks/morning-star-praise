@@ -110,7 +110,7 @@ You do not need to download the app again. In a terminal in the project folder:
 2. Run `uv sync --project backend --inexact --extra video`.
 3. Install [Node.js](https://nodejs.org) 22.12 or newer, then open a new terminal in the project folder.
 4. On Windows, run `npm.cmd ci --prefix remotion`. On Mac and Linux, run `npm ci --prefix remotion`.
-5. Stay connected to the internet and start the app again: `uv run --project backend msp serve`. This start adds the video preview to the pages, so it takes longer. If Windows blocks `msp.exe`, change the command [as in Quick start](#quick-start).
+5. Stay connected to the internet and start the app again: `uv run --project backend msp serve`. This start adds the video preview to the pages, so it takes longer. If Windows blocks `msp.exe`, use `python -m app.cli` [as in Quick start](#quick-start).
 
 ### ffmpeg and poppler
 
@@ -181,7 +181,7 @@ If you use `git`, see the `git` line in the table below.
 2. Unzip it into a new folder, not over the old one. Otherwise the app may not notice that the video part must be updated. **Keep the old folder until you have copied your files and the new app opens.**
 3. Finish what is still open in the browser, and create the videos you have changed: **changes that are not saved are lost in the update.** Then stop the app. Copy these from the old folder to the same place in the new one, if they exist:
    - `backend/.env` and `backend/agent_output`
-   - `backend/output` and `backend/uploads`. When the new app starts, it deletes results older than one hour, and uploaded scores and pictures older than one week, unless the Songs Library or a video draft uses them: **save the others somewhere else first.**
+   - `backend/output` and `backend/uploads`. At startup, results unused by the Songs Library or a video draft and temporary work files and video analyses expire after one hour, other unreferenced uploads after one week, so **save anything you need outside these folders first**.
    - your own backgrounds: the files starting with `custom_` in `backend/data/backgrounds/defaults`. The names and tags you gave them are not copied.
 4. Open a terminal in the new folder. **First look at the table below, and do every line that fits you in this terminal,** for example both `praise.sh` and videos. Then start the app with the [same command](#quick-start) as before. The first start in a new folder needs the internet.
 

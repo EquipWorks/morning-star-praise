@@ -110,7 +110,7 @@ uv run --project backend msp doctor
 2. 运行 `uv sync --project backend --inexact --extra video`。
 3. 安装 [Node.js](https://nodejs.org) 22.12 或更新版本，然后在项目文件夹里打开一个新的终端。
 4. Windows 上运行 `npm.cmd ci --prefix remotion`，Mac 和 Linux 上运行 `npm ci --prefix remotion`。
-5. 保持联网，重新启动程序：`uv run --project backend msp serve`。这次启动会把视频预览加到页面里，要多等一会儿。如果 Windows 拦住 `msp.exe`，请照[快速开始](#快速开始)里的办法换命令。
+5. 保持联网，重新启动程序：`uv run --project backend msp serve`。这次启动会把视频预览加到页面里，要多等一会儿。如果 Windows 拦住 `msp.exe`，请照[快速开始](#快速开始)的办法换用 `python -m app.cli`。
 
 ### ffmpeg 和 poppler
 
@@ -181,7 +181,7 @@ uv run --project backend msp doctor
 2. 解压到新文件夹，不要覆盖旧的，否则程序可能发现不了视频组件需要更新。**旧文件夹先留着，等文件复制完、新程序也能打开，再删。**
 3. 先做完浏览器里还没做完的内容，改过的视频也先生成：**没保存的修改会在更新时丢失。** 然后停止程序，把旧文件夹里的这些内容（如果有）复制到新文件夹的相同位置：
    - `backend/.env` 和 `backend/agent_output`
-   - `backend/output` 和 `backend/uploads`。新程序启动时，会删除一小时以前的成品，以及一周以前上传的乐谱和图片，只留下诗歌库和视频草稿用到的，**其他请先另存到别处。**
+   - `backend/output` 和 `backend/uploads`。启动时会清理诗歌库或视频草稿未使用的一小时前的成品、临时工作文件和视频分析，以及一周前的其他未使用上传文件，请**先把需要的文件另存到别处**。
    - 你自己上传的背景，也就是 `backend/data/backgrounds/defaults` 里以 `custom_` 开头的文件。你取的名称和标签不会一起复制。
 4. 在新文件夹里打开终端。**先看下表，凡是符合你情况的行，都在这个终端里做完再启动，** 例如既用 `praise.sh` 又做视频，两行都要做。然后用[同一条命令](#快速开始)启动。新文件夹第一次启动需要联网。
 
