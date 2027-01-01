@@ -47,22 +47,31 @@
 
 ## 快速开始
 
-支持 Windows、macOS 和 Linux（[测试范围](#测试范围)）。先安装两样东西：
+支持 Windows、macOS 和 Linux（[测试范围](#测试范围)）。
 
-- [uv](https://docs.astral.sh/uv/getting-started/installation/) 0.9 或更新的版本，它会自动准备合适的 Python（3.14）：电脑上没有时，uv 会下载自己的一份，不会改动你原有的 Python
-- [Node.js](https://nodejs.org) 22.12 或更新版本
-
-然后[下载 ZIP](https://github.com/EquipWorks/morning-star-praise/archive/refs/heads/main.zip) 并解压，或运行 `git clone https://github.com/EquipWorks/morning-star-praise.git`。打开能看到 `backend` 的那一层文件夹（解压后可能要再往里进一层），在里面打开一个新的终端，运行：
+1. 安装 [uv](https://docs.astral.sh/uv/getting-started/installation/) 0.9 或更新的版本。它会自动准备合适的 Python（3.14）：电脑上没有时，uv 会下载自己的一份，不会改动你原有的 Python。
+2. 下载 [`morning-star-praise-0.4.0.zip`](https://github.com/EquipWorks/morning-star-praise/releases/download/v0.4.0/morning-star-praise-0.4.0.zip)（[发布页](https://github.com/EquipWorks/morning-star-praise/releases/tag/v0.4.0)）。
+3. 解压，打开能看到 `backend` 的文件夹 `morning-star-praise-0.4.0`（可能要再往里进一层），在里面打开一个新的终端，运行：
 
 ```bash
 uv run --project backend msp serve
 ```
 
-如果 Windows 阻止 `msp.exe` 运行，请改用 `uv run --project backend python -m app.cli serve`。
+有些 Windows 电脑会拦住 `msp.exe`。这时请改用 `uv run --project backend python -m app.cli serve`。本文其他命令里的 `msp`，也同样换成 `python -m app.cli`。
 
-浏览器会打开 [localhost:8000](http://localhost:8000)。界面默认是中文，页面底部可以切换语言。第一次启动需要联网，会安装所需组件并生成网页，以后几秒就能启动。按 `Ctrl+C` 停止。以后启动，运行同一条命令。
+浏览器会打开 [localhost:8000](http://localhost:8000)。界面默认是中文，页面底部可以切换语言。第一次启动需要联网，会下载 Python 和约 60 MB 的组件，以后几秒就能启动，不需要联网。按 `Ctrl+C` 停止。以后启动，运行同一条命令。
 
 **处理歌词、Word 文件和 PowerPoint 幻灯片，到这里就够了。** 不需要账号、API key 或数据库。下面的内容都是可选的。成品做好后请马上下载：[程序启动时会删除旧成品](#版权与隐私)。
+
+有些用法还需要 [Node.js](https://nodejs.org) 22.12 或更新版本：
+
+| 你要做什么 | Node.js |
+|---|---|
+| 用发布页的 ZIP 做幻灯片 | 不需要 |
+| 制作歌词视频 | 需要 |
+| 从 YouTube 视频画面读中文歌词 | 需要 |
+| 用源代码运行（`git clone`，或 GitHub 上的 **Code → Download ZIP**），或修改网页 | 需要，用来生成网页 |
+| 使用 Mac 服务或 `praise.sh` | 需要 |
 
 ## 按需添加功能
 
@@ -70,20 +79,40 @@ uv run --project backend msp serve
 
 | 想使用 | 运行 | 还需要 |
 |---|---|---|
-| 歌词视频 | `uv sync --project backend --inexact --extra video`<br>`npm ci --prefix remotion` | |
+| 歌词视频 | [五个步骤](#添加歌词视频) | Node.js |
 | 乐谱截图 | `uv sync --project backend --inexact --extra sheet` | [poppler](#ffmpeg-和-poppler)，用于 PDF 乐谱 |
 | 较难识别的扫描谱 | `uv sync --project backend --inexact --extra sheet-omr` | [poppler](#ffmpeg-和-poppler)，用于 PDF 乐谱 |
 | YouTube 歌词 | `uv sync --project backend --inexact --extra youtube` | 读字幕不需要别的。从视频画面读中文歌词，还需要 Node.js、[ffmpeg](#ffmpeg-和-poppler) 和下面的 AI 一项 |
 | 翻译和识别图片 | `uv sync --project backend --inexact --extra llm` | [Ollama 或 API key](#设置-ai-模型)。识别 PDF 还需要“乐谱截图”和 poppler |
 | 诗歌库 | `uv sync --project backend --inexact --extra library` | [PostgreSQL 数据库](#数据库) |
+| 让 AI agent 制作幻灯片（MCP） | `uv sync --project backend --inexact --extra mcp` | [在 agent 里设置](AGENTS.md#as-an-mcp-server) |
 
-如果 PowerShell 提示禁止运行脚本，请把 `npm` 换成 `npm.cmd`。`--extra all` 会一次装好所有 Python 组件。在 Mac 上，可选组件需要 macOS 14 或更新的版本。如果是 Intel 处理器，“较难识别的扫描谱”还需要 Python 3.13：请先运行 `uv python pin --project backend 3.13`，再运行你用到的所有 `uv sync` 命令。在这种 Mac 上，AI 一项可能需要开发工具，因为其中一个软件包没有现成的 Intel 版本。想知道这台电脑上哪些部分已经就绪、其他部分还缺什么，运行：
+`--extra all` 会一次装好所有 Python 组件。
+
+- **Mac：** 可选组件需要 macOS 14 或更新的版本。
+- **Intel 处理器的 Mac，“较难识别的扫描谱”：** 需要 Python 3.13。请先运行 `uv python pin --project backend 3.13`，再运行你用到的所有 `uv sync` 命令。
+- **Intel 处理器的 Mac，AI 和 MCP 两项：** 它们都要用 `cryptography`，而它没有现成的 Intel Mac 版本，只能在你的电脑上编译。请先装好 Rust、OpenSSL 和苹果的命令行工具，[方法见这里](https://cryptography.io/en/latest/installation/#building-cryptography-on-macos)。
+- **Windows，乐谱：** 程序所在的路径不要有中文、日文、韩文或其他非英文字母（例如 é、ü），带空格可以。否则截图功能打不开图片，会提示“未检测到五线谱”。做幻灯片不受影响。
+
+想知道这台电脑上哪些部分已经就绪、其他部分还缺什么，运行：
 
 ```bash
 uv run --project backend msp doctor
 ```
 
 **请提前试做一次。** 第一次启动、第一次分析录音和第一次生成视频，都会再下载一些内容，请在网络好的时候先各做一次。
+
+### 添加歌词视频
+
+不用重新下载程序。在项目文件夹的终端里：
+
+1. 停止程序：在运行它的窗口里按 `Ctrl+C`。
+2. 运行 `uv sync --project backend --inexact --extra video`。
+3. 安装 [Node.js](https://nodejs.org) 22.12 或更新版本，然后在项目文件夹里打开一个新的终端。
+4. Windows 上运行 `npm.cmd ci --prefix remotion`，Mac 和 Linux 上运行 `npm ci --prefix remotion`。
+5. 保持联网，重新启动程序：`uv run --project backend msp serve`。添加视频预览可能要等一会儿。如果 Windows 拦住 `msp.exe`，请照[快速开始](#快速开始)的办法换用 `python -m app.cli`。
+
+没有视频预览也能做幻灯片。请联网重启程序，再试一次。如果终端反复显示 **it took too long**，请先停止程序。在项目文件夹里运行视频页给出的命令。等命令执行完，再启动程序。
 
 ### ffmpeg 和 poppler
 
@@ -148,28 +177,49 @@ uv run --project backend msp doctor
 
 ## 更新
 
-1. 取得新代码：运行 `git pull`，或下载新的 ZIP 并解压。
-2. 新的 ZIP 会得到一个新文件夹。请从旧文件夹复制这些内容（如果有）：`backend/.env`、`backend/output`、`backend/agent_output`、`backend/uploads`，以及你自己上传的背景，也就是 `backend/data/backgrounds/defaults` 里以 `custom_` 开头的文件。背景可以照常使用，但你取的名称和标签不会一起复制。新程序启动时，会删除 `backend/output` 里一小时以前的成品，只留下诗歌库和视频草稿用到的，**其他请先另存到别处。**
-3. 先停止程序并更新 uv：运行 `uv self update`，或用当初安装它的程序来更新。再把上表里你用到的 `uv sync` 命令运行一次。如果你制作视频，也再运行一次 `npm ci --prefix remotion`。其余部分由 `msp serve` 自动更新。
-   - **程序现在使用 Python 3.14，最低支持 3.13。** uv 会自动处理：需要时下载 Python 3.14，并重新建立 `backend/.venv` 文件夹。可选组件原本装在这个文件夹里，所以要等你重新运行 `uv sync` 命令后才能再用。“较难识别的扫描谱”还会重新下载模型文件。你自己的文件和设置不受影响。
-   - 如果你使用 `praise.sh`，请运行 `uv sync --project backend --extra all`。如果你使用 Mac 服务，请先停止它，运行你用到的 `uv sync` 命令（只做幻灯片时运行 `uv sync --project backend`），再运行它的 `restart`。
-   - 想改用 Python 3.13，请在运行 `uv sync` 命令之前先运行 `uv python pin --project backend 3.13`。每次用 ZIP 更新后都要再运行一次。
-4. 如果你以前在 `localhost:5173` 使用，现在改用 `msp serve`，地址就是 `localhost:8000`，而浏览器按地址分别保存设置。**请在设置里重新选择模型和默认值。** 想看看旧设置，或以后继续用旧地址，请用 `uv run --project backend msp serve --port 5173` 启动。没做完的草稿只保存在当时的那个浏览器标签页里，请先做完再更新。继续使用 Mac 服务或 `praise.sh` 的话，地址不变。
-5. 如果 `backend/.env` 里有 `DATABASE_URL`，程序要能读到诗歌库才会清理旧成品。请安装“诗歌库”组件；不用诗歌库的话，请[先保存文件](#数据库)，再删掉这一行。
-6. **`backend/.env` 里没有填任何 API key 的话，可以跳过这一步**（旧示例文件里的 `your-gemini-key` 不算）。只填了 key，程序不会再因此把内容发给云端服务商：
-   - **翻译：** 在 API 模式下没有选文本 provider 时，程序会用 `backend/.env` 里 `LLM_TEXT_PROVIDER` 后面写的服务商，旧的示例文件写的是 `gemini`。没有这一行时，现在使用本地模型，不再使用 Gemini；有这一行但后面是空的，翻译现在会关闭。
-   - **图片：** 只有视觉 provider 是 Gemini 时，才会由它扩展背景、帮忙去掉 YouTube 画面上的文字。以前只要填了 Google key，图片就会发给它。
-   - **想用 Gemini，** 请在设置里选 API 模式，把文本 provider、视觉 provider 或两者都选为 Gemini，然后保存。**只想用本地模型，** 请选本地模式并保存。
-   - **模型名称：** 模型名称现在只和它的服务商一起生效。如果你在设置里填了模型名称，而 provider 还是“—”，请把 provider 也选上。`backend/.env` 里有 `LLM_TEXT_MODEL` 或 `LLM_VISION_MODEL` 的话，请也写上对应的服务商，或改在设置里选择模型。
-7. **`backend/.env` 里 `OLLAMA_TEXT_MODEL` 和 `OLLAMA_VISION_MODEL` 后面都没有写模型的话，可以跳过这一步。** 旧的示例文件写的是 `gemma4:e4b` 和 `qwen3-vl:8b`，除非你在设置里选了模型，程序会一直使用它们。想让程序自动选择，请把设置里的模型选为“**自动选择**”，删掉 `=` 后面的名称，下载[适合你电脑的模型](#哪个模型适合你的电脑)，再重启程序。
-8. **只有用自己的程序或 AI agent 调用本应用 API 时需要看：** 请求里没有指定服务商时，程序会用 `backend/.env` 里写的：翻译看 `LLM_TEXT_PROVIDER`，图片看 `LLM_VISION_PROVIDER`。没有这一行时使用本地模型（翻译以前会用 Gemini）；有这一行但后面是空的，对应的功能现在会关闭。
+用 `git` 的人，请看下表里 `git` 那一行。
+
+1. 打开[最新版本的发布页](https://github.com/EquipWorks/morning-star-praise/releases/latest)，下载 `morning-star-praise-….zip` 这个文件。不要下载那里的 “Source code (zip)”，也不要用仓库页的 **Code → Download ZIP**，这两种里面的网页还没有做好。
+2. 解压到新文件夹，不要覆盖旧的，否则程序可能发现不了视频组件需要更新。**旧文件夹先留着，等文件复制完、新程序也能打开，再删。**
+3. 先做完浏览器里还没做完的内容，改过的视频也先生成：**没保存的修改会在更新时丢失。** 生成视频会保存改过的时间。每页的背景只随诗歌库保存。没配好诗歌库的话，关掉标签页后就不能接着改了。然后停止程序，把旧文件夹里的这些内容（如果有）复制到新文件夹的相同位置：
+   - `backend/.env` 和 `backend/agent_output`
+   - `backend/output` 和 `backend/uploads`。启动时会清理诗歌库或视频草稿未使用的一小时前的成品、临时工作文件和视频分析，以及一周前的其他未使用上传文件，请**先把需要的文件另存到别处**。
+   - 你自己上传的背景，也就是 `backend/data/backgrounds/defaults` 里以 `custom_` 开头的文件。你取的名称和标签不会一起复制。
+4. 在新文件夹里打开终端。**先看下表，凡是符合你情况的行，都在这个终端里做完再启动，** 例如既用 `praise.sh` 又做视频，两行都要做。然后用[同一条命令](#快速开始)启动。新文件夹第一次启动需要联网。
+
+0.4.0 是第一个正式发布的版本。在它之前就用过本程序的话，还要看表格下面的几条。
+
+| 你的情况 | 要做什么 |
+|---|---|
+| 留在 Python 3.13：要用 PaddleOCR（它在 3.14 上装不了）、在 Intel Mac 上用“较难识别的扫描谱”，或下载不到 3.14 | 程序现在使用 3.14，但 3.13 仍然可用。在其他所有 `uv` 命令之前，先运行 `uv python pin --project backend 3.13`，每次更新后都要再运行。<br>用 `git` 时，先运行 `git checkout backend/.python-version`，再 `git pull`，然后马上固定 3.13，否则拉取可能会停下。 |
+| 用到[上面表格](#按需添加功能)里的功能 | 把对应的 `uv sync` 命令再运行一次，新文件夹里还没有这些组件。“较难识别的扫描谱”还会重新下载模型文件。 |
+| 制作视频 | 再做一遍[添加歌词视频](#添加歌词视频)的第 2 到 4 步，用 `git pull` 更新的也要做。启动程序时保持联网。 |
+| AI agent 使用 MCP | 它的 `uv sync` 命令也要运行，否则 `msp mcp` 会立即退出。如果换了新文件夹，还要在 agent 的 MCP 设置里改路径。 |
+| 用 `git` 更新 | 如果留在 Python 3.13，请先看本表第一行。不做第 1 到 3 步，改为：像第 3 步那样先做完没做完的内容，停止程序，再运行 `git pull`。不用复制文件。再运行一次你用到的 `uv sync` 命令：Python 版本变了，uv 会重新建立 `backend/.venv`，里面没有可选组件。最后用[同一条命令](#快速开始)启动。 |
+| 自己装过 `homr`、Verovio、CairoSVG 或 PaddleOCR | 请重新安装。换了新文件夹，它们都会丢失；换了 Python，除了 `homr` 也都会丢失。缺少 Verovio 或 CairoSVG 时，“扒谱”会改为截取原图，页面上不会提示。 |
+| 使用 `praise.sh` | 运行 `uv sync --project backend --inexact --extra all` 和 `npm ci --prefix frontend`。然后启动 `./praise.sh`，不用做第 4 步。 |
+| 使用 Mac 服务 | 先停止它。运行你用到的 `uv sync` 命令（只做幻灯片时运行 `uv sync --project backend --inexact`）、`npm ci --prefix remotion` 和 `npm ci --prefix frontend`。换了新文件夹，要运行它的 `install`，用 `restart` 启动的仍是旧文件夹。用 `git pull` 更新的，运行 `restart`。不用做第 4 步。 |
+| Windows 提示 “Access is denied” 或文件正被另一个进程使用 | 程序或使用它的 AI agent 还开着。关掉它，再运行一次命令。 |
+| uv 提示版本不符 | 运行 `uv self update`，或用当初安装它的程序来更新。 |
+
+**从 0.4.0 以前的版本更新时，** 还要看这几条：
+
+- 如果你以前在 `localhost:5173` 使用，现在改用 `msp serve`，地址就是 `localhost:8000`，而浏览器按地址分别保存设置。**请在设置里重新选择模型和默认值。** 想看看旧设置，或以后继续用旧地址，请用 `uv run --project backend msp serve --port 5173` 启动。继续使用 Mac 服务或 `praise.sh` 的话，地址不变。
+- 如果 `backend/.env` 里有 `DATABASE_URL`，程序要能读到诗歌库才会清理旧成品。请安装“诗歌库”组件；不用诗歌库的话，请[先保存文件](#数据库)，再删掉这一行。
+- **`backend/.env` 里没有填任何 API key 的话，可以跳过这一条**（旧示例文件里的 `your-gemini-key` 不算）。只填了 key，程序不会再因此把内容发给云端服务商：
+  - **翻译：** 在 API 模式下没有选文本 provider 时，程序会用 `backend/.env` 里 `LLM_TEXT_PROVIDER` 后面写的服务商，旧的示例文件写的是 `gemini`。没有这一行时，现在使用本地模型，不再使用 Gemini；有这一行但后面是空的，翻译现在会关闭。
+  - **图片：** 只有视觉 provider 是 Gemini 时，才会由它扩展背景、帮忙去掉 YouTube 画面上的文字。以前只要填了 Google key，图片就会发给它。
+  - **想用 Gemini，** 请在设置里选 API 模式，把文本 provider、视觉 provider 或两者都选为 Gemini，然后保存。**只想用本地模型，** 请选本地模式并保存。
+  - **模型名称：** 模型名称现在只和它的服务商一起生效。如果你在设置里填了模型名称，而 provider 还是“—”，请把 provider 也选上。`backend/.env` 里有 `LLM_TEXT_MODEL` 或 `LLM_VISION_MODEL` 的话，请也写上对应的服务商，或改在设置里选择模型。
+- **`backend/.env` 里 `OLLAMA_TEXT_MODEL` 和 `OLLAMA_VISION_MODEL` 后面都没有写模型的话，可以跳过这一条。** 旧的示例文件写的是 `gemma4:e4b` 和 `qwen3-vl:8b`，除非你在设置里选了模型，程序会一直使用它们。想让程序自动选择，请把设置里的模型选为“**自动选择**”，删掉 `=` 后面的名称，下载[适合你电脑的模型](#哪个模型适合你的电脑)，再重启程序。
+- **只有用自己的程序或 AI agent 调用本应用 API 时需要看：** 请求里没有指定服务商时，程序会用 `backend/.env` 里写的：翻译看 `LLM_TEXT_PROVIDER`，图片看 `LLM_VISION_PROVIDER`。没有这一行时使用本地模型（翻译以前会用 Gemini）；有这一行但后面是空的，对应的功能现在会关闭。
 
 ## 其他运行方式
 
-- **命令行：** 不需要网页和 Node.js，运行 `uv run --project backend msp slides song.txt -o song.pptx`。`song.txt` 是 UTF-8 文本，各节之间空一行。加 `--help` 查看全部选项。
+- **命令行：** 不用打开网页，也不需要 Node.js，运行 `uv run --project backend msp slides song.txt -o song.pptx`。`song.txt` 是 UTF-8 文本，各节之间空一行。加 `--help` 查看全部选项。
 - **在局域网使用：** 程序没有登录功能，所以默认只有本机能访问。要让其他设备使用，请在 `backend/.env` 里设置 `BACKEND_HOST=0.0.0.0`，并且只在你信任的网络里这样做。
 - **分开运行开发服务器（macOS 或 Linux）：** 按 [`CONTRIBUTING.md`](CONTRIBUTING.md) 准备好后，运行 `./praise.sh`。
-- **在 Mac 上作为服务运行：** 做好同样的准备后，运行 `./scripts/morning-star-service.sh install`，登录后会自动启动。这个脚本还支持 `status`、`restart`、`logs`、`stop`、`start` 和 `uninstall`。
+- **在 Mac 上作为服务运行：** 需要 Node.js 22.12 或更新版本。先运行 `uv sync --project backend --inexact`、`npm ci --prefix remotion` 和 `npm ci --prefix frontend`，再运行 `./scripts/morning-star-service.sh install`，登录后会自动启动。这个脚本还支持 `status`、`restart`、`logs`、`stop`、`start` 和 `uninstall`。
 - **更新以前用 pip 安装的版本：** 在 `backend/` 里启用原来的环境，再运行一次 `pip install -r requirements.txt`，仍然会安装全部功能。如果 `python --version` 显示的版本低于 3.13，请先安装 Python 3.14（Intel 处理器的 Mac 请装 3.13），并用它新建一个环境。
 
 ## 让你自己的 AI agent 来操作
@@ -201,12 +251,12 @@ Claude Code、Codex 等 agent 可以替你制作幻灯片，也可以按你们�
 | 截图 | 在本机找出五线谱，直接截取原图 | 需要保留原稿和印在上面的歌词 |
 | 截图（AI） | 由视觉模型找出乐谱区域 | 本机截图不够准确的复杂版面 |
 
-页面一开始选中的是扒谱，但它需要 `homr`、Verovio 和 CairoSVG，上面的命令都不会安装它们。没有它们时，程序会自动改为截取原图，不影响使用。`oemer` 属于可选的 `sheet-omr` 组件，用来帮助找出“截图”漏掉的五线谱。
+页面一开始选中的是扒谱，但它需要 `homr`、Verovio 和 CairoSVG，上面的命令都不会安装它们。没有它们时，程序会自动改为截取原图，页面上不会提示。`oemer` 属于可选的 `sheet-omr` 组件，用来帮助找出“截图”漏掉的五线谱。
 
 ### 视频时间
 
-1. **分析。** `faster-whisper` 在本机转写时间，把你的歌词与实际演唱对应起来，展开重复段落，并保存计划。
-2. **调整。** 预览视频，修改每一页的开始时间，用当前播放位置设定时间点，或更换标题页和任意歌词页的背景。
+1. **分析。** `faster-whisper` 在本机转写时间，把你的歌词与实际演唱对应起来，展开重复段落，并保存计划。分析有疑问时，视频页会指出哪些页与录音不太吻合。如果有歌词没出现在任何一页，页面会按段列出第一行漏掉的歌词。提示里会说明怎么处理。从诗歌库重新打开保存的视频时，提示还在。
+2. **调整。** 预览视频，修改每一页的开始时间，用当前播放位置设定时间点，或更换标题页和任意歌词页的背景。程序可能漏掉错误。**生成前，请逐页核对歌词和开始时间。**
 3. **生成。** 按保存的计划生成 MP4 和 SRT。重新生成时不会再次转写音频。
 
 每一页歌词默认在开唱前 0.5 秒完整出现，可以在视频页调整，范围是 0 到 30 秒。字幕和卡拉 OK 高亮按实际演唱时间显示。你调整的时间会限制在音频长度内，并保持先后顺序。
@@ -270,8 +320,8 @@ Claude Code、Codex 等 agent 可以替你制作幻灯片，也可以按你们�
 
 只做幻灯片时，Python 组件约占 60 MB 磁盘空间；全部安装约 940 MB。这不包括以下内容（大小在 Windows 上测得）：
 
-- 内置背景（约 190 MB），以及网页所需的组件（约 230 MB）
-- 制作视频时：生成视频的组件（约 680 MB）、Remotion 在第一次生成视频时下载的浏览器（约 300 MB；Mac 上如果装有 Chrome 就直接使用）和语音模型
+- 内置背景，以及制作视频或用源代码运行时才需要的网页组件（约 250 MB）
+- 制作视频时：生成视频的组件（约 400 MB）、Remotion 在第一次生成视频时下载的浏览器（约 300 MB；Mac 上如果装有 Chrome 就直接使用）和语音模型
 - 识别较难的扫描谱时：第一次使用会下载约 110 MB 的模型文件
 - AI 模型。
 
@@ -322,13 +372,14 @@ Claude Code、Codex 等 agent 可以替你制作幻灯片，也可以按你们�
 │   ├── scripts/           背景维护脚本
 │   └── tests/             后端与解析测试
 ├── frontend/
+│   ├── e2e/               网页的浏览器测试
 │   └── src/
 │       ├── pages/         各工作流页面
 │       ├── components/    PPT、视频、布局和共用界面
 │       ├── hooks/         语言、草稿、文件、设置和恢复状态
 │       └── utils/         页面之间传递内容
 ├── remotion/              共用的敬拜视频组件
-├── scripts/               Mac 服务脚本
+├── scripts/               Mac 服务，以及制作和试用发布 ZIP 的脚本
 ├── praise.sh              开发用启动脚本
 ├── AGENTS.md              给 AI agent 的说明
 ├── CONTRIBUTING.md        贡献流程与规范
@@ -343,10 +394,11 @@ Claude Code、Codex 等 agent 可以替你制作幻灯片，也可以按你们�
 - **成品做好后请马上下载。** 程序每次启动时，会删除一小时以前的成品，以及一周以前上传的乐谱和图片，只保留诗歌库和视频草稿用到的。任务中断时留下的视频等临时文件，也是一小时后删除。只要还有分析过音频的视频草稿，从 PPT 提取的背景图和乐谱截图都会保留。你加进背景库的背景一直保留。用 `msp slides` 或由 agent 制作的文件不会被删除。
 - **清除当前内容**会清空当前页面。在视频页，它还会删除诗歌库没有用到的分析文件和视频；如果读不到诗歌库，这些文件会保留。加入的乐谱也会删除，除非存过的诗歌还在使用。在其他页面，已生成的 PowerPoint 文件要等下次启动时才清理。
 - 生成视频用的 [Remotion](https://www.remotion.dev/docs/license) 有自己的许可证。个人、非营利机构和不超过三名雇员的营利组织可以免费使用，更大的需要付费。
+- 部分内置背景有各自的作者和许可，列在 [`CREDITS.md`](backend/data/backgrounds/defaults/CREDITS.md) 里。公开分享的作品用了标明 CC BY 或 CC BY-SA 的照片，或用它做成的动态背景时，请注明作者。程序不会自动加上。
 
 ## 测试范围
 
-自动检查在 Windows、macOS 和 Linux 上用 Python 3.14 测试只做幻灯片的安装，全部功能只在 Linux 上一起测试，分别使用 Python 3.13 和 3.14。我们在 Windows 上动手做过幻灯片和一段短视频，也在 Linux 上从头安装过只做幻灯片的版本。我们也把幻灯片存进了真实的 PostgreSQL 诗歌库，并重新打开过。
+自动检查在 Windows、macOS（苹果芯片）和 Linux 上使用 Python 3.14，只做幻灯片的安装和全部 Python 组件各测一遍。在 Linux 上，全部 Python 组件还用 Python 3.13 测试。发布 ZIP 也在三个系统上试过：不装 Node.js 就能启动，并做出 PowerPoint 文件。我们在 Windows 上动手做过幻灯片和一段短视频，也在 Linux 上从头安装过只做幻灯片的版本。我们也把幻灯片存进了真实的 PostgreSQL 诗歌库，并重新打开过。
 
 还没有试过的：
 
@@ -355,7 +407,6 @@ Claude Code、Codex 等 agent 可以替你制作幻灯片，也可以按你们�
 - 为中文演唱找出时间，包括内存不到 12 GB 时默认的 Whisper `small`
 - 真实的扫描谱，以及用 `homr` 扒谱
 - 从 YouTube 视频画面读歌词的完整流程
-- 把真实的视频存进诗歌库
 - ffmpeg 和 poppler 的安装命令，以及上面的数据库步骤。
 
 在 Linux 上，视频里的中文可能需要先安装中文字体，例如 Noto Sans CJK。
@@ -364,7 +415,7 @@ Claude Code、Codex 等 agent 可以替你制作幻灯片，也可以按你们�
 
 开始较大的改动前，请阅读 [`CONTRIBUTING.md`](CONTRIBUTING.md)，并按 [`REVIEW.md`](REVIEW.md) 审查和实际试用。[`CLAUDE.md`](CLAUDE.md) 说明了设计：共用的 Remotion 组件、音频计划、模型选择和文件清理。
 
-提交 pull request 前，请运行（`npm test` 需要 Node.js 22.18 或更新版本）：
+请用 `git clone https://github.com/EquipWorks/morning-star-praise.git` 取得代码，发布 ZIP 里的测试不完整。提交 pull request 前，请运行（`npm test` 需要 Node.js 22.18 或更新版本；PowerShell 拦住 `npm` 时，改用 `npm.cmd`）：
 
 ```bash
 cd backend
